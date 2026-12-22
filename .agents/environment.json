@@ -1,0 +1,3 @@
+{
+  "install": "python3 -c 'import sqlite3, sys; assert sys.version_info >= (3, 12), sys.version; print(\"Python\", sys.version.split()[0], \"SQLite\", sqlite3.sqlite_version)' && node --version"
+}
