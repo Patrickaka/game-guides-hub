@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Validate all games, stage JSONs, inline check references, assets, and pure-ASCII scripts."""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+INLINE_CHECK_RE = re.compile(r"\[\[check:([^\]]+)\]\]")
+
+
+def main() -> None:
+    # 1. Ensure deploy/publish.ps1 remains pure ASCII for Windows PowerShell 5.1 safety
+    ps1 = (ROOT / "deploy" / "publish.ps1").read_text(encoding="utf-8")
+    for idx, ch in enumerate(ps1):
+        if ord(ch) > 127:
+            raise SystemExit(f"deploy/publish.ps1 contains non-ASCII char at index {idx}: {ch!r}")
+
+    # 2. Validate every game & stage under content/games/
+    games_dir = ROOT / "content" / "games"
+    game_dirs = sorted(p for p in games_dir.iterdir() if p.is_dir())
+    if not game_dirs:
+        raise SystemExit("No games found under content/games/")
+
+    total_stages = 0
+    total_items = 0
+    for gdir in game_dirs:
+        meta = json.loads((gdir / "game.json").read_text(encoding="utf-8"))
+        assert meta.get("title"), f"{gdir.name}: missing title"
+        seen_ids: set[str] = set()
+        for sf in sorted((gdir / "stages").glob("*.json")):
+            stage = json.loads(sf.read_text(encoding="utf-8"))
+            total_stages += 1
+            local_ids: set[str] = set()
+            for it in stage.get("checklist", []):
+                iid = it["id"]
+                if iid in seen_ids:
+                    raise SystemExit(f"{gdir.name}/{sf.name}: duplicate checklist id {iid}")
+                seen_ids.add(iid)
+                local_ids.add(iid)
+                total_items += 1
+            for ref in INLINE_CHECK_RE.findall(stage.get("markdown", "")):
+                if ref not in local_ids:
+                    raise SystemExit(f"{gdir.name}/{sf.name}: broken inline check ref [[check:{ref}]]")
+            for m in stage.get("maps", []):
+                asset = gdir / "assets" / m["file"]
+                if not asset.is_file():
+                    raise SystemExit(f"{gdir.name}/{sf.name}: missing map asset {m['file']}")
+            print(f"[OK] {gdir.name}/stages/{sf.name}: {len(local_ids)} checklist items, {len(stage.get('maps', []))} maps")
+
+    print(f"Content validation passed: {len(game_dirs)} game(s), {total_stages} stage(s), {total_items} checklist item(s).")
+
+
+if __name__ == "__main__":
+    main()

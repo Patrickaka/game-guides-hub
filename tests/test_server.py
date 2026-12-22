@@ -72,7 +72,7 @@ class TestGuideServer(unittest.TestCase):
         st, _, _ = self.request("GET", "/api/bootstrap")
         self.assertEqual(st, 401)
 
-        st, _, _ = self.request("GET", "/content/oot-switch2/assets/stage02-map1.svg")
+        st, _, _ = self.request("GET", "/content/oot-switch2/assets/stage02-map1.jpg")
         self.assertEqual(st, 303)
 
         # 3. Wrong passcode rejected
@@ -99,7 +99,12 @@ class TestGuideServer(unittest.TestCase):
         s2 = json.loads(raw)
         self.assertEqual(len(s2["stage"]["checklist"]), 26)
 
-        st, headers, raw = self.request("GET", "/content/oot-switch2/assets/stage02-map1.svg", cookie=cookie_a)
+        st, headers, raw = self.request("GET", "/content/oot-switch2/assets/stage02-map1.jpg", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/jpeg", headers.get("Content-Type", ""))
+        self.assertTrue(raw.startswith(b"\xff\xd8\xff"))
+
+        st, headers, raw = self.request("GET", "/content/oot-switch2/assets/stage01-map.svg", cookie=cookie_a)
         self.assertEqual(st, 200)
         self.assertIn("image/svg+xml", headers.get("Content-Type", ""))
         self.assertIn(b"<svg", raw)
