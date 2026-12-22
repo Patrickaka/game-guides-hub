@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>私密攻略库 · 登录</title>
+  <title>Patrick 的冒险手札 · 登录</title>
   <style>
     :root {
       --bg: #f4efe4;
@@ -108,12 +108,12 @@
 <body>
   <main class="card">
     <div class="crest" aria-hidden="true">✦</div>
-    <h1>私密全收集攻略库</h1>
-    <p>全站已启用私密访问。输入专属口令后即可浏览攻略，并自动跨设备同步勾选进度。</p>
+    <h1>Patrick 的冒险手札</h1>
+    <p>输入专属口令即可翻阅全收集攻略，并在手机与电脑间实时同步勾选进度。</p>
     <form id="login-form">
       <label for="passcode">专属口令</label>
       <input id="passcode" name="passcode" type="password" autocomplete="current-password" placeholder="请输入访问口令" required autofocus />
-      <button id="submit-btn" type="submit">进入攻略库</button>
+      <button id="submit-btn" type="submit">进入手札</button>
       <div id="err-msg" class="err" role="alert"></div>
     </form>
     <div class="foot">单次登录后将通过安全会话保持 30 天免重复输入。</div>
@@ -150,7 +150,7 @@
         err.textContent = '网络连接异常，请稍后重试。';
       } finally {
         btn.disabled = false;
-        btn.textContent = '进入攻略库';
+        btn.textContent = '进入手札';
       }
     });
   </script>
