@@ -1,0 +1,869 @@
+#!/usr/bin/env python3
+"""
+Game Guides Hub - Zero-dependency Python 3.13 + SQLite personal walkthrough server.
+Features:
+- Full-site private access via PBKDF2-SHA256 passcode + HMAC-signed HttpOnly cookies.
+- Per-IP login rate limiting against brute-force attempts.
+- Cross-device progress sync backed by SQLite (WAL mode) with incremental polling.
+- Content/progress decoupling: reads declarative game/stage JSON files from content/ with mtime caching.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from contextlib import contextmanager
+import hashlib
+import hmac
+import json
+import mimetypes
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import threading
+import time
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+
+SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+SAFE_STAGE_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
+SAFE_ITEM_RE = re.compile(r"^[a-zA-Z0-9_.:-]{1,96}$")
+
+SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days persistent login
+PBKDF2_ITERATIONS = 260_000
+MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB
+
+RATE_LIMIT_WINDOW = 600  # 10 minutes
+RATE_LIMIT_MAX_FAILS = 10
+RATE_LIMIT_LOCKOUT = 900  # 15 minutes
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def hash_passcode(passcode: str, salt_hex: str | None = None) -> tuple[str, str]:
+    salt = bytes.fromhex(salt_hex) if salt_hex else secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", passcode.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return salt.hex(), dk.hex()
+
+
+class RateLimiter:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._fails: dict[str, list[float]] = {}
+        self._locked_until: dict[str, float] = {}
+
+    def check_blocked(self, key: str) -> int:
+        now = time.time()
+        with self._lock:
+            until = self._locked_until.get(key, 0.0)
+            if until > now:
+                return int(until - now) + 1
+            if until:
+                self._locked_until.pop(key, None)
+            return 0
+
+    def record_failure(self, key: str) -> None:
+        now = time.time()
+        with self._lock:
+            arr = [t for t in self._fails.get(key, []) if now - t < RATE_LIMIT_WINDOW]
+            arr.append(now)
+            self._fails[key] = arr
+            if len(arr) >= RATE_LIMIT_MAX_FAILS:
+                self._locked_until[key] = now + RATE_LIMIT_LOCKOUT
+                self._fails.pop(key, None)
+
+    def record_success(self, key: str) -> None:
+        with self._lock:
+            self._fails.pop(key, None)
+            self._locked_until.pop(key, None)
+
+
+class SecretStore:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data: dict[str, Any] = {}
+        self._mtime: float = 0.0
+
+    def ensure_initialized(self, initial_passcode: str | None = None) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.exists():
+            self._reload_if_needed()
+            return
+        if not initial_passcode:
+            raise RuntimeError(
+                f"Secrets file {self.path} does not exist. "
+                "Initialize it with --set-passcode or GUIDE_PASSCODE environment variable."
+            )
+        self.set_passcode(initial_passcode)
+
+    def set_passcode(self, passcode: str) -> None:
+        if len(passcode) < 6:
+            raise ValueError("Passcode must be at least 6 characters long.")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        salt_hex, hash_hex = hash_passcode(passcode)
+        signing_key = secrets.token_hex(32)
+        if self.path.exists():
+            try:
+                existing = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(existing.get("signing_key"), str) and len(existing["signing_key"]) >= 32:
+                    signing_key = existing["signing_key"]
+            except Exception:
+                pass
+        payload = {
+            "passcode_salt": salt_hex,
+            "passcode_hash": hash_hex,
+            "signing_key": signing_key,
+            "updated_at": now_ms(),
+        }
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(self.path)
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
+        with self._lock:
+            self._data = payload
+            self._mtime = self.path.stat().st_mtime
+
+    def _reload_if_needed(self) -> dict[str, Any]:
+        with self._lock:
+            st = self.path.stat()
+            if st.st_mtime != self._mtime or not self._data:
+                self._data = json.loads(self.path.read_text(encoding="utf-8"))
+                self._mtime = st.st_mtime
+            return self._data
+
+    def verify_passcode(self, candidate: str) -> bool:
+        data = self._reload_if_needed()
+        _, cand_hash = hash_passcode(candidate, data["passcode_salt"])
+        return hmac.compare_digest(cand_hash, data["passcode_hash"])
+
+    def sign_session(self) -> str:
+        data = self._reload_if_needed()
+        exp = int(time.time()) + SESSION_TTL_SECONDS
+        nonce = secrets.token_urlsafe(12)
+        payload = f"v1.{exp}.{nonce}".encode("ascii")
+        sig = hmac.new(bytes.fromhex(data["signing_key"]), payload, hashlib.sha256).digest()
+        sig_b64 = base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
+        return f"v1.{exp}.{nonce}.{sig_b64}"
+
+    def verify_session(self, token: str | None) -> bool:
+        if not token or not isinstance(token, str):
+            return False
+        parts = token.split(".")
+        if len(parts) != 4 or parts[0] != "v1":
+            return False
+        _, exp_str, nonce, sig_b64 = parts
+        try:
+            exp = int(exp_str)
+        except ValueError:
+            return False
+        if exp < int(time.time()):
+            return False
+        data = self._reload_if_needed()
+        payload = f"v1.{exp_str}.{nonce}".encode("ascii")
+        expected = hmac.new(bytes.fromhex(data["signing_key"]), payload, hashlib.sha256).digest()
+        expected_b64 = base64.urlsafe_b64encode(expected).decode("ascii").rstrip("=")
+        return hmac.compare_digest(sig_b64, expected_b64)
+
+
+class ProgressDB:
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._init_schema()
+
+    @contextmanager
+    def _connect(self):
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _init_schema(self) -> None:
+        with self._lock, self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS checklist_state (
+                    game_id TEXT NOT NULL,
+                    item_id TEXT NOT NULL,
+                    checked INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (game_id, item_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_checklist_game_updated
+                    ON checklist_state (game_id, updated_at);
+                CREATE TABLE IF NOT EXISTS user_meta (
+                    meta_key TEXT PRIMARY KEY,
+                    meta_value TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                """
+            )
+
+    def get_game_progress(self, game_id: str) -> tuple[dict[str, bool], int]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT item_id, checked, updated_at FROM checklist_state WHERE game_id = ?",
+                (game_id,),
+            ).fetchall()
+            checked: dict[str, bool] = {}
+            max_ts = 0
+            for r in rows:
+                if r["checked"]:
+                    checked[r["item_id"]] = True
+                if r["updated_at"] > max_ts:
+                    max_ts = r["updated_at"]
+            meta_row = conn.execute(
+                "SELECT updated_at FROM user_meta WHERE meta_key = ?",
+                (f"last_stage:{game_id}",),
+            ).fetchone()
+            if meta_row and meta_row["updated_at"] > max_ts:
+                max_ts = meta_row["updated_at"]
+            return checked, max_ts
+
+    def get_all_progress(self) -> dict[str, dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT game_id, item_id, checked, updated_at FROM checklist_state"
+            ).fetchall()
+            out: dict[str, dict[str, Any]] = {}
+            for r in rows:
+                g = out.setdefault(r["game_id"], {"checked": {}, "lastUpdated": 0})
+                if r["checked"]:
+                    g["checked"][r["item_id"]] = True
+                if r["updated_at"] > g["lastUpdated"]:
+                    g["lastUpdated"] = r["updated_at"]
+            meta_rows = conn.execute(
+                "SELECT meta_key, meta_value, updated_at FROM user_meta"
+            ).fetchall()
+            for r in meta_rows:
+                k = r["meta_key"]
+                if k.startswith("last_stage:"):
+                    gid = k.split(":", 1)[1]
+                    g = out.setdefault(gid, {"checked": {}, "lastUpdated": 0})
+                    g["lastStage"] = r["meta_value"]
+                    if r["updated_at"] > g["lastUpdated"]:
+                        g["lastUpdated"] = r["updated_at"]
+            return out
+
+    def get_last_stage(self, game_id: str) -> str | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT meta_value FROM user_meta WHERE meta_key = ?",
+                (f"last_stage:{game_id}",),
+            ).fetchone()
+            return row["meta_value"] if row else None
+
+    def update_items(
+        self,
+        game_id: str,
+        items: list[tuple[str, bool]],
+        last_stage: str | None = None,
+    ) -> int:
+        ts = now_ms()
+        with self._lock, self._connect() as conn:
+            if items:
+                conn.executemany(
+                    """
+                    INSERT INTO checklist_state (game_id, item_id, checked, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(game_id, item_id) DO UPDATE SET
+                        checked = excluded.checked,
+                        updated_at = excluded.updated_at
+                    """,
+                    [(game_id, item_id, 1 if val else 0, ts) for item_id, val in items],
+                )
+            if last_stage is not None:
+                conn.execute(
+                    """
+                    INSERT INTO user_meta (meta_key, meta_value, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(meta_key) DO UPDATE SET
+                        meta_value = excluded.meta_value,
+                        updated_at = excluded.updated_at
+                    """,
+                    (f"last_stage:{game_id}", last_stage, ts),
+                )
+            conn.commit()
+        return ts
+
+    def export_all(self) -> dict[str, Any]:
+        return {
+            "version": 1,
+            "exportedAt": now_ms(),
+            "games": self.get_all_progress(),
+        }
+
+    def import_all(self, payload: dict[str, Any]) -> int:
+        games = payload.get("games")
+        if not isinstance(games, dict):
+            raise ValueError("Invalid backup format: missing 'games' object.")
+        ts = now_ms()
+        count = 0
+        with self._lock, self._connect() as conn:
+            for gid, gdata in games.items():
+                if not isinstance(gid, str) or not SAFE_SLUG_RE.match(gid):
+                    continue
+                if not isinstance(gdata, dict):
+                    continue
+                checked_map = gdata.get("checked", {})
+                if isinstance(checked_map, dict):
+                    rows = []
+                    for iid, val in checked_map.items():
+                        if isinstance(iid, str) and SAFE_ITEM_RE.match(iid):
+                            rows.append((gid, iid, 1 if val else 0, ts))
+                            count += 1
+                    if rows:
+                        conn.executemany(
+                            """
+                            INSERT INTO checklist_state (game_id, item_id, checked, updated_at)
+                            VALUES (?, ?, ?, ?)
+                            ON CONFLICT(game_id, item_id) DO UPDATE SET
+                                checked = excluded.checked,
+                                updated_at = excluded.updated_at
+                            """,
+                            rows,
+                        )
+                ls = gdata.get("lastStage")
+                if isinstance(ls, str) and SAFE_STAGE_RE.match(ls):
+                    conn.execute(
+                        """
+                        INSERT INTO user_meta (meta_key, meta_value, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(meta_key) DO UPDATE SET
+                            meta_value = excluded.meta_value,
+                            updated_at = excluded.updated_at
+                        """,
+                        (f"last_stage:{gid}", ls, ts),
+                    )
+            conn.commit()
+        return count
+
+
+class ContentRepository:
+    def __init__(self, content_dir: Path) -> None:
+        self.content_dir = content_dir
+        self._lock = threading.Lock()
+        self._json_cache: dict[Path, tuple[float, Any]] = {}
+
+    def _read_json(self, path: Path) -> Any:
+        st = path.stat()
+        with self._lock:
+            cached = self._json_cache.get(path)
+            if cached and cached[0] == st.st_mtime:
+                return cached[1]
+        data = json.loads(path.read_text(encoding="utf-8"))
+        with self._lock:
+            self._json_cache[path] = (st.st_mtime, data)
+        return data
+
+    def list_games(self) -> list[dict[str, Any]]:
+        games_root = self.content_dir / "games"
+        if not games_root.is_dir():
+            return []
+        result = []
+        for entry in sorted(games_root.iterdir()):
+            if not entry.is_dir() or not SAFE_SLUG_RE.match(entry.name):
+                continue
+            meta_file = entry / "game.json"
+            if not meta_file.is_file():
+                continue
+            meta = self._read_json(meta_file)
+            stages_dir = entry / "stages"
+            published_stages = []
+            all_checklist_items = []
+            if stages_dir.is_dir():
+                for sf in sorted(stages_dir.glob("*.json")):
+                    sdata = self._read_json(sf)
+                    items = sdata.get("checklist", [])
+                    all_checklist_items.extend(items)
+                    published_stages.append(
+                        {
+                            "id": sdata["id"],
+                            "number": sdata.get("number", sdata["id"]),
+                            "title": sdata["title"],
+                            "subtitle": sdata.get("subtitle", ""),
+                            "estimatedTime": sdata.get("estimatedTime", ""),
+                            "checklistCount": len(items),
+                            "itemIds": [it["id"] for it in items],
+                            "updatedAt": sdata.get("updatedAt", ""),
+                        }
+                    )
+            result.append(
+                {
+                    "id": entry.name,
+                    "meta": meta,
+                    "publishedStages": published_stages,
+                    "allChecklist": [
+                        {
+                            "id": it["id"],
+                            "metric": it.get("metric"),
+                            "metricValue": it.get("metricValue", 1),
+                        }
+                        for it in all_checklist_items
+                    ],
+                }
+            )
+        return result
+
+    def get_game(self, game_id: str) -> dict[str, Any] | None:
+        if not SAFE_SLUG_RE.match(game_id):
+            return None
+        for g in self.list_games():
+            if g["id"] == game_id:
+                return g
+        return None
+
+    def get_stage(self, game_id: str, stage_id: str) -> dict[str, Any] | None:
+        if not SAFE_SLUG_RE.match(game_id) or not SAFE_STAGE_RE.match(stage_id):
+            return None
+        stage_file = self.content_dir / "games" / game_id / "stages" / f"{stage_id}.json"
+        if not stage_file.is_file():
+            return None
+        return self._read_json(stage_file)
+
+    def resolve_asset(self, game_id: str, rel_name: str) -> Path | None:
+        if not SAFE_SLUG_RE.match(game_id):
+            return None
+        if "/" in rel_name or "\\" in rel_name or ".." in rel_name or not rel_name:
+            return None
+        base = (self.content_dir / "games" / game_id / "assets").resolve()
+        candidate = (base / rel_name).resolve()
+        if candidate.parent != base or not candidate.is_file():
+            return None
+        return candidate
+
+
+class GuideApp:
+    def __init__(
+        self,
+        root_dir: Path,
+        data_dir: Path,
+        secure_cookie: bool = True,
+        initial_passcode: str | None = None,
+    ) -> None:
+        self.root_dir = root_dir.resolve()
+        self.web_dir = self.root_dir / "web"
+        self.content = ContentRepository(self.root_dir / "content")
+        self.data_dir = data_dir.resolve()
+        self.secrets = SecretStore(self.data_dir / "secrets.json")
+        self.secrets.ensure_initialized(initial_passcode)
+        self.db = ProgressDB(self.data_dir / "progress.db")
+        self.limiter = RateLimiter()
+        self.secure_cookie = secure_cookie
+        self.cookie_name = "__Host-guide_session" if secure_cookie else "guide_session"
+
+
+def make_handler(app: GuideApp):
+    class GuideRequestHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} - {fmt % args}\n")
+
+        def _client_ip(self) -> str:
+            xff = self.headers.get("X-Forwarded-For", "")
+            if xff:
+                return xff.split(",")[0].strip()
+            return self.client_address[0]
+
+        def _get_cookie(self, name: str) -> str | None:
+            raw = self.headers.get("Cookie")
+            if not raw:
+                return None
+            c = cookies.SimpleCookie()
+            try:
+                c.load(raw)
+            except cookies.CookieError:
+                return None
+            morsel = c.get(name)
+            return morsel.value if morsel else None
+
+        def _is_authenticated(self) -> bool:
+            token = self._get_cookie(app.cookie_name)
+            return app.secrets.verify_session(token)
+
+        def _send_bytes(
+            self,
+            status: int,
+            body: bytes,
+            content_type: str,
+            extra_headers: list[tuple[str, str]] | None = None,
+            cache_control: str = "no-store",
+        ) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache_control)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "same-origin")
+            if extra_headers:
+                for k, v in extra_headers:
+                    self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _send_json(
+            self,
+            status: int,
+            obj: Any,
+            extra_headers: list[tuple[str, str]] | None = None,
+        ) -> None:
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(status, body, "application/json; charset=utf-8", extra_headers=extra_headers)
+
+        def _send_redirect(self, location: str, extra_headers: list[tuple[str, str]] | None = None) -> None:
+            self.send_response(303)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for k, v in extra_headers:
+                    self.send_header(k, v)
+            self.end_headers()
+
+        def _read_json_body(self) -> dict[str, Any] | None:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return None
+            if length <= 0 or length > MAX_BODY_BYTES:
+                return None
+            raw = self.rfile.read(length)
+            try:
+                parsed = json.loads(raw.decode("utf-8"))
+                return parsed if isinstance(parsed, dict) else None
+            except Exception:
+                return None
+
+        def _send_file(self, path: Path, cache_control: str = "no-store") -> None:
+            ctype, _ = mimetypes.guess_type(str(path))
+            if not ctype:
+                ctype = "application/octet-stream"
+            if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
+                if "charset=" not in ctype:
+                    ctype += "; charset=utf-8"
+            data = path.read_bytes()
+            self._send_bytes(200, data, ctype, cache_control=cache_control)
+
+        def _session_cookie_header(self, token: str, max_age: int) -> tuple[str, str]:
+            parts = [
+                f"{app.cookie_name}={token}",
+                "Path=/",
+                f"Max-Age={max_age}",
+                "HttpOnly",
+                "SameSite=Lax",
+            ]
+            if app.secure_cookie:
+                parts.append("Secure")
+            return ("Set-Cookie", "; ".join(parts))
+
+        def do_HEAD(self) -> None:
+            self.do_GET()
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            qs = parse_qs(parsed.query)
+
+            if path == "/healthz":
+                self._send_bytes(200, b"ok\n", "text/plain; charset=utf-8")
+                return
+
+            if path == "/login":
+                if self._is_authenticated():
+                    self._send_redirect("/")
+                    return
+                self._send_file(app.web_dir / "login.html")
+                return
+
+            # Full-site private auth gate
+            if not self._is_authenticated():
+                if path.startswith("/api/"):
+                    self._send_json(401, {"error": "unauthorized"})
+                else:
+                    self._send_redirect("/login")
+                return
+
+            if path == "/" or path == "/index.html":
+                self._send_file(app.web_dir / "index.html")
+                return
+
+            if path.startswith("/static/"):
+                rel = path[len("/static/"):]
+                if "/" in rel or "\\" in rel or ".." in rel or not rel:
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                target = (app.web_dir / rel).resolve()
+                if target.parent != app.web_dir.resolve() or not target.is_file():
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                self._send_file(target, cache_control="private, max-age=300")
+                return
+
+            m_asset = re.match(r"^/content/([a-z0-9_-]+)/assets/([^/]+)$", path)
+            if m_asset:
+                asset_path = app.content.resolve_asset(m_asset.group(1), m_asset.group(2))
+                if not asset_path:
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                self._send_file(asset_path, cache_control="private, max-age=3600")
+                return
+
+            if path == "/api/bootstrap":
+                games = app.content.list_games()
+                all_prog = app.db.get_all_progress()
+                out_games = []
+                for g in games:
+                    gid = g["id"]
+                    p = all_prog.get(gid, {"checked": {}, "lastUpdated": 0})
+                    out_games.append(
+                        {
+                            "id": gid,
+                            "meta": g["meta"],
+                            "publishedStages": g["publishedStages"],
+                            "allChecklist": g["allChecklist"],
+                            "checked": p.get("checked", {}),
+                            "lastStage": p.get("lastStage"),
+                            "lastUpdated": p.get("lastUpdated", 0),
+                        }
+                    )
+                self._send_json(200, {"games": out_games, "serverTime": now_ms()})
+                return
+
+            m_game = re.match(r"^/api/games/([a-z0-9_-]+)$", path)
+            if m_game:
+                gid = m_game.group(1)
+                g = app.content.get_game(gid)
+                if not g:
+                    self._send_json(404, {"error": "game_not_found"})
+                    return
+                checked, last_ts = app.db.get_game_progress(gid)
+                self._send_json(
+                    200,
+                    {
+                        "id": gid,
+                        "meta": g["meta"],
+                        "publishedStages": g["publishedStages"],
+                        "allChecklist": g["allChecklist"],
+                        "checked": checked,
+                        "lastStage": app.db.get_last_stage(gid),
+                        "lastUpdated": last_ts,
+                    },
+                )
+                return
+
+            m_stage = re.match(r"^/api/games/([a-z0-9_-]+)/stages/([a-zA-Z0-9_-]+)$", path)
+            if m_stage:
+                gid, sid = m_stage.group(1), m_stage.group(2)
+                sdata = app.content.get_stage(gid, sid)
+                if not sdata:
+                    self._send_json(404, {"error": "stage_not_found"})
+                    return
+                checked, last_ts = app.db.get_game_progress(gid)
+                self._send_json(
+                    200,
+                    {
+                        "stage": sdata,
+                        "checked": checked,
+                        "lastUpdated": last_ts,
+                    },
+                )
+                return
+
+            m_prog = re.match(r"^/api/progress/([a-z0-9_-]+)$", path)
+            if m_prog:
+                gid = m_prog.group(1)
+                if not app.content.get_game(gid):
+                    self._send_json(404, {"error": "game_not_found"})
+                    return
+                since = 0
+                if "since" in qs:
+                    try:
+                        since = int(qs["since"][0])
+                    except ValueError:
+                        since = 0
+                checked, last_ts = app.db.get_game_progress(gid)
+                if since > 0 and last_ts <= since:
+                    self._send_json(200, {"changed": False, "lastUpdated": last_ts})
+                else:
+                    self._send_json(
+                        200,
+                        {
+                            "changed": True,
+                            "lastUpdated": last_ts,
+                            "checked": checked,
+                            "lastStage": app.db.get_last_stage(gid),
+                        },
+                    )
+                return
+
+            if path == "/api/export":
+                self._send_json(200, app.db.export_all())
+                return
+
+            self._send_json(404, {"error": "not_found"})
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+
+            if path == "/api/login":
+                ip = self._client_ip()
+                blocked_secs = app.limiter.check_blocked(ip)
+                if blocked_secs > 0:
+                    self._send_json(
+                        429,
+                        {"error": "too_many_attempts", "retryAfter": blocked_secs},
+                    )
+                    return
+                body = self._read_json_body()
+                passcode = body.get("passcode", "") if body else ""
+                if not isinstance(passcode, str) or not passcode:
+                    self._send_json(400, {"error": "missing_passcode"})
+                    return
+                if not app.secrets.verify_passcode(passcode):
+                    app.limiter.record_failure(ip)
+                    self._send_json(401, {"error": "invalid_passcode"})
+                    return
+                app.limiter.record_success(ip)
+                token = app.secrets.sign_session()
+                self._send_json(
+                    200,
+                    {"ok": True},
+                    extra_headers=[self._session_cookie_header(token, SESSION_TTL_SECONDS)],
+                )
+                return
+
+            if path == "/api/logout":
+                self._send_json(
+                    200,
+                    {"ok": True},
+                    extra_headers=[self._session_cookie_header("", 0)],
+                )
+                return
+
+            if not self._is_authenticated():
+                self._send_json(401, {"error": "unauthorized"})
+                return
+
+            m_prog = re.match(r"^/api/progress/([a-z0-9_-]+)$", path)
+            if m_prog:
+                gid = m_prog.group(1)
+                if not app.content.get_game(gid):
+                    self._send_json(404, {"error": "game_not_found"})
+                    return
+                body = self._read_json_body()
+                if not body:
+                    self._send_json(400, {"error": "invalid_json"})
+                    return
+                raw_items = body.get("items", [])
+                if not isinstance(raw_items, list) or len(raw_items) > 500:
+                    self._send_json(400, {"error": "invalid_items"})
+                    return
+                updates: list[tuple[str, bool]] = []
+                for it in raw_items:
+                    if not isinstance(it, dict):
+                        continue
+                    iid = it.get("id")
+                    val = it.get("checked")
+                    if isinstance(iid, str) and SAFE_ITEM_RE.match(iid) and isinstance(val, bool):
+                        updates.append((iid, val))
+                last_stage = body.get("lastStage")
+                if last_stage is not None:
+                    if not isinstance(last_stage, str) or not SAFE_STAGE_RE.match(last_stage):
+                        self._send_json(400, {"error": "invalid_stage"})
+                        return
+                ts = app.db.update_items(gid, updates, last_stage=last_stage)
+                self._send_json(200, {"ok": True, "lastUpdated": ts, "updated": len(updates)})
+                return
+
+            if path == "/api/import":
+                body = self._read_json_body()
+                if not body:
+                    self._send_json(400, {"error": "invalid_json"})
+                    return
+                try:
+                    count = app.db.import_all(body)
+                except ValueError as e:
+                    self._send_json(400, {"error": str(e)})
+                    return
+                self._send_json(200, {"ok": True, "imported": count})
+                return
+
+            self._send_json(404, {"error": "not_found"})
+
+    return GuideRequestHandler
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Game Guides Hub server")
+    parser.add_argument("--host", default=os.environ.get("GUIDE_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("GUIDE_PORT", "18080")))
+    parser.add_argument(
+        "--root",
+        default=os.environ.get("GUIDE_ROOT", str(Path(__file__).resolve().parent.parent)),
+    )
+    parser.add_argument(
+        "--data-dir",
+        default=os.environ.get("GUIDE_DATA_DIR", str(Path(__file__).resolve().parent.parent / ".data")),
+    )
+    parser.add_argument(
+        "--insecure-cookie",
+        action="store_true",
+        default=os.environ.get("GUIDE_SECURE_COOKIE", "1") == "0",
+        help="Disable Secure flag on cookies (local HTTP development only)",
+    )
+    parser.add_argument("--set-passcode", default=None, help="Set or update passcode and exit")
+    args = parser.parse_args()
+
+    data_dir = Path(args.data_dir)
+    if args.set_passcode is not None:
+        store = SecretStore(data_dir / "secrets.json")
+        store.set_passcode(args.set_passcode)
+        print(f"Passcode updated in {store.path}")
+        return
+
+    app = GuideApp(
+        root_dir=Path(args.root),
+        data_dir=data_dir,
+        secure_cookie=not args.insecure_cookie,
+        initial_passcode=os.environ.get("GUIDE_PASSCODE"),
+    )
+    httpd = ThreadingHTTPServer((args.host, args.port), make_handler(app))
+    print(f"Game Guides Hub listening on http://{args.host}:{args.port} (root={app.root_dir}, data={app.data_dir})", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

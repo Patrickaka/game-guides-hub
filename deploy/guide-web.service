@@ -1,0 +1,30 @@
+[Unit]
+Description=Personal Game Guides Hub (Private Walkthrough & Sync Service)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/data
+
+[Service]
+Type=simple
+User=guideweb
+Group=guideweb
+WorkingDirectory=/data/guide/app
+Environment=GUIDE_HOST=127.0.0.1
+Environment=GUIDE_PORT=18080
+Environment=GUIDE_ROOT=/data/guide/app
+Environment=GUIDE_DATA_DIR=/data/guide/data
+Environment=GUIDE_SECURE_COOKIE=1
+ExecStart=/usr/bin/python3 /data/guide/app/server/app.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/data/guide/data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/data/azurpilot -/data/football -/data/alas
+
+[Install]
+WantedBy=multi-user.target

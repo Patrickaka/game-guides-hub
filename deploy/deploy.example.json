@@ -1,0 +1,5 @@
+{
+  "remoteHost": "your-user@YOUR_SERVER_IP",
+  "keyPath": "C:\\Users\\your-user\\.ssh\\your-key",
+  "domain": "guide.example.com"
+}

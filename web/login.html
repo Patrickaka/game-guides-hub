@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>私密攻略库 · 登录</title>
+  <style>
+    :root {
+      --bg: #f4efe4;
+      --card: #fbf8f1;
+      --border: #dfd3bc;
+      --text: #2a2117;
+      --muted: #6e5e4b;
+      --accent: #2c6e49;
+      --accent-hover: #215738;
+      --danger: #b83227;
+      --shadow: 0 18px 40px rgba(42, 33, 23, 0.10);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151412;
+        --card: #1f1d1a;
+        --border: #36312a;
+        --text: #efe9dd;
+        --muted: #a69a88;
+        --accent: #4c9a6e;
+        --accent-hover: #5db080;
+        --danger: #e06c60;
+        --shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: radial-gradient(circle at top, rgba(196, 165, 108, 0.14), transparent 55%), var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 390px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px 24px 24px;
+      box-shadow: var(--shadow);
+    }
+    .crest {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #c9a24b, #926d27);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; font-weight: 700; }
+    p { margin: 0 0 20px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+    input[type="password"] {
+      width: 100%;
+      padding: 12px 14px;
+      font-size: 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      outline: none;
+      transition: border-color .15s;
+    }
+    input[type="password"]:focus { border-color: var(--accent); }
+    button {
+      margin-top: 14px;
+      width: 100%;
+      padding: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+      transition: background .15s, opacity .15s;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: .65; cursor: not-allowed; }
+    .err {
+      margin-top: 12px;
+      min-height: 18px;
+      font-size: 13px;
+      color: var(--danger);
+    }
+    .foot {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="crest" aria-hidden="true">✦</div>
+    <h1>私密全收集攻略库</h1>
+    <p>全站已启用私密访问。输入专属口令后即可浏览攻略，并自动跨设备同步勾选进度。</p>
+    <form id="login-form">
+      <label for="passcode">专属口令</label>
+      <input id="passcode" name="passcode" type="password" autocomplete="current-password" placeholder="请输入访问口令" required autofocus />
+      <button id="submit-btn" type="submit">进入攻略库</button>
+      <div id="err-msg" class="err" role="alert"></div>
+    </form>
+    <div class="foot">单次登录后将通过安全会话保持 30 天免重复输入。</div>
+  </main>
+
+  <script>
+    const form = document.getElementById('login-form');
+    const input = document.getElementById('passcode');
+    const btn = document.getElementById('submit-btn');
+    const err = document.getElementById('err-msg');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      btn.disabled = true;
+      btn.textContent = '验证中...';
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: input.value })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          window.location.replace('/');
+          return;
+        }
+        if (res.status === 429) {
+          err.textContent = `尝试次数过多，请 ${data.retryAfter || 60} 秒后再试。`;
+        } else {
+          err.textContent = '口令不正确，请重新输入。';
+        }
+      } catch (_) {
+        err.textContent = '网络连接异常，请稍后重试。';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '进入攻略库';
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>私密全收集攻略库</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button id="btn-drawer" class="icon-btn mobile-only hidden" type="button" aria-label="展开阶段目录">☰</button>
+        <button id="btn-home" class="brand" type="button">
+          <span class="brand-icon">✦</span>
+          <span class="brand-title">全收集攻略库</span>
+        </button>
+      </div>
+      <div class="topbar-right">
+        <span id="sync-pill" class="sync-pill" title="跨设备云端同步状态">☁ 已同步</span>
+        <button id="btn-theme" class="icon-btn" type="button" title="切换亮/暗主题">◐</button>
+        <button id="btn-backup" class="icon-btn" type="button" title="导出/导入进度备份">⤓</button>
+        <button id="btn-logout" class="icon-btn" type="button" title="退出登录">⎋</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 首页：多游戏书架视图 -->
+  <main id="view-home" class="container home-view">
+    <section class="hero">
+      <h1>我的 100% 全收集攻略库</h1>
+      <p>单向零回头路流程、配套复古手绘路线图与跨设备云端实时同步进度。</p>
+    </section>
+    <div id="games-grid" class="games-grid"></div>
+  </main>
+
+  <!-- 游戏详情：左侧目录 + 主攻略阅读 + 实时联动总检查 -->
+  <div id="view-game" class="game-shell hidden">
+    <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-head">
+        <button id="btn-back-home" class="text-btn" type="button">← 全部游戏</button>
+        <button id="btn-close-drawer" class="icon-btn mobile-only" type="button" aria-label="关闭目录">✕</button>
+      </div>
+      <div id="sidebar-game-info" class="sidebar-game-info"></div>
+      <div id="sidebar-metrics" class="sidebar-metrics"></div>
+      <div class="sidebar-section-label">阶段目录</div>
+      <nav id="stage-list" class="stage-list"></nav>
+    </aside>
+
+    <main class="reader-col">
+      <article id="stage-article" class="stage-article"></article>
+    </main>
+  </div>
+
+  <!-- 图片全屏缩放灯箱 -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-bar">
+      <span id="lightbox-caption" class="lightbox-caption"></span>
+      <button id="lightbox-close" class="icon-btn" type="button" aria-label="关闭大图">✕</button>
+    </div>
+    <div class="lightbox-stage">
+      <img id="lightbox-img" alt="路线图放大预览" />
+    </div>
+  </div>
+
+  <!-- 备份导出/导入弹窗 -->
+  <div id="backup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>进度备份与恢复</h3>
+        <button id="backup-close" class="icon-btn" type="button">✕</button>
+      </div>
+      <p class="modal-desc">你的勾选已实时保存在服务器 SQLite 数据库中。你也可以随时下载一份 JSON 备份，或从备份恢复。</p>
+      <div class="modal-actions">
+        <button id="btn-do-export" class="primary-btn" type="button">下载进度备份 (.json)</button>
+        <label class="secondary-btn file-btn">
+          从备份文件恢复
+          <input id="input-import" type="file" accept="application/json" hidden />
+        </label>
+      </div>
+      <div id="backup-status" class="backup-status"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

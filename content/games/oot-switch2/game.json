@@ -1,0 +1,37 @@
+{
+  "title": "《塞尔达传说：时之笛》Switch 2 重制版",
+  "subtitle": "V4 100% 全收集分段攻略 · 单向零回头路版",
+  "platform": "Switch 2",
+  "version": "V4",
+  "metrics": [
+    { "key": "spiders", "label": "黄金骷髅蜘蛛", "total": 100, "base": 0 },
+    { "key": "heartPieces", "label": "心之碎片", "total": 36, "base": 0 },
+    { "key": "maxHearts", "label": "最大生命值", "total": 20, "base": 3, "unit": "心", "compute": "maxHearts" },
+    { "key": "bossHearts", "label": "首领心之容器", "total": 8, "base": 0 },
+    { "key": "stones", "label": "精灵石", "total": 3, "base": 0 },
+    { "key": "bottles", "label": "空瓶子", "total": 5, "base": 0 },
+    { "key": "songs", "label": "笛子曲目", "total": 13, "base": 0 },
+    { "key": "rumors", "label": "传闻任务", "total": 100, "base": 0 },
+    { "key": "seedBag", "label": "种子袋上限", "base": 30, "unit": "发" },
+    { "key": "dungeons", "label": "主线迷宫", "total": 8, "base": 0 }
+  ],
+  "stagePlan": [
+    { "id": "01", "title": "科奇里森林与德库树长老" },
+    { "id": "02", "title": "海拉鲁平原与海拉鲁城堡" },
+    { "id": "03", "title": "卡卡利科村、墓地与荣蓉牧场" },
+    { "id": "04", "title": "迷途森林、森之圣域与鼓隆城" },
+    { "id": "05", "title": "多东哥洞窟与炸弹全收集" },
+    { "id": "06", "title": "卓拉河、卓拉领地与加卜加卜" },
+    { "id": "07", "title": "童年全收集查漏补缺与时之神殿" },
+    { "id": "08", "title": "成年初期、钩索与森之神殿" },
+    { "id": "09", "title": "万魔殿解锁、伊波娜与成年支线" },
+    { "id": "10", "title": "死亡之山火山口与炎之神殿" },
+    { "id": "11", "title": "冰之洞窟与水之神殿" },
+    { "id": "12", "title": "井底与暗之神殿" },
+    { "id": "13", "title": "格鲁德之谷、要塞与幻影沙漠" },
+    { "id": "14", "title": "魂之神殿与格鲁德训练场" },
+    { "id": "15", "title": "最终决战前全地图查漏补缺" },
+    { "id": "16", "title": "加侬多夫城堡与最终决战" },
+    { "id": "17", "title": "万魔殿全挑战与最终100%检查" }
+  ]
+}

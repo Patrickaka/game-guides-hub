@@ -1,0 +1,16 @@
+# Local runtime data & secrets
+.data/
+*.db
+*.db-shm
+*.db-wal
+secrets.json
+
+# Local machine deployment config (contains real server IP/user)
+deploy/deploy.local.json
+
+# Python & OS artifacts
+__pycache__/
+*.py[cod]
+*.tar.gz
+.DS_Store
+Thumbs.db
