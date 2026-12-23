@@ -366,11 +366,13 @@ html, body {
   border: 1px solid var(--border);
   cursor: zoom-in;
   background: #efe0bc;
+  aspect-ratio: 16 / 9;
 }
 .map-frame img {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: contain;
 }
 .map-caption {
   margin-top: 8px;

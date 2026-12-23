@@ -35,7 +35,14 @@ class TestGuideServer(unittest.TestCase):
         self.httpd.server_close()
         self.tmpdir.cleanup()
 
-    def request(self, method: str, path: str, body=None, cookie: str | None = None):
+    def request(
+        self,
+        method: str,
+        path: str,
+        body=None,
+        cookie: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         headers = {}
         payload = None
@@ -44,6 +51,8 @@ class TestGuideServer(unittest.TestCase):
             headers["Content-Type"] = "application/json"
         if cookie:
             headers["Cookie"] = cookie
+        if extra_headers:
+            headers.update(extra_headers)
         conn.request(method, path, body=payload, headers=headers)
         resp = conn.getresponse()
         raw = resp.read()
@@ -72,7 +81,7 @@ class TestGuideServer(unittest.TestCase):
         st, _, _ = self.request("GET", "/api/bootstrap")
         self.assertEqual(st, 401)
 
-        st, _, _ = self.request("GET", "/content/oot-switch2/assets/stage02-map1.jpg")
+        st, _, _ = self.request("GET", "/content/oot-switch2/assets/stage02-map1.webp")
         self.assertEqual(st, 303)
 
         # 3. Wrong passcode rejected
@@ -83,7 +92,7 @@ class TestGuideServer(unittest.TestCase):
         cookie_a = self.login_cookie()
         cookie_b = self.login_cookie()
 
-        # 5. Bootstrap returns oot-switch2 with stages 01 & 02
+        # 5. Bootstrap returns oot-switch2 with stages 01 & 02 and map hashes
         st, _, raw = self.request("GET", "/api/bootstrap", cookie=cookie_a)
         self.assertEqual(st, 200)
         boot = json.loads(raw)
@@ -92,23 +101,59 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(game["id"], "oot-switch2")
         self.assertEqual([s["id"] for s in game["publishedStages"]], ["01", "02"])
         self.assertEqual(len(game["allChecklist"]), 50)  # 24 (Stage 1) + 26 (Stage 2)
+        self.assertEqual(len(game["publishedStages"][0]["maps"]), 2)
+        self.assertTrue(game["publishedStages"][0]["maps"][0].get("hash"))
 
-        # 6. Fetch Stage 2 & watercolor JPEG map assets
+        # 5b. Authenticated index.html injects versioned hashes on static CSS/JS & supports 304
+        st, _, raw = self.request("GET", "/", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        html_text = raw.decode("utf-8")
+        self.assertIn("/static/styles.css?v=", html_text)
+        self.assertIn("/static/app.js?v=", html_text)
+        st, headers, _ = self.request("GET", "/static/app.js", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        app_etag = headers.get("ETag", "")
+        self.assertTrue(app_etag)
+        st, _, raw = self.request("GET", "/static/app.js", cookie=cookie_a, extra_headers={"If-None-Match": app_etag})
+        self.assertEqual(st, 304)
+        self.assertEqual(raw, b"")
+
+        # 6. Fetch Stage 2 & watercolor WebP map assets with immutable cache & ETag/304
         st, _, raw = self.request("GET", "/api/games/oot-switch2/stages/02", cookie=cookie_a)
         self.assertEqual(st, 200)
         s2 = json.loads(raw)
         self.assertEqual(len(s2["stage"]["checklist"]), 26)
+        s2_map1 = s2["stage"]["maps"][0]
+        self.assertEqual(s2_map1["file"], "stage02-map1.webp")
+        self.assertTrue(s2_map1.get("hash"))
 
-        st, headers, raw = self.request("GET", "/content/oot-switch2/assets/stage02-map1.jpg", cookie=cookie_a)
+        # Versioned URL gets 1-year private immutable cache + ETag + 304
+        ver_url = f"/content/oot-switch2/assets/{s2_map1['file']}?v={s2_map1['hash']}"
+        st, headers, raw = self.request("GET", ver_url, cookie=cookie_a)
         self.assertEqual(st, 200)
-        self.assertIn("image/jpeg", headers.get("Content-Type", ""))
-        self.assertTrue(raw.startswith(b"\xff\xd8\xff"))
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        self.assertTrue(headers.get("ETag"))
+        self.assertTrue(headers.get("Last-Modified"))
+        self.assertEqual(raw[:4], b"RIFF")
+        self.assertEqual(raw[8:12], b"WEBP")
 
-        for asset_name in ("stage01-map1.jpg", "stage01-map2.jpg"):
+        st, _, raw = self.request("GET", ver_url, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        self.assertEqual(raw, b"")
+
+        # Unversioned / stale ?v= never gets immutable cache, still supports ETag 304
+        st, headers, _ = self.request("GET", "/content/oot-switch2/assets/stage02-map1.webp?v=stale", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+
+        for asset_name in ("stage01-map1.webp", "stage01-map2.webp", "stage02-map2.webp"):
             st, headers, raw = self.request("GET", f"/content/oot-switch2/assets/{asset_name}", cookie=cookie_a)
             self.assertEqual(st, 200)
-            self.assertIn("image/jpeg", headers.get("Content-Type", ""))
-            self.assertTrue(raw.startswith(b"\xff\xd8\xff"))
+            self.assertIn("image/webp", headers.get("Content-Type", ""))
+            self.assertEqual(raw[:4], b"RIFF")
+            self.assertEqual(raw[8:12], b"WEBP")
 
         # 7. Device A checks items -> Device B polls and sees them
         st, _, raw = self.request(

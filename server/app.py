@@ -24,11 +24,15 @@ import sqlite3
 import sys
 import threading
 import time
+from email.utils import formatdate, parsedate_to_datetime
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
+
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("image/avif", ".avif")
 
 SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 SAFE_STAGE_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
@@ -363,9 +367,32 @@ class ProgressDB:
         return count
 
 
+class FileFingerprintCache:
+    """Thread-safe mtime+size keyed SHA-256 fingerprint cache for static & map assets."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cache: dict[Path, tuple[int, int, str, int]] = {}
+
+    def get(self, path: Path) -> tuple[str, int]:
+        st = path.stat()
+        mtime_ns = st.st_mtime_ns
+        size = st.st_size
+        with self._lock:
+            hit = self._cache.get(path)
+            if hit and hit[0] == mtime_ns and hit[1] == size:
+                return hit[2], hit[3]
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        mtime_sec = int(st.st_mtime)
+        with self._lock:
+            self._cache[path] = (mtime_ns, size, digest, mtime_sec)
+        return digest, mtime_sec
+
+
 class ContentRepository:
-    def __init__(self, content_dir: Path) -> None:
+    def __init__(self, content_dir: Path, fingerprints: FileFingerprintCache | None = None) -> None:
         self.content_dir = content_dir
+        self.fingerprints = fingerprints or FileFingerprintCache()
         self._lock = threading.Lock()
         self._json_cache: dict[Path, tuple[float, Any]] = {}
 
@@ -379,6 +406,25 @@ class ContentRepository:
         with self._lock:
             self._json_cache[path] = (st.st_mtime, data)
         return data
+
+    def asset_hash(self, game_id: str, rel_name: str) -> str | None:
+        asset_path = self.resolve_asset(game_id, rel_name)
+        if not asset_path:
+            return None
+        digest, _ = self.fingerprints.get(asset_path)
+        return digest
+
+    def _enrich_maps(self, game_id: str, maps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        enriched: list[dict[str, Any]] = []
+        for m in maps:
+            item = dict(m)
+            fname = item.get("file")
+            if isinstance(fname, str):
+                h = self.asset_hash(game_id, fname)
+                if h:
+                    item["hash"] = h
+            enriched.append(item)
+        return enriched
 
     def list_games(self) -> list[dict[str, Any]]:
         games_root = self.content_dir / "games"
@@ -400,6 +446,12 @@ class ContentRepository:
                     sdata = self._read_json(sf)
                     items = sdata.get("checklist", [])
                     all_checklist_items.extend(items)
+                    stage_maps = []
+                    for m in sdata.get("maps", []):
+                        fname = m.get("file")
+                        if isinstance(fname, str):
+                            h = self.asset_hash(entry.name, fname)
+                            stage_maps.append({"file": fname, **({"hash": h} if h else {})})
                     published_stages.append(
                         {
                             "id": sdata["id"],
@@ -410,6 +462,7 @@ class ContentRepository:
                             "checklistCount": len(items),
                             "itemIds": [it["id"] for it in items],
                             "updatedAt": sdata.get("updatedAt", ""),
+                            "maps": stage_maps,
                         }
                     )
             result.append(
@@ -443,7 +496,11 @@ class ContentRepository:
         stage_file = self.content_dir / "games" / game_id / "stages" / f"{stage_id}.json"
         if not stage_file.is_file():
             return None
-        return self._read_json(stage_file)
+        raw = self._read_json(stage_file)
+        out = dict(raw)
+        if isinstance(raw.get("maps"), list):
+            out["maps"] = self._enrich_maps(game_id, raw["maps"])
+        return out
 
     def resolve_asset(self, game_id: str, rel_name: str) -> Path | None:
         if not SAFE_SLUG_RE.match(game_id):
@@ -467,7 +524,8 @@ class GuideApp:
     ) -> None:
         self.root_dir = root_dir.resolve()
         self.web_dir = self.root_dir / "web"
-        self.content = ContentRepository(self.root_dir / "content")
+        self.fingerprints = FileFingerprintCache()
+        self.content = ContentRepository(self.root_dir / "content", fingerprints=self.fingerprints)
         self.data_dir = data_dir.resolve()
         self.secrets = SecretStore(self.data_dir / "secrets.json")
         self.secrets.ensure_initialized(initial_passcode)
@@ -561,15 +619,77 @@ def make_handler(app: GuideApp):
             except Exception:
                 return None
 
-        def _send_file(self, path: Path, cache_control: str = "no-store") -> None:
+        def _etag_matches(self, etag: str) -> bool:
+            inm = self.headers.get("If-None-Match")
+            if not inm:
+                return False
+            for raw_tag in inm.split(","):
+                tag = raw_tag.strip()
+                if tag == "*":
+                    return True
+                if tag.startswith("W/"):
+                    tag = tag[2:].strip()
+                if tag == etag:
+                    return True
+            return False
+
+        def _not_modified_since(self, mtime_sec: int) -> bool:
+            ims = self.headers.get("If-Modified-Since")
+            if not ims:
+                return False
+            try:
+                dt = parsedate_to_datetime(ims)
+                if dt.tzinfo is None:
+                    return False
+                return mtime_sec <= int(dt.timestamp())
+            except Exception:
+                return False
+
+        def _send_not_modified(self, cache_control: str, etag: str, last_mod: str) -> None:
+            self.send_response(304)
+            self.send_header("Cache-Control", cache_control)
+            self.send_header("ETag", etag)
+            self.send_header("Last-Modified", last_mod)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "same-origin")
+            self.end_headers()
+
+        def _send_file(self, path: Path, cache_control: str = "no-store", use_etag: bool = False) -> None:
             ctype, _ = mimetypes.guess_type(str(path))
             if not ctype:
                 ctype = "application/octet-stream"
             if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
                 if "charset=" not in ctype:
                     ctype += "; charset=utf-8"
+            extra_headers: list[tuple[str, str]] | None = None
+            if use_etag:
+                fhash, mtime_sec = app.fingerprints.get(path)
+                etag = f'"{fhash}"'
+                last_mod = formatdate(mtime_sec, usegmt=True)
+                if self._etag_matches(etag) or (not self.headers.get("If-None-Match") and self._not_modified_since(mtime_sec)):
+                    self._send_not_modified(cache_control, etag, last_mod)
+                    return
+                extra_headers = [("ETag", etag), ("Last-Modified", last_mod)]
             data = path.read_bytes()
-            self._send_bytes(200, data, ctype, cache_control=cache_control)
+            self._send_bytes(200, data, ctype, extra_headers=extra_headers, cache_control=cache_control)
+
+        def _send_cached_file(self, path: Path, query_v: str | None) -> None:
+            fhash, _ = app.fingerprints.get(path)
+            if query_v and query_v == fhash:
+                cc = "private, max-age=31536000, immutable"
+            else:
+                cc = "private, no-cache"
+            self._send_file(path, cache_control=cc, use_etag=True)
+
+        def _send_index_html(self) -> None:
+            html = (app.web_dir / "index.html").read_text(encoding="utf-8")
+            for asset in ("styles.css", "app.js"):
+                p = app.web_dir / asset
+                if p.is_file():
+                    h, _ = app.fingerprints.get(p)
+                    html = html.replace(f'"/static/{asset}"', f'"/static/{asset}?v={h}"')
+            self._send_bytes(200, html.encode("utf-8"), "text/html; charset=utf-8", cache_control="no-store")
 
         def _session_cookie_header(self, token: str, max_age: int) -> tuple[str, str]:
             parts = [
@@ -611,7 +731,7 @@ def make_handler(app: GuideApp):
                 return
 
             if path == "/" or path == "/index.html":
-                self._send_file(app.web_dir / "index.html")
+                self._send_index_html()
                 return
 
             if path.startswith("/static/"):
@@ -623,7 +743,8 @@ def make_handler(app: GuideApp):
                 if target.parent != app.web_dir.resolve() or not target.is_file():
                     self._send_json(404, {"error": "not_found"})
                     return
-                self._send_file(target, cache_control="private, max-age=300")
+                req_v = qs.get("v", [None])[0]
+                self._send_cached_file(target, req_v)
                 return
 
             m_asset = re.match(r"^/content/([a-z0-9_-]+)/assets/([^/]+)$", path)
@@ -632,7 +753,8 @@ def make_handler(app: GuideApp):
                 if not asset_path:
                     self._send_json(404, {"error": "not_found"})
                     return
-                self._send_file(asset_path, cache_control="private, max-age=3600")
+                req_v = qs.get("v", [None])[0]
+                self._send_cached_file(asset_path, req_v)
                 return
 
             if path == "/api/bootstrap":

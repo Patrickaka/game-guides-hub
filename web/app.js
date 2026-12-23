@@ -50,6 +50,43 @@
     return state.games.find((g) => g.id === gid) || null;
   }
 
+  // Versioned asset URLs & background image preloading
+  const preloadedImageUrls = new Set();
+
+  function mapAssetUrl(gameId, mapObj) {
+    const base = `/content/${encodeURIComponent(gameId)}/assets/${encodeURIComponent(mapObj.file)}`;
+    return mapObj.hash ? `${base}?v=${encodeURIComponent(mapObj.hash)}` : base;
+  }
+
+  function preloadImage(url) {
+    if (!url || preloadedImageUrls.has(url)) return;
+    preloadedImageUrls.add(url);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+  }
+
+  function preloadStageMaps(gameId, maps) {
+    (maps || []).forEach((m) => {
+      if (m && m.file) preloadImage(mapAssetUrl(gameId, m));
+    });
+  }
+
+  function scheduleBackgroundPreload(game) {
+    if (!game || !game.publishedStages) return;
+    if (navigator.connection && navigator.connection.saveData) return;
+    const run = () => {
+      game.publishedStages.forEach((st) => {
+        preloadStageMaps(game.id, st.maps);
+      });
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 2500 });
+    } else {
+      setTimeout(run, 1200);
+    }
+  }
+
   function computeMetrics(game) {
     const defs = game.meta.metrics || [];
     const counts = {};
@@ -342,6 +379,7 @@
 
     const maps = stage.maps || [];
     if (state.activeMapIdx >= maps.length) state.activeMapIdx = 0;
+    const activeMap = maps[state.activeMapIdx];
 
     const mapsHtml = maps.length ? `
       <section class="maps-block">
@@ -356,10 +394,10 @@
           </div>
         </div>
         <div id="map-frame" class="map-frame">
-          <img id="active-map-img" src="/content/${encodeURIComponent(game.id)}/assets/${encodeURIComponent(maps[state.activeMapIdx].file)}" alt="${escapeHtml(maps[state.activeMapIdx].title)}" />
+          <img id="active-map-img" src="${escapeHtml(mapAssetUrl(game.id, activeMap))}" alt="${escapeHtml(activeMap.title)}" width="1344" height="756" decoding="async" fetchpriority="high" />
         </div>
         <div class="map-caption">
-          <span>${escapeHtml(maps[state.activeMapIdx].caption || '')}</span>
+          <span id="map-caption-text">${escapeHtml(activeMap.caption || '')}</span>
           <span>点击图片可全屏放大</span>
         </div>
       </section>
@@ -450,22 +488,38 @@
       ${nextHtml}
     `;
 
-    // Bind map tabs & lightbox
-    article.querySelectorAll('[data-map-idx]').forEach((btn) => {
+    // Bind map tabs (swap in place without rebuilding the article DOM) & lightbox
+    const tabBtns = article.querySelectorAll('[data-map-idx]');
+    tabBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.activeMapIdx = Number(btn.getAttribute('data-map-idx'));
-        renderStageArticle();
+        const idx = Number(btn.getAttribute('data-map-idx'));
+        if (idx === state.activeMapIdx || !maps[idx]) return;
+        state.activeMapIdx = idx;
+        const m = maps[idx];
+        tabBtns.forEach((b) => b.classList.toggle('active', Number(b.getAttribute('data-map-idx')) === idx));
+        const imgEl = $('active-map-img');
+        if (imgEl) {
+          imgEl.src = mapAssetUrl(game.id, m);
+          imgEl.alt = m.title || '';
+        }
+        const capEl = $('map-caption-text');
+        if (capEl) capEl.textContent = m.caption || '';
       });
     });
     const mapFrame = $('map-frame');
-    if (mapFrame && maps[state.activeMapIdx]) {
+    if (mapFrame && maps.length) {
       mapFrame.addEventListener('click', () => {
         const m = maps[state.activeMapIdx];
-        $('lightbox-img').src = `/content/${encodeURIComponent(game.id)}/assets/${encodeURIComponent(m.file)}`;
+        if (!m) return;
+        $('lightbox-img').src = mapAssetUrl(game.id, m);
         $('lightbox-caption').textContent = `${m.title}${m.caption ? ' — ' + m.caption : ''}`;
         $('lightbox').classList.remove('hidden');
       });
     }
+
+    // Immediately preload other maps in this stage, then warm other stages when idle
+    preloadStageMaps(game.id, maps);
+    scheduleBackgroundPreload(game);
 
     // Bind checkboxes (both inline in prose & in master checklist)
     article.querySelectorAll('input[data-check-id]').forEach((input) => {
