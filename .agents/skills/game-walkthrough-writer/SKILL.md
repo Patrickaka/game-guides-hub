@@ -2,7 +2,7 @@
 name: game-walkthrough-writer
 description: >-
   编写单机/主机游戏的分段 100% 全收集流程攻略时使用。
-  当用户要求撰写某款游戏的分阶段全收集攻略、续写下一阶段攻略、为攻略配手绘路线图、整理可交互勾选的阶段总检查清单，或要求按无回头路动线规划主线与全收集（含重制版新增要素、图鉴、支线与联动收集）时激活。
+  当用户要求撰写某款游戏的分阶段全收集攻略、续写下一阶段攻略、为攻略绘制或替换手绘水彩路线图、整理可交互勾选的阶段总检查清单，或要求按无回头路动线规划主线与全收集（含重制版新增要素、图鉴、支线与联动收集）时激活。
 ---
 
 # 游戏分段 100% 全收集攻略编写规范
@@ -43,15 +43,17 @@ description: >-
 
 ## 三、配套手绘攻略路线图规范
 
-除非用户明确要求纯文字，否则每个阶段通过 `image-generator` subagent 生成 **1～2 张** 配套手绘攻略图（如大地图探索路线图 + 核心迷宫/潜行区域示意图）：
+除非用户明确要求纯文字，否则每个阶段通过生图工具（如 `generate_image` 或 `image-generator`）生成 **1～2 张** 配套手绘水彩攻略图。当本阶段跨越两类独立场景（如「村庄/大地图」与「迷宫纵剖/潜行区」）时，**必须拆分为 2 张 16:9 横图**，避免单图塞字过多导致中文字畸变。完整出图、精校与压缩步骤见 [watercolor-map-pipeline.md](./references/watercolor-map-pipeline.md)：
 
-1. **统一视觉风格**：16:9 横版、复古羊皮纸水彩手绘奇幻地图（暖色调、典雅羊皮纸花纹边框、顶部丝带双语标题横幅、右上角复古指南针、等距/俯视手绘地形建筑、红色虚线带箭头单向路线、圆角数字编号气泡、小型收集品图标标签、左下角紧凑要点清单框）。
+1. **锁定统一风格**：优先传入同游戏已有水彩成品图（如 `stage01-map1.webp` / `stage02-map1.webp`）作为风格参考，保持一致的 16:9 复古羊皮纸水彩风格（花纹边框、顶部丝带双语标题、右上角指南针、红色数字圆标与虚线箭头、左下角要点清单框）。
 2. **严格对齐文字动线**：
    - 图上仅标注**本阶段实际要拿的内容与单向路线**，严禁混入其他阶段的区域或奖励。
    - 所有中文标签保持简短清晰（4～10 字为宜），并在生图 prompt 中逐字给出准确的简体中文文本，避免大段密字导致笔画畸变。
-3. **生成后必须目视验收**：
-   - 收到生成路径后，必须用 `read_file` 查看成品图片，核对中文文字是否清晰无明显错别字、编号顺序与路线箭头是否与正文完全一致；若存在严重错字或路线错误，应重绘修正后再交付。
-4. **服务端容量不足回退**：若 `image-generator` 返回容量不足（如 HTTP 503），不盲目死循环重试，先以 `generative_ui` 绘制复古羊皮纸风格可交互 SVG 路线图（确保零错字与精确动线）应急，并告知用户稍后可重试水彩位图。
+3. **目视逐字验收与局部精校**：
+   - 生成后必须查看成品图，对小字标注框做 2 倍局部放大核对，确保零错别字、无遗漏编号且路线箭头与正文完全一致。
+   - 若仅存在少量小号中文字畸变，**不要反复把整图回传生图模型微调**（容易无效且劣化画质），改按 [watercolor-map-pipeline.md](./references/watercolor-map-pipeline.md) 用 `Pillow + Noto Sans CJK SC` 局部采样羊皮纸底色精修后再次整图验收。
+4. **统一导出 WebP**：入库前统一转为 `1344×756` 的 **WebP（`quality=86, method=6`）** 并命名为 `stage<NN>-map<1|2>.webp`，兼顾高清晰度与首屏加载速度。
+5. **服务端容量不足回退**：若生图服务返回容量不足（如 HTTP 503），不盲目死循环重试，先以 `generative_ui` 绘制复古羊皮纸风格可交互 SVG 路线图应急，并告知用户稍后可重试水彩位图。
 
 ## 四、交付前自检清单
 
@@ -69,9 +71,9 @@ description: >-
 1. **先审核、后发布**：先在对话中输出完整攻略、路线图与交互总检查；**仅在用户明确认可（如“没问题，放到网站上”）后才写入仓库并推送**。
 2. **写入结构化内容（与进度解耦）**：
    - 新游戏：创建 `content/games/<game-slug>/game.json`（定义全局 `metrics` 与 `stagePlan`）、`stages/` 与 `assets/`。
-   - 新阶段：创建 `content/games/<game-slug>/stages/<NN>.json`（含 `overview`、`maps`、`markdown` 与 `checklist`，在正文对应步骤嵌入 `[[check:<item_id>]]` 实现正文与总检查双向联动，并为影响全局指标的条目标注 `metric`），同时将路线图放入 `assets/`。
+   - 新阶段：创建 `content/games/<game-slug>/stages/<NN>.json`（含 `overview`、`maps`、`markdown` 与 `checklist`，在正文对应步骤嵌入 `[[check:<item_id>]]` 实现正文与总检查双向联动，并为影响全局指标的条目标注 `metric`），同时将 `stage<NN>-map<1|2>.webp` 放入 `assets/`（替换旧图时清理废弃 `.svg`/`.jpg`）。
    - **稳定 ID 原则**：修订已有阶段时，严禁随意改动已有检查项的 `id`，确保线上 SQLite 已勾选的进度永不丢失。
 3. **校验并通过 GitHub CI 自动部署上线**：
-   - 本地/云端先运行校验：`node --check web/app.js`、`python3 tests/check_content.py`、`python3 tests/test_server.py`。若替换或重命名了既有路线图文件（如 `.svg` 改 `.jpg`），**务必同步检查 `tests/test_server.py` 是否引用旧文件名**。
+   - 本地/云端无需安装第三方依赖，直接运行 3 项校验：`node --check web/app.js`、`python3 tests/check_content.py`、`python3 tests/test_server.py`。若增删或重命名路线图文件，**务必同步检查 `tests/test_server.py` 中的资产与缓存断言**。
    - 确认提交不含任何服务器 IP、私有域名、SSH 密钥或登录口令；同步更新本技能 `references/` 下对应游戏的进度档案。
-   - 执行 `git commit && git push origin main`（含大图片时可附加 `-c http.postBuffer=52428800`），推送后可用 `gh run watch --exit-status` 验收 `Validate content & E2E tests` 与 `Deploy to GCP guide-web` 两个 Job 全绿上线（自动同步 `server/`、`web/`、`content/`，绝不触碰线上数据库与口令）。
+   - 推送前先同步远端以防多端并发提交冲突：`git fetch origin && git rebase origin/main`，**rebase 后重跑上述 3 项校验**，再执行 `git push origin main`（含大图片时可加 `-c http.postBuffer=52428800`）。推送后可用 `gh run list` / `gh run watch --exit-status` 确认 CI 与自动部署成功。
