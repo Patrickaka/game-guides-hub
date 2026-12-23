@@ -143,11 +143,12 @@
   function parseList(lines, startIdx, checklistMap, checkedMap) {
     const first = lines[startIdx];
     const ulFirst = first.match(/^(\s*)[-*]\s+(.*)$/);
-    const olFirst = ulFirst ? null : first.match(/^(\s*)\d+\.\s+(.*)$/);
+    const olFirst = ulFirst ? null : first.match(/^(\s*)(\d+)\.\s+(.*)$/);
     if (!ulFirst && !olFirst) return { html: '', nextIdx: startIdx };
 
     const isUl = !!ulFirst;
     const tag = isUl ? 'ul' : 'ol';
+    const startNum = isUl ? 1 : parseInt(olFirst[2], 10);
     const baseIndent = (ulFirst || olFirst)[1].length;
     const itemRe = isUl ? /^(\s*)[-*]\s+(.*)$/ : /^(\s*)\d+\.\s+(.*)$/;
     const anyListRe = /^(\s*)(?:[-*]|\d+\.)\s+/;
@@ -192,7 +193,8 @@
       items.push(`<li>${itemHtml}</li>`);
     }
 
-    return { html: `<${tag}>${items.join('')}</${tag}>`, nextIdx: i };
+    const startAttr = !isUl && startNum > 1 ? ` start="${startNum}"` : '';
+    return { html: `<${tag}${startAttr}>${items.join('')}</${tag}>`, nextIdx: i };
   }
 
   function renderMarkdown(md, checklistMap, checkedMap) {
