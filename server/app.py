@@ -456,6 +456,8 @@ class ContentRepository:
                         {
                             "id": sdata["id"],
                             "number": sdata.get("number", sdata["id"]),
+                            "version": sdata.get("version", ""),
+                            "badge": sdata.get("badge", ""),
                             "title": sdata["title"],
                             "subtitle": sdata.get("subtitle", ""),
                             "estimatedTime": sdata.get("estimatedTime", ""),

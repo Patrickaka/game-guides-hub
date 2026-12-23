@@ -1,0 +1,28 @@
+{
+  "title": "《无限暖暖》版本专题攻略",
+  "subtitle": "限时活动防遗漏 · 双城玩法图纸 · 共鸣卡池规划（随版本持续更新）",
+  "platform": "PC / PS5 / 移动端",
+  "version": "3.0 昨日之城，明日之声",
+  "mode": "versioned",
+  "unitLabel": "专题",
+  "versions": [
+    {
+      "id": "3.0",
+      "label": "3.0 版本",
+      "title": "昨日之城，明日之声",
+      "period": "2026.11.27 ~ 2027.01.06",
+      "status": "current"
+    }
+  ],
+  "metrics": [
+    { "key": "limited", "label": "3.0 限时清账", "total": 12, "base": 0, "version": "3.0" },
+    { "key": "outfits", "label": "3.0 免费套装", "total": 9, "base": 0, "version": "3.0" },
+    { "key": "gameplay", "label": "双城玩法图纸", "total": 11, "base": 0, "version": "3.0" },
+    { "key": "banners", "label": "卡池资源决策", "total": 6, "base": 0, "version": "3.0" }
+  ],
+  "stagePlan": [
+    { "id": "v30-01", "version": "3.0", "badge": "限时", "title": "3.0 限时活动与福利防遗漏" },
+    { "id": "v30-02", "version": "3.0", "badge": "玩法", "title": "3.0 西西亚与茜尔梅斯：见闻、图纸与新玩法" },
+    { "id": "v30-03", "version": "3.0", "badge": "卡池", "title": "3.0 全共鸣卡池解析与抽卡规划" }
+  ]
+}

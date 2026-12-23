@@ -87,15 +87,61 @@
     }
   }
 
-  function computeMetrics(game) {
-    const defs = game.meta.metrics || [];
+  function isVersioned(game) {
+    return !!(game && game.meta && game.meta.mode === 'versioned');
+  }
+
+  function getCurrentVersionObj(game) {
+    const vers = (game && game.meta && game.meta.versions) || [];
+    return vers.find((v) => v.status === 'current') || vers[0] || null;
+  }
+
+  function getStageVersionId(game, stageId) {
+    if (!game || !stageId) return null;
+    const planEntry = (game.meta.stagePlan || []).find((e) => e.id === stageId);
+    if (planEntry && planEntry.version) return planEntry.version;
+    const pub = (game.publishedStages || []).find((s) => s.id === stageId);
+    if (pub && pub.version) return pub.version;
+    return null;
+  }
+
+  function getActiveVersionId(game) {
+    if (!isVersioned(game)) return null;
+    if (state.currentStageData && state.currentStageData.version) return state.currentStageData.version;
+    const byId = getStageVersionId(game, state.currentStageId);
+    if (byId) return byId;
+    const cur = getCurrentVersionObj(game);
+    return cur ? cur.id : null;
+  }
+
+  function buildItemVersionMap(game) {
+    const map = {};
+    (game.publishedStages || []).forEach((st) => {
+      const ver = st.version || getStageVersionId(game, st.id) || '';
+      (st.itemIds || []).forEach((id) => { map[id] = ver; });
+    });
+    return map;
+  }
+
+  function computeMetrics(game, versionId = null) {
+    const allDefs = game.meta.metrics || [];
+    const defs = versionId
+      ? allDefs.filter((m) => !m.version || m.version === versionId)
+      : allDefs;
     const counts = {};
     defs.forEach((m) => { counts[m.key] = m.base || 0; });
     const checked = game.checked || {};
+    const hasScopedMetrics = defs.some((m) => !!m.version);
+    const itemVerMap = hasScopedMetrics ? buildItemVersionMap(game) : null;
+    const defByKey = {};
+    defs.forEach((m) => { defByKey[m.key] = m; });
+
     (game.allChecklist || []).forEach((item) => {
-      if (checked[item.id] && item.metric) {
-        counts[item.metric] = (counts[item.metric] || 0) + (item.metricValue || 1);
-      }
+      if (!checked[item.id] || !item.metric) return;
+      const mDef = defByKey[item.metric];
+      if (!mDef) return;
+      if (mDef.version && itemVerMap && itemVerMap[item.id] !== mDef.version) return;
+      counts[item.metric] = (counts[item.metric] || 0) + (item.metricValue || 1);
     });
     return defs.map((m) => {
       let val = counts[m.key] || 0;
@@ -108,9 +154,22 @@
     });
   }
 
-  function computeGameCompletion(game) {
-    const total = (game.allChecklist || []).length;
+  function computeGameCompletion(game, versionId = null) {
     const checked = game.checked || {};
+    if (versionId) {
+      let total = 0;
+      let done = 0;
+      (game.publishedStages || []).forEach((st) => {
+        const stVer = st.version || getStageVersionId(game, st.id);
+        if (stVer !== versionId) return;
+        (st.itemIds || []).forEach((id) => {
+          total++;
+          if (checked[id]) done++;
+        });
+      });
+      return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
+    }
+    const total = (game.allChecklist || []).length;
     let done = 0;
     (game.allChecklist || []).forEach((it) => { if (checked[it.id]) done++; });
     return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
@@ -295,21 +354,39 @@
     grid.innerHTML = '';
 
     state.games.forEach((game) => {
-      const comp = computeGameCompletion(game);
-      const metrics = computeMetrics(game).slice(0, 6);
+      const versioned = isVersioned(game);
+      const curVer = versioned ? getCurrentVersionObj(game) : null;
+      const curVerId = curVer ? curVer.id : null;
+      const comp = computeGameCompletion(game, curVerId);
+      const metrics = computeMetrics(game, curVerId).slice(0, 6);
       const card = document.createElement('div');
       card.className = 'game-card';
+
+      let progressLeftText = `已上线 ${game.publishedStages.length} / ${(game.meta.stagePlan || []).length} 阶段`;
+      let badgeHtml = `<span class="game-badge">${escapeHtml(game.meta.platform || '')}</span>`;
+      let footLeftText = game.lastStage ? `继续第 ${escapeHtml(game.lastStage)} 阶段` : '开始阅读攻略';
+
+      if (versioned && curVer) {
+        const curPlan = (game.meta.stagePlan || []).filter((e) => e.version === curVer.id);
+        const curPubCount = curPlan.filter((e) => game.publishedStages.some((s) => s.id === e.id)).length;
+        const archivedCount = (game.meta.versions || []).filter((v) => v.status === 'archived').length;
+        progressLeftText = `${curVer.label} · 已上线 ${curPubCount} 篇专题${archivedCount ? `（+${archivedCount} 归档版本）` : ''}`;
+        badgeHtml = `<div class="game-badges"><span class="game-badge version-live">${escapeHtml(curVer.label)}</span><span class="game-badge">${escapeHtml(game.meta.platform || '')}</span></div>`;
+        const lastPub = game.lastStage ? game.publishedStages.find((s) => s.id === game.lastStage) : null;
+        footLeftText = lastPub ? `继续：${lastPub.title}` : `进入 ${curVer.label} 专题`;
+      }
+
       card.innerHTML = `
         <div class="game-card-head">
           <div>
             <h2>${escapeHtml(game.meta.title)}</h2>
             <p class="game-card-sub">${escapeHtml(game.meta.subtitle || '')}</p>
           </div>
-          <span class="game-badge">${escapeHtml(game.meta.platform || '')}</span>
+          ${badgeHtml}
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;color:var(--muted);">
-            <span>已上线 ${game.publishedStages.length} / ${(game.meta.stagePlan || []).length} 阶段</span>
+            <span>${escapeHtml(progressLeftText)}</span>
             <strong style="color:var(--text)">${comp.done} / ${comp.total} 项 (${comp.pct}%)</strong>
           </div>
           <div class="progress-track"><div class="progress-fill${comp.pct === 100 && comp.total > 0 ? ' done' : ''}" style="width:${comp.pct}%"></div></div>
@@ -323,14 +400,22 @@
           `).join('')}
         </div>
         <div class="game-card-foot">
-          <span>${game.lastStage ? `继续第 ${escapeHtml(game.lastStage)} 阶段` : '开始阅读攻略'}</span>
+          <span class="game-card-foot-label">${escapeHtml(footLeftText)}</span>
           <span>进入 →</span>
         </div>
       `;
       card.addEventListener('click', () => {
-        const targetStage = game.lastStage && game.publishedStages.some((s) => s.id === game.lastStage)
-          ? game.lastStage
-          : (game.publishedStages[0] ? game.publishedStages[0].id : null);
+        let targetStage = null;
+        if (game.lastStage && game.publishedStages.some((s) => s.id === game.lastStage)) {
+          targetStage = game.lastStage;
+        } else if (versioned && curVer) {
+          const firstCur = (game.meta.stagePlan || []).find(
+            (e) => e.version === curVer.id && game.publishedStages.some((s) => s.id === e.id)
+          );
+          targetStage = firstCur ? firstCur.id : (game.publishedStages[0] ? game.publishedStages[0].id : null);
+        } else {
+          targetStage = game.publishedStages[0] ? game.publishedStages[0].id : null;
+        }
         openGame(game.id, targetStage);
       });
       grid.appendChild(card);
@@ -340,23 +425,37 @@
   function renderSidebar() {
     const game = getGame(state.currentGameId);
     if (!game) return;
-    const comp = computeGameCompletion(game);
+    const versioned = isVersioned(game);
+    const activeVerId = versioned ? getActiveVersionId(game) : null;
+    const activeVerObj = versioned
+      ? ((game.meta.versions || []).find((v) => v.id === activeVerId) || getCurrentVersionObj(game))
+      : null;
+    const comp = computeGameCompletion(game, activeVerId);
+
+    const subText = versioned && activeVerObj
+      ? `${activeVerObj.label}「${activeVerObj.title}」 · 已勾 ${comp.done}/${comp.total} 项 (${comp.pct}%)`
+      : `${game.meta.platform || ''} · 已勾 ${comp.done}/${comp.total} 项 (${comp.pct}%)`;
 
     $('sidebar-game-info').innerHTML = `
       <h2>${escapeHtml(game.meta.title)}</h2>
-      <p>${escapeHtml(game.meta.platform || '')} · 已勾 ${comp.done}/${comp.total} 项 (${comp.pct}%)</p>
+      <p>${escapeHtml(subText)}</p>
       <div class="progress-track" style="margin-bottom:12px;">
         <div class="progress-fill${comp.pct === 100 && comp.total > 0 ? ' done' : ''}" style="width:${comp.pct}%"></div>
       </div>
     `;
 
-    const metrics = computeMetrics(game);
+    const metrics = computeMetrics(game, activeVerId);
     $('sidebar-metrics').innerHTML = metrics.map((m) => `
       <div class="metric-chip">
         <span class="metric-chip-name">${escapeHtml(m.label)}</span>
         <span class="metric-chip-val">${m.current}${m.total ? ' / ' + m.total : ''}${escapeHtml(m.unit || '')}</span>
       </div>
     `).join('');
+
+    const sectionLabelEl = document.querySelector('.sidebar-section-label');
+    if (sectionLabelEl) {
+      sectionLabelEl.textContent = versioned ? '版本专题目录' : '阶段目录';
+    }
 
     const publishedMap = {};
     game.publishedStages.forEach((s) => { publishedMap[s.id] = s; });
@@ -366,18 +465,21 @@
     const list = $('stage-list');
     list.innerHTML = '';
 
-    plan.forEach((entry) => {
+    const buildStageBtn = (entry) => {
       const pub = publishedMap[entry.id];
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'stage-item' + (entry.id === state.currentStageId ? ' active' : '') + (!pub ? ' planned' : '');
+      const titlePrefix = versioned
+        ? (entry.badge ? `<span class="stage-badge">${escapeHtml(entry.badge)}</span>` : '')
+        : `${escapeHtml(entry.id)} · `;
       if (pub) {
         const sDone = pub.itemIds.filter((id) => checked[id]).length;
         const sTotal = pub.itemIds.length;
         const isDone = sTotal > 0 && sDone === sTotal;
         btn.innerHTML = `
           <div>
-            <span class="stage-item-title">${escapeHtml(entry.id)} · ${escapeHtml(entry.title)}</span>
+            <span class="stage-item-title">${titlePrefix}${escapeHtml(entry.title)}</span>
             <span class="stage-item-sub">${escapeHtml(pub.estimatedTime || '')}</span>
           </div>
           <span class="stage-pill${isDone ? ' done' : ''}">${sDone}/${sTotal}</span>
@@ -390,13 +492,45 @@
         btn.disabled = true;
         btn.innerHTML = `
           <div>
-            <span class="stage-item-title">${escapeHtml(entry.id)} · ${escapeHtml(entry.title)}</span>
+            <span class="stage-item-title">${titlePrefix}${escapeHtml(entry.title)}</span>
             <span class="stage-item-sub">待发布</span>
           </div>
           <span class="stage-pill">未上线</span>
         `;
       }
-      list.appendChild(btn);
+      return btn;
+    };
+
+    if (versioned && Array.isArray(game.meta.versions) && game.meta.versions.length) {
+      game.meta.versions.forEach((ver) => {
+        const entries = plan.filter((e) => e.version === ver.id);
+        const details = document.createElement('details');
+        details.className = 'version-group';
+        if (ver.status === 'current' || ver.id === activeVerId) details.open = true;
+
+        const isCurrent = ver.status === 'current';
+        const summary = document.createElement('summary');
+        summary.className = 'version-group-head';
+        summary.innerHTML = `
+          <div class="version-group-meta">
+            <span class="version-group-name">${escapeHtml(ver.label)} · ${escapeHtml(ver.title || '')}</span>
+            ${ver.period ? `<span class="version-group-period">${escapeHtml(ver.period)}</span>` : ''}
+          </div>
+          <span class="version-tag ${isCurrent ? 'current' : 'archived'}">${isCurrent ? '进行中' : '已归档'}</span>
+        `;
+        details.appendChild(summary);
+
+        const body = document.createElement('div');
+        body.className = 'version-group-body';
+        entries.forEach((entry) => body.appendChild(buildStageBtn(entry)));
+        details.appendChild(body);
+        list.appendChild(details);
+      });
+      return;
+    }
+
+    plan.forEach((entry) => {
+      list.appendChild(buildStageBtn(entry));
     });
   }
 
@@ -425,6 +559,9 @@
       groupMap[gname].items.push(it);
     });
 
+    const versioned = isVersioned(game);
+    const unitWord = (game.meta && game.meta.unitLabel) || (versioned ? '专题' : '阶段');
+    const mapsHeading = stage.mapsHeading || (versioned ? '配套手绘水彩概览图' : '配套复古路线图');
     const maps = stage.maps || [];
     if (state.activeMapIdx >= maps.length) state.activeMapIdx = 0;
     const activeMap = maps[state.activeMapIdx];
@@ -432,7 +569,7 @@
     const mapsHtml = maps.length ? `
       <section class="maps-block">
         <div class="maps-head">
-          <strong>配套复古路线图</strong>
+          <strong>${escapeHtml(mapsHeading)}</strong>
           <div class="maps-tabs">
             ${maps.map((m, idx) => `
               <button type="button" class="tab-btn${idx === state.activeMapIdx ? ' active' : ''}" data-map-idx="${idx}">
@@ -459,30 +596,40 @@
     `).join('');
 
     const publishedIdx = game.publishedStages.findIndex((s) => s.id === stage.id);
-    const nextPublished = publishedIdx >= 0 ? game.publishedStages[publishedIdx + 1] : null;
     const nextPreview = stage.nextStagePreview;
+    const nextPublished = (nextPreview && nextPreview.id
+      ? game.publishedStages.find((s) => s.id === nextPreview.id)
+      : null) || (publishedIdx >= 0 ? game.publishedStages[publishedIdx + 1] : null);
 
     const nextHtml = nextPreview ? `
       <section class="next-card">
         <div>
-          <div class="stage-kicker">下一阶段 · ${escapeHtml(nextPreview.id)}</div>
+          <div class="stage-kicker">${versioned ? '下一专题' : `下一阶段 · ${escapeHtml(nextPreview.id)}`}</div>
           <h3>${escapeHtml(nextPreview.title)}</h3>
           <p>${escapeHtml(nextPreview.summary)}</p>
         </div>
         ${nextPublished
-          ? `<button id="btn-go-next" type="button" class="primary-btn">前往第 ${escapeHtml(nextPublished.id)} 阶段 →</button>`
+          ? `<button id="btn-go-next" type="button" class="primary-btn">${versioned ? `前往：${escapeHtml(nextPublished.title)} →` : `前往第 ${escapeHtml(nextPublished.id)} 阶段 →`}</button>`
           : `<span class="stage-pill">待审核发布</span>`}
       </section>
     ` : '';
 
+    const heroKicker = stage.kicker || (versioned
+      ? `${stage.version ? stage.version + ' 版本专题' : '版本专题'}${stage.estimatedTime ? ' · ' + stage.estimatedTime : ''}`
+      : `第 ${stage.id} 阶段 · ${stage.estimatedTime || ''}`);
+    const endNoteLabel = stage.endNoteLabel || (versioned ? '本专题完成目标：' : '阶段结束位置：');
+    const checklistTitle = stage.checklistTitle || (versioned
+      ? `${stage.title} · 总检查`
+      : `第 ${stage.id} 阶段 · 总检查`);
+
     const article = $('stage-article');
     article.innerHTML = `
       <section class="stage-hero">
-        <div class="stage-kicker">第 ${escapeHtml(stage.id)} 阶段 · ${escapeHtml(stage.estimatedTime || '')}</div>
+        <div class="stage-kicker">${escapeHtml(heroKicker)}</div>
         <h1>${escapeHtml(stage.title)}</h1>
         ${stage.subtitle ? `<p style="margin:0;color:var(--muted);font-size:14px;">${escapeHtml(stage.subtitle)}</p>` : ''}
         <div class="overview-grid">${overviewHtml}</div>
-        ${stage.endPoint ? `<p class="stage-end-note"><strong>阶段结束位置：</strong>${escapeHtml(stage.endPoint)}</p>` : ''}
+        ${stage.endPoint ? `<p class="stage-end-note"><strong>${escapeHtml(endNoteLabel)}</strong>${escapeHtml(stage.endPoint)}</p>` : ''}
       </section>
 
       ${mapsHtml}
@@ -494,15 +641,15 @@
       <section id="master-checklist" class="checklist-card">
         <div class="checklist-head">
           <div>
-            <h2>第 ${escapeHtml(stage.id)} 阶段 · 总检查</h2>
+            <h2>${escapeHtml(checklistTitle)}</h2>
             <div class="checklist-stats">
               <span id="stage-pct" class="checklist-pct${pct === 100 && checklist.length ? ' done' : ''}">${pct}%</span>
               <span id="stage-count" style="font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;">${doneCount} / ${checklist.length} 项</span>
             </div>
           </div>
           <div class="checklist-actions">
-            <button id="btn-stage-all" type="button" class="secondary-btn">${doneCount === checklist.length && checklist.length ? '取消本阶段全选' : '本阶段全部打勾'}</button>
-            <button id="btn-stage-reset" type="button" class="secondary-btn">重置本阶段</button>
+            <button id="btn-stage-all" type="button" class="secondary-btn">${doneCount === checklist.length && checklist.length ? `取消本${escapeHtml(unitWord)}全选` : `本${escapeHtml(unitWord)}全部打勾`}</button>
+            <button id="btn-stage-reset" type="button" class="secondary-btn">重置本${escapeHtml(unitWord)}</button>
           </div>
         </div>
         <div class="progress-track">
@@ -630,7 +777,10 @@
       barEl.classList.toggle('done', pct === 100 && checklist.length > 0);
     }
     if (allBtn) {
-      allBtn.textContent = done === checklist.length && checklist.length ? '取消本阶段全选' : '本阶段全部打勾';
+      const unitWord = (game.meta && game.meta.unitLabel) || (isVersioned(game) ? '专题' : '阶段');
+      allBtn.textContent = done === checklist.length && checklist.length
+        ? `取消本${unitWord}全选`
+        : `本${unitWord}全部打勾`;
     }
 
     const groupCounts = {};

@@ -92,18 +92,30 @@ class TestGuideServer(unittest.TestCase):
         cookie_a = self.login_cookie()
         cookie_b = self.login_cookie()
 
-        # 5. Bootstrap returns oot-switch2 with stages 01-04 and map hashes
+        # 5. Bootstrap returns both oot-switch2 and infinity-nikki with published stages & map hashes
         st, _, raw = self.request("GET", "/api/bootstrap", cookie=cookie_a)
         self.assertEqual(st, 200)
         boot = json.loads(raw)
-        self.assertEqual(len(boot["games"]), 1)
-        game = boot["games"][0]
-        self.assertEqual(game["id"], "oot-switch2")
+        games_by_id = {g["id"]: g for g in boot["games"]}
+        self.assertIn("oot-switch2", games_by_id)
+        self.assertIn("infinity-nikki", games_by_id)
+
+        game = games_by_id["oot-switch2"]
         self.assertEqual([s["id"] for s in game["publishedStages"]], ["01", "02", "03", "04"])
         self.assertEqual(len(game["allChecklist"]), 104)  # 24 (S1) + 26 (S2) + 30 (S3) + 24 (S4)
         self.assertEqual(len(game["publishedStages"][0]["maps"]), 2)
         self.assertEqual(len(game["publishedStages"][3]["maps"]), 3)
         self.assertTrue(game["publishedStages"][0]["maps"][0].get("hash"))
+
+        nikki = games_by_id["infinity-nikki"]
+        self.assertEqual(nikki["meta"].get("mode"), "versioned")
+        self.assertEqual([v["id"] for v in nikki["meta"].get("versions", [])], ["3.0"])
+        self.assertEqual([s["id"] for s in nikki["publishedStages"]], ["v30-01", "v30-02", "v30-03"])
+        self.assertTrue(all(s.get("version") == "3.0" for s in nikki["publishedStages"]))
+        self.assertEqual(len(nikki["allChecklist"]), 38)  # 14 + 18 + 6
+        for stage_meta in nikki["publishedStages"]:
+            self.assertEqual(len(stage_meta["maps"]), 1)
+            self.assertTrue(stage_meta["maps"][0].get("hash"))
 
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS & supports 304
         st, _, raw = self.request("GET", "/", cookie=cookie_a)
@@ -181,6 +193,54 @@ class TestGuideServer(unittest.TestCase):
             self.assertIn("image/webp", headers.get("Content-Type", ""))
             self.assertEqual(raw[:4], b"RIFF")
             self.assertEqual(raw[8:12], b"WEBP")
+
+        # 6b. Verify Infinity Nikki 3.0 stages, WebP assets, immutable cache & ETag/304
+        for sid, expected_count, asset_name in (
+            ("v30-01", 14, "v30-01-map1.webp"),
+            ("v30-02", 18, "v30-02-map1.webp"),
+            ("v30-03", 6, "v30-03-map1.webp"),
+        ):
+            st, _, raw = self.request("GET", f"/api/games/infinity-nikki/stages/{sid}", cookie=cookie_a)
+            self.assertEqual(st, 200)
+            sdata = json.loads(raw)["stage"]
+            self.assertEqual(len(sdata["checklist"]), expected_count)
+            m0 = sdata["maps"][0]
+            self.assertEqual(m0["file"], asset_name)
+            self.assertTrue(m0.get("hash"))
+            vurl = f"/content/infinity-nikki/assets/{asset_name}?v={m0['hash']}"
+            st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+            self.assertEqual(st, 200)
+            self.assertIn("image/webp", headers.get("Content-Type", ""))
+            self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+            self.assertEqual(raw[:4], b"RIFF")
+            self.assertEqual(raw[8:12], b"WEBP")
+            st, _, raw = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+            self.assertEqual(st, 304)
+            self.assertEqual(raw, b"")
+
+        # Cross-device sync on infinity-nikki (isolated from oot-switch2)
+        st, _, raw = self.request(
+            "POST",
+            "/api/progress/infinity-nikki",
+            {
+                "items": [
+                    {"id": "in_v30_e01", "checked": True},
+                    {"id": "in_v30_g03", "checked": True},
+                    {"id": "in_v30_b04", "checked": True},
+                ],
+                "lastStage": "v30-02",
+            },
+            cookie=cookie_a,
+        )
+        self.assertEqual(st, 200)
+        st, _, raw = self.request("GET", "/api/progress/infinity-nikki?since=0", cookie=cookie_b)
+        self.assertEqual(st, 200)
+        nikki_prog = json.loads(raw)
+        self.assertTrue(nikki_prog["changed"])
+        self.assertTrue(nikki_prog["checked"].get("in_v30_e01"))
+        self.assertTrue(nikki_prog["checked"].get("in_v30_g03"))
+        self.assertTrue(nikki_prog["checked"].get("in_v30_b04"))
+        self.assertEqual(nikki_prog["lastStage"], "v30-02")
 
         # 7. Device A checks items -> Device B polls and sees them
         st, _, raw = self.request(
