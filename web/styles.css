@@ -404,6 +404,7 @@ html, body {
 .prose p { margin: 10px 0; font-size: 15px; }
 .prose ul, .prose ol { margin: 8px 0 14px; padding-left: 22px; }
 .prose li { margin: 5px 0; font-size: 15px; }
+.prose li > ul, .prose li > ol { margin: 6px 0 4px; padding-left: 20px; }
 .prose code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
@@ -420,6 +421,8 @@ html, body {
   border-radius: 0 10px 10px 0;
 }
 .prose blockquote p { margin: 4px 0; font-size: 14px; }
+.prose blockquote ul, .prose blockquote ol { margin: 4px 0; padding-left: 20px; }
+.prose blockquote li { margin: 3px 0; font-size: 14px; }
 .table-wrap { overflow-x: auto; margin: 14px 0; }
 .prose table {
   width: 100%;

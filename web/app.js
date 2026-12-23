@@ -140,6 +140,61 @@
     return html;
   }
 
+  function parseList(lines, startIdx, checklistMap, checkedMap) {
+    const first = lines[startIdx];
+    const ulFirst = first.match(/^(\s*)[-*]\s+(.*)$/);
+    const olFirst = ulFirst ? null : first.match(/^(\s*)\d+\.\s+(.*)$/);
+    if (!ulFirst && !olFirst) return { html: '', nextIdx: startIdx };
+
+    const isUl = !!ulFirst;
+    const tag = isUl ? 'ul' : 'ol';
+    const baseIndent = (ulFirst || olFirst)[1].length;
+    const itemRe = isUl ? /^(\s*)[-*]\s+(.*)$/ : /^(\s*)\d+\.\s+(.*)$/;
+    const anyListRe = /^(\s*)(?:[-*]|\d+\.)\s+/;
+
+    const items = [];
+    let i = startIdx;
+
+    while (i < lines.length) {
+      const m = lines[i].match(itemRe);
+      if (!m || m[1].length !== baseIndent) break;
+
+      let itemHtml = renderInline(m[2], checklistMap, checkedMap);
+      i++;
+
+      while (i < lines.length) {
+        const next = lines[i];
+        if (!next.trim()) break;
+        const lm = next.match(anyListRe);
+        if (lm) {
+          if (lm[1].length > baseIndent) {
+            const nested = parseList(lines, i, checklistMap, checkedMap);
+            itemHtml += nested.html;
+            i = nested.nextIdx;
+            continue;
+          }
+          break;
+        }
+        const nextIndent = next.match(/^(\s*)/)[1].length;
+        if (
+          nextIndent > baseIndent &&
+          !/^\s*(#{2,4})\s+/.test(next) &&
+          !next.trim().startsWith('>') &&
+          !/^---+$/.test(next.trim())
+        ) {
+          itemHtml += `<br />${renderInline(next.trim(), checklistMap, checkedMap)}`;
+          i++;
+          continue;
+        }
+        break;
+      }
+
+      items.push(`<li>${itemHtml}</li>`);
+    }
+
+    return { html: `<${tag}>${items.join('')}</${tag}>`, nextIdx: i };
+  }
+
   function renderMarkdown(md, checklistMap, checkedMap) {
     const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
     const out = [];
@@ -172,7 +227,7 @@
           qLines.push(lines[i].replace(/^>\s?/, ''));
           i++;
         }
-        const inner = qLines.map((l) => (l.trim() ? `<p>${renderInline(l, checklistMap, checkedMap)}</p>` : '')).join('');
+        const inner = renderMarkdown(qLines.join('\n'), checklistMap, checkedMap);
         out.push(`<blockquote>${inner}</blockquote>`);
         continue;
       }
@@ -193,26 +248,14 @@
         continue;
       }
 
-      // Unordered list
-      if (/^[-*]\s+/.test(line)) {
-        const items = [];
-        while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
-          items.push(`<li>${renderInline(lines[i].replace(/^[-*]\s+/, ''), checklistMap, checkedMap)}</li>`);
-          i++;
+      // Unordered or ordered list (with nested indented sub-lists)
+      if (/^\s*(?:[-*]|\d+\.)\s+/.test(line)) {
+        const parsed = parseList(lines, i, checklistMap, checkedMap);
+        if (parsed.nextIdx > i) {
+          out.push(parsed.html);
+          i = parsed.nextIdx;
+          continue;
         }
-        out.push(`<ul>${items.join('')}</ul>`);
-        continue;
-      }
-
-      // Ordered list
-      if (/^\d+\.\s+/.test(line)) {
-        const items = [];
-        while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
-          items.push(`<li>${renderInline(lines[i].replace(/^\d+\.\s+/, ''), checklistMap, checkedMap)}</li>`);
-          i++;
-        }
-        out.push(`<ol>${items.join('')}</ol>`);
-        continue;
       }
 
       // Paragraph
@@ -222,14 +265,17 @@
         lines[i].trim() &&
         !/^(#{2,4})\s+/.test(lines[i]) &&
         !lines[i].startsWith('>') &&
-        !/^[-*]\s+/.test(lines[i]) &&
-        !/^\d+\.\s+/.test(lines[i]) &&
+        !/^\s*(?:[-*]|\d+\.)\s+/.test(lines[i]) &&
         !/^---+$/.test(lines[i].trim())
       ) {
         pLines.push(lines[i]);
         i++;
       }
-      out.push(`<p>${renderInline(pLines.join('<br />'), checklistMap, checkedMap)}</p>`);
+      if (pLines.length) {
+        out.push(`<p>${pLines.map((l) => renderInline(l, checklistMap, checkedMap)).join('<br />')}</p>`);
+      } else {
+        i++;
+      }
     }
     return out.join('\n');
   }
