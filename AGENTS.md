@@ -8,6 +8,7 @@ description: Patrickaka/game-guides-hub 仓库通用工程、缓存与发布护�
    - `node --check web/app.js`
    - `python3 tests/check_content.py`
    - `python3 tests/test_server.py`
+   - 若修改了 `web/app.js` 的 Markdown 渲染逻辑或向 `stages/*.json` 引入多行段落、嵌套缩进子列表、引用块列表等结构，须额外用 Node 实跑 `renderMarkdown` 渲染全部阶段内容，确认输出零转义 HTML 标签（如 `&lt;br`）且嵌套结构正确。
 2. **地图资产与缓存不变量**：
    - 攻略路线图统一采用 `1344×756` WebP（`quality=86, method=6`），存放于 `content/games/<game-slug>/assets/`，替换旧图后删除废弃 `.svg`/`.jpg`。
    - 保持 `server/app.py` 中 `image/webp` MIME 显式注册、`?v=<hash>` 匹配时返回 `private, max-age=31536000, immutable`、未带/不匹配 `?v=` 时返回 `private, no-cache`，以及 `ETag`（兼容弱 ETag `W/`）/`Last-Modified` -> `304 Not Modified`。
