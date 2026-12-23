@@ -8,7 +8,7 @@
    - **不消耗 Antigravity 生图配额，也不扣 Flow AI 抵用金**（使用用户个人 Google Flow 账号的每日图片配额；切勿传 `--provider gemini`）。
    - **第 1 步（环境与会话预检）**：
      - 将用户本地 bin 目录（Windows 为 `$env:USERPROFILE\.local\bin`，Linux/macOS 为 `~/.local/bin`）拼入当前会话 `PATH`，运行 `gflow credits user --json` 确认 `authenticated: true`（查询不扣费）。若本机未安装 `gflow` 或未登录，直接转入下方第 2 条降级协作模式。
-     - 优先复用同一款游戏的 Flow 项目：通过 `gflow project list --json` 查找该游戏已有项目 ID（或用 `gflow project create` 新建一个专用项目），后续生图统一带 `--project <project_id>`，避免在用户账号中堆积零散临时项目。
+     - 优先复用同一款游戏的 Flow 项目：通过 `gflow project list --json` 查找该游戏已有项目 ID，或用 `gflow project create --title "<project-name>" --json` 新建专用项目（切勿传位置参数；PowerShell 中勿用只读保留变量 `$pid` 接收 ID，改用 `$projId`），后续生图统一带 `--project <project_id>`。
    - **第 2 步（环境变量与防乱码规范）**：
      - `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`：放行 Flow 新版 Agent-centric 编辑界面（`nano3` 16:9 走 UI 路径时必需，实测 0 抵用金消耗）。
      - `GFLOW_CLI_OUTPUT_DIR=<临时工作目录>`：指向当前对话 Artifact 的 `scratch/` 目录，再将 `--out-file` 放在该目录下，避免越界触发 `exit 13`（`SecurityError`）。
@@ -33,6 +33,7 @@
 4. **风格锁定与文字约束**：
    - 每份 Prompt 均须明确声明「严格继承参考图的 16:9 复古羊皮纸手绘水彩冒险地图画风：暖米色羊皮纸花纹边框、顶部米色丝带双语横幅、右上角复古指南针、暖红色数字圆标与暗红虚线推进箭头、左下角要点清单框；仅继承画风与版式，绝不复制参考图地形与内容」。
    - 每张图的标题、气泡标注、左下角要点清单均在 Prompt 中用引号逐字给出准确简体中文，严格核对与 `stages/<NN>.json` 中编号（蜘蛛、传闻、宝箱、谜题顺序）完全一致。
+   - **隔离画面描述与文字标签**：避免在紧邻文字牌的位置堆砌形似标题的 4～6 字中文短语（如“璀璨花朵礼服”），并在 Prompt 末尾明确要求「仅绘制双引号内的文字，切勿将纯画面装饰描述词印成文字」，减少后续 Pillow 擦除成本。
 
 ## 2. 中文逐字核验与 Pillow 局部精校
 
