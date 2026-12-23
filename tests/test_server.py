@@ -93,7 +93,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual([s["id"] for s in game["publishedStages"]], ["01", "02"])
         self.assertEqual(len(game["allChecklist"]), 50)  # 24 (Stage 1) + 26 (Stage 2)
 
-        # 6. Fetch Stage 2 & SVG map asset
+        # 6. Fetch Stage 2 & watercolor JPEG map assets
         st, _, raw = self.request("GET", "/api/games/oot-switch2/stages/02", cookie=cookie_a)
         self.assertEqual(st, 200)
         s2 = json.loads(raw)
@@ -104,10 +104,11 @@ class TestGuideServer(unittest.TestCase):
         self.assertIn("image/jpeg", headers.get("Content-Type", ""))
         self.assertTrue(raw.startswith(b"\xff\xd8\xff"))
 
-        st, headers, raw = self.request("GET", "/content/oot-switch2/assets/stage01-map.svg", cookie=cookie_a)
-        self.assertEqual(st, 200)
-        self.assertIn("image/svg+xml", headers.get("Content-Type", ""))
-        self.assertIn(b"<svg", raw)
+        for asset_name in ("stage01-map1.jpg", "stage01-map2.jpg"):
+            st, headers, raw = self.request("GET", f"/content/oot-switch2/assets/{asset_name}", cookie=cookie_a)
+            self.assertEqual(st, 200)
+            self.assertIn("image/jpeg", headers.get("Content-Type", ""))
+            self.assertTrue(raw.startswith(b"\xff\xd8\xff"))
 
         # 7. Device A checks items -> Device B polls and sees them
         st, _, raw = self.request(
