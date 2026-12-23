@@ -193,6 +193,11 @@
       const isChecked = !!checkedMap[id];
       return `<label class="inline-check${isChecked ? ' checked' : ''}" data-sync-id="${escapeHtml(id)}"><input type="checkbox" data-check-id="${escapeHtml(id)}"${isChecked ? ' checked' : ''} /><span>${escapeHtml(item.label)}</span></label>`;
     });
+    // [[copy:CODE]] clickable copyable redeem code chip
+    html = html.replace(/\[\[copy:([^\]]+)\]\]/g, (_, rawCode) => {
+      const code = rawCode.trim();
+      return `<button type="button" class="copy-code" data-copy="${code}" title="点击复制"><code>${code}</code><span class="copy-tag">复制</span></button>`;
+    });
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
     html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
@@ -715,6 +720,40 @@
     // Immediately preload other maps in this stage, then warm other stages when idle
     preloadStageMaps(game.id, maps);
     scheduleBackgroundPreload(game);
+
+    // Bind click-to-copy chips (e.g. redeem codes)
+    article.querySelectorAll('button.copy-code[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const val = btn.getAttribute('data-copy') || '';
+        const tag = btn.querySelector('.copy-tag');
+        let ok = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(val);
+            ok = true;
+          }
+        } catch (_) {}
+        if (!ok) {
+          const ta = document.createElement('textarea');
+          ta.value = val;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { ok = document.execCommand('copy'); } catch (_) {}
+          document.body.removeChild(ta);
+        }
+        if (ok && tag) {
+          btn.classList.add('copied');
+          tag.textContent = '已复制';
+          clearTimeout(btn._copyTimer);
+          btn._copyTimer = setTimeout(() => {
+            btn.classList.remove('copied');
+            tag.textContent = '复制';
+          }, 1600);
+        }
+      });
+    });
 
     // Bind checkboxes (both inline in prose & in master checklist)
     article.querySelectorAll('input[data-check-id]').forEach((input) => {
