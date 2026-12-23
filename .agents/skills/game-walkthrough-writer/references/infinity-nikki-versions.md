@@ -12,6 +12,18 @@
 
 ---
 
+## 一（补）、配图视觉风格档案（同游锁定）
+
+- **画风定位**：**欧式梦幻时尚手账 / 高定绘本明信片风**（Dreamy European Fashion Scrapbook & Couture Storybook），贴合《无限暖暖》的童话开放世界、欧式唯美建筑与高定换装时尚气质。
+- **核心视觉要素**：
+  - **底纸**：通透柔和的珍珠象牙白、晨曦浅樱粉、薰衣草淡紫与柔雾天蓝水彩晕染底纸，点缀淡淡光晕、花瓣与微细星尘（**严禁使用做旧发黄的复古羊皮纸与粗犷航海罗盘**）。
+  - **边框与角饰**：精致香槟玫瑰金（Champagne Rose Gold）新艺术运动（Art Nouveau）细花边外框，四角点缀柔和彩绘花窗（Stained Glass）、珍珠与蕾丝缎带饰纹；点缀飞舞小白鸽与星芒。
+  - **标题与卡片**：顶部珍珠奶油色丝绸缎带/鎏金花边横幅；每个区块采用带微投影的圆角奶油珍珠白手账卡片（细玫瑰金边线 + 柔和马卡龙粉金/紫金/蓝金数字宝石圆标），卡片间用香槟金/玫瑰粉虚线星光箭头串联；角落配有奶油白蕾丝边要点备忘卡。
+  - **插画笔触与字色**：清透精致的动画绘本 + 珠光透明水彩（Cel-shaded couture watercolor with iridescent glow）；文字采用高对比深莓紫/深玫瑰褐（约 `#3D2442`）。
+- **版本续图锁风方式**：3.1 及后续所有版本均以 `content/games/infinity-nikki/assets/v30-01-map1.webp` 作为 `gflow image i2i --ref` 风格参考图，确保整部《无限暖暖》攻略视觉品牌完全统一；`stages/*.json` 中 `mapsHeading` 统一为 `"配套梦幻手账概览图"`。
+
+---
+
 ## 二、3.0 版本官方简体中文专有名词核定表
 
 - **地名与地标**：西西亚、西西亚城、茜尔梅斯（非民间机翻“塞雷米乌斯”）、拉利涅帕什环线交通系统、勒芙莱博物馆、佩黎赫步行街、西西亚艺术学院、爱可拉音乐厅、乐佳朵街区、茜尔梅斯圣枢、颂歌圣厅废墟
@@ -44,7 +56,7 @@
    - 在 `"stagePlan"` 中按版本顺序新增 `v31-01`、`v31-02`、`v31-03`（建议新版本条目排在前面，与 `versions` 保持一致）。
 2. **新增专题 JSON（`content/games/infinity-nikki/stages/v31-01.json` 等）**：
    - 检查项 ID 统一采用 `in_v31_*` 前缀，绝不复用旧版本 ID。
-   - 配套手绘水彩图放至 `content/games/infinity-nikki/assets/v31-01-map1.webp`（`1344×756`, `quality=86, method=6`），复用同游戏既有 `v30-01-map1.webp` 作为 `gflow i2i --ref` 锁定统一复古羊皮纸水彩视觉。
+   - 配套梦幻手账图放至 `content/games/infinity-nikki/assets/v31-01-map1.webp`（`1344×756`, `quality=86, method=6`），复用同游戏既有 `v30-01-map1.webp` 作为 `gflow i2i --ref` 锁定「欧式梦幻时尚手账 / 高定绘本」统一视觉，`mapsHeading` 保持 `"配套梦幻手账概览图"`。
    - 若 3.0 末篇 `v30-03.json` 的 `nextStagePreview.id` 已指向 `v31-01`，新版本上线后按钮会自动激活为可点击跳转。
 3. **验证与发布**：
    - 运行 `node --check web/app.js`、Node `renderMarkdown` 零转义检查、`python3 tests/check_content.py`、`python3 tests/test_server.py`（并同步补充新版本资产断言）。
