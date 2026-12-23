@@ -92,16 +92,17 @@ class TestGuideServer(unittest.TestCase):
         cookie_a = self.login_cookie()
         cookie_b = self.login_cookie()
 
-        # 5. Bootstrap returns oot-switch2 with stages 01, 02 & 03 and map hashes
+        # 5. Bootstrap returns oot-switch2 with stages 01-04 and map hashes
         st, _, raw = self.request("GET", "/api/bootstrap", cookie=cookie_a)
         self.assertEqual(st, 200)
         boot = json.loads(raw)
         self.assertEqual(len(boot["games"]), 1)
         game = boot["games"][0]
         self.assertEqual(game["id"], "oot-switch2")
-        self.assertEqual([s["id"] for s in game["publishedStages"]], ["01", "02", "03"])
-        self.assertEqual(len(game["allChecklist"]), 80)  # 24 (Stage 1) + 26 (Stage 2) + 30 (Stage 3)
+        self.assertEqual([s["id"] for s in game["publishedStages"]], ["01", "02", "03", "04"])
+        self.assertEqual(len(game["allChecklist"]), 104)  # 24 (S1) + 26 (S2) + 30 (S3) + 24 (S4)
         self.assertEqual(len(game["publishedStages"][0]["maps"]), 2)
+        self.assertEqual(len(game["publishedStages"][3]["maps"]), 3)
         self.assertTrue(game["publishedStages"][0]["maps"][0].get("hash"))
 
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS & supports 304
@@ -119,7 +120,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(st, 304)
         self.assertEqual(raw, b"")
 
-        # 6. Fetch Stage 2 & Stage 3 watercolor WebP map assets with immutable cache & ETag/304
+        # 6. Fetch Stage 2, 3 & 4 watercolor WebP map assets with immutable cache & ETag/304
         st, _, raw = self.request("GET", "/api/games/oot-switch2/stages/02", cookie=cookie_a)
         self.assertEqual(st, 200)
         s2 = json.loads(raw)
@@ -135,6 +136,15 @@ class TestGuideServer(unittest.TestCase):
         s3_map1 = s3["stage"]["maps"][0]
         self.assertEqual(s3_map1["file"], "stage03-map1.webp")
         self.assertTrue(s3_map1.get("hash"))
+
+        st, _, raw = self.request("GET", "/api/games/oot-switch2/stages/04", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        s4 = json.loads(raw)
+        self.assertEqual(len(s4["stage"]["checklist"]), 24)
+        self.assertEqual(len(s4["stage"]["maps"]), 3)
+        for idx, expected_file in enumerate(("stage04-map1.webp", "stage04-map2.webp", "stage04-map3.webp")):
+            self.assertEqual(s4["stage"]["maps"][idx]["file"], expected_file)
+            self.assertTrue(s4["stage"]["maps"][idx].get("hash"))
 
         # Versioned URL gets 1-year private immutable cache + ETag + 304
         ver_url = f"/content/oot-switch2/assets/{s2_map1['file']}?v={s2_map1['hash']}"
@@ -162,6 +172,9 @@ class TestGuideServer(unittest.TestCase):
             "stage02-map2.webp",
             "stage03-map1.webp",
             "stage03-map2.webp",
+            "stage04-map1.webp",
+            "stage04-map2.webp",
+            "stage04-map3.webp",
         ):
             st, headers, raw = self.request("GET", f"/content/oot-switch2/assets/{asset_name}", cookie=cookie_a)
             self.assertEqual(st, 200)
@@ -179,8 +192,10 @@ class TestGuideServer(unittest.TestCase):
                     {"id": "oot_s2_g5", "checked": True},
                     {"id": "oot_s2_i1", "checked": True},
                     {"id": "oot_s3_g8", "checked": True},
+                    {"id": "oot_s4_g15", "checked": True},
+                    {"id": "oot_s4_i1", "checked": True},
                 ],
-                "lastStage": "03",
+                "lastStage": "04",
             },
             cookie=cookie_a,
         )
@@ -195,7 +210,9 @@ class TestGuideServer(unittest.TestCase):
         self.assertTrue(prog_b["checked"].get("oot_s2_g5"))
         self.assertTrue(prog_b["checked"].get("oot_s2_i1"))
         self.assertTrue(prog_b["checked"].get("oot_s3_g8"))
-        self.assertEqual(prog_b["lastStage"], "03")
+        self.assertTrue(prog_b["checked"].get("oot_s4_g15"))
+        self.assertTrue(prog_b["checked"].get("oot_s4_i1"))
+        self.assertEqual(prog_b["lastStage"], "04")
 
         # Poll with since=ts -> changed=False
         st, _, raw = self.request("GET", f"/api/progress/oot-switch2?since={ts}", cookie=cookie_b)

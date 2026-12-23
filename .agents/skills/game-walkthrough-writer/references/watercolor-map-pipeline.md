@@ -4,7 +4,7 @@
 
 ## 1. 构图与生图参数
 
-1. **画幅与拆图原则**：统一使用 `16:9`（目标像素 `1344×756`）。若单个阶段包含两类独立场景（例如「村庄/大地图」+「迷宫纵剖/潜行图」），拆分为两张独立图（`stage<NN>-map1.webp`、`stage<NN>-map2.webp`），切勿强行塞进单张图。
+1. **画幅与拆图原则**：统一使用 `16:9`（目标像素 `1344×756`）。按本阶段实际独立区域、迷宫楼层与标注密度灵活拆图（**不限 2 张，通常 1～4 张**，命名 `stage<NN>-map1.webp`、`stage<NN>-map2.webp`、`stage<NN>-map3.webp`…），以单图留白舒适、路线清晰、中文字不拥挤为原则，切勿强行把过多区域塞进同一张图。
 2. **风格锁定**：调用 `generate_image` 时，将同游戏已有水彩图（如 `content/games/oot-switch2/assets/stage01-map1.webp`、`stage02-map1.webp`）传入 `ImagePaths` 仅作为风格参考，并在 prompt 中明确声明「仅继承画风、羊皮纸边框、顶部丝带双语横幅、右上角指南针、红色数字圆标与虚线箭头、左下角要点清单框，不复制参考图地形」。
 3. **文字约束**：每张图的标题、气泡标注、左下角 5 条清单均在 prompt 中用引号逐字给出准确简体中文，严格核对与 `stages/<NN>.json` 中编号（蜘蛛、传闻、宝箱、谜题顺序）完全一致。
 
@@ -22,10 +22,10 @@ AI 图像生成的小号中文字（约 12–16px）常见笔画粘连或错字�
 
 ## 3. 导出 WebP 与上线前验收
 
-1. **统一导出 WebP**：将验收通过的成品保存为 `content/games/<game-slug>/assets/stage<NN>-map<1|2>.webp`，参数固定为：
+1. **统一导出 WebP**：将验收通过的成品保存为 `content/games/<game-slug>/assets/stage<NN>-map<1|2|3|...>.webp`，参数固定为：
    - `format="WEBP", quality=86, method=6`（1344×756 下通常约 200–250 KB，相对高画质 JPEG 节省 55%–73% 体积且 2x 放大文字边缘无肉眼劣化）。
 2. **清理与同步引用**：
    - 删除被替换的旧 `.svg` / `.jpg` 文件。
-   - 更新 `content/games/<game-slug>/stages/<NN>.json` 中的 `maps` 数组（标题格式 `图 1｜<区域名>手绘水彩图`）。
+   - 更新 `content/games/<game-slug>/stages/<NN>.json` 中的 `maps` 数组（标题格式 `图 1｜<区域名>手绘水彩图`、`图 2｜...`、`图 3｜...`）。
    - 若涉及 `tests/test_server.py` 中的资产文件名断言，同步更新。
    - 无需手动拼 `?v=` 查询参数：后端 `server/app.py` 的 `FileFingerprintCache` 会自动计算内容哈希、下发 `private, max-age=31536000, immutable` 强缓存与 `ETag`/`304`。
