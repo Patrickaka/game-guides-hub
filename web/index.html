@@ -3,7 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f1e7" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181512" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="冒险手札" />
   <title>Patrick 的冒险手札</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icon-180.png" />
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -35,7 +42,7 @@
         </nav>
       </div>
       <div class="topbar-right">
-        <span id="sync-pill" class="sync-pill" title="跨设备云端同步状态">已云端同步</span>
+        <button id="sync-pill" class="sync-pill" type="button" title="查看云端同步状态与离线手札包">已云端同步</button>
         <button id="btn-theme" class="icon-btn" type="button" title="切换亮/暗主题" aria-label="切换亮/暗主题">
           <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
           <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -567,6 +574,45 @@
         </label>
       </div>
       <div id="backup-status" class="backup-status"></div>
+    </div>
+  </div>
+
+  <!-- 离线手札包（iPhone / iPad 飞行模式离线阅读与进度自动同步） -->
+  <div id="offline-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="offline-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <div class="offline-modal-title-wrap">
+          <h3 id="offline-modal-title">离线手札包 · 登机模式</h3>
+          <span id="offline-mode-badge" class="provider-tag">支持 iPhone / iPad 飞行模式</span>
+        </div>
+        <button id="offline-close" class="icon-btn" type="button" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div id="offline-summary-box" class="offline-summary-box"></div>
+      <div id="offline-progress-wrap" class="offline-progress-wrap hidden">
+        <div class="offline-progress-meta">
+          <span id="offline-progress-text">正在下载离线包...</span>
+          <strong id="offline-progress-pct">0%</strong>
+        </div>
+        <div class="progress-track"><div id="offline-progress-bar" class="progress-fill" style="width:0%"></div></div>
+      </div>
+      <div id="offline-games-list" class="offline-games-list"></div>
+      <div id="offline-ios-tip" class="sync-guide-box offline-ios-tip">
+        <strong>iPhone / iPad 登机前必看（防系统清缓存）：</strong>
+        <ol class="offline-tip-steps">
+          <li>登机前联网点上方<strong>「一键缓存全部攻略」</strong>，等所有攻略都显示「已离线就绪」；</li>
+          <li>在 Safari 点底部 <strong>分享 ⬆ → 添加到主屏幕</strong>，飞行模式下直接点桌面「<strong>冒险手札</strong>」图标即可秒开（独立应用缓存不会被 iOS 回收，也不跳登录页）；</li>
+          <li>飞机上照常切换阶段、放大路线图、勾选进度；落地联网后打开页面，离线勾选会自动补传合并回云端。</li>
+        </ol>
+      </div>
+      <div id="offline-status" class="backup-status"></div>
+      <div class="modal-actions modal-actions-split" style="margin-top:12px;">
+        <button id="btn-offline-clear" class="danger-btn" type="button">清空本机离线包</button>
+        <div class="modal-actions">
+          <button id="btn-offline-flush" class="secondary-btn hidden" type="button">立即补传进度</button>
+          <button id="btn-offline-close-foot" class="secondary-btn" type="button">关闭</button>
+          <button id="btn-offline-cache-all" class="primary-btn" type="button">一键缓存全部攻略</button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -6,10 +6,13 @@
     currentStageData: null,
     homeFilter: 'all',
     ambientResetTimer: null,
-    pendingUpdates: new Map(),
     flushTimer: null,
     pollTimer: null,
     activeMapIdx: 0,
+    isOffline: typeof navigator !== 'undefined' && navigator.onLine === false,
+    offlineBusy: false,
+    offlineFlushing: false,
+    offlineFlushQueued: false,
     librarySummary: null,
     library: {
       loaded: false,
@@ -63,11 +66,175 @@
     localStorage.setItem('guide_theme', next);
   }
 
-  // Sync pill indicator
+  // Sync pill indicator & Offline Pack Persistence (iPhone / iPad PWA Airplane Mode)
+  const OFFLINE_CACHE_NAME = 'guide-offline-v1';
+  const LS_OUTBOX = 'guide_offline_outbox_v1';
+  const LS_OFFLINE_META = 'guide_offline_meta_v1';
+  const LS_BOOTSTRAP_CACHE = 'guide_offline_bootstrap_v1';
+
+  function readJsonLS(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writeJsonLS(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (_) {}
+  }
+
+  function getOfflineOutbox() {
+    return readJsonLS(LS_OUTBOX, {});
+  }
+
+  function saveOfflineOutbox(outbox) {
+    writeJsonLS(LS_OUTBOX, outbox || {});
+  }
+
+  function getOfflineMeta() {
+    const meta = readJsonLS(LS_OFFLINE_META, { shellCachedAt: 0, shellBytes: 0, games: {} });
+    if (!meta.games || typeof meta.games !== 'object') meta.games = {};
+    return meta;
+  }
+
+  function saveOfflineMeta(meta) {
+    writeJsonLS(LS_OFFLINE_META, meta);
+  }
+
+  function getTotalPendingCount() {
+    const outbox = getOfflineOutbox();
+    let total = 0;
+    Object.values(outbox).forEach((entry) => {
+      if (entry && entry.items && typeof entry.items === 'object') {
+        total += Object.keys(entry.items).length;
+      }
+    });
+    return total;
+  }
+
+  function hasPendingOutbox() {
+    const outbox = getOfflineOutbox();
+    return Object.values(outbox).some((entry) => {
+      if (!entry || typeof entry !== 'object') return false;
+      const itemCount = entry.items ? Object.keys(entry.items).length : 0;
+      return itemCount > 0 || !!entry.lastStage;
+    });
+  }
+
+  function applyOfflineOverlay(game) {
+    if (!game) return;
+    const entry = getOfflineOutbox()[game.id];
+    if (!entry) return;
+    if (!game.checked) game.checked = {};
+    if (entry.items && typeof entry.items === 'object') {
+      Object.entries(entry.items).forEach(([id, checked]) => {
+        if (checked) game.checked[id] = true;
+        else delete game.checked[id];
+      });
+    }
+    if (entry.lastStage) {
+      game.lastStage = entry.lastStage;
+    }
+  }
+
+  function computeGameOfflineFingerprint(game) {
+    if (!game) return '';
+    const coverH = (game.cover && game.cover.hash) || '';
+    const stageParts = (game.publishedStages || []).map((st) => {
+      const mHashes = (st.maps || []).map((m) => `${m.file || ''}:${m.hash || ''}`).join(',');
+      return `${st.id}:${(st.itemIds || []).length}:${mHashes}`;
+    });
+    return `c:${coverH}|${stageParts.join('|')}`;
+  }
+
+  function getGameOfflineStatus(game) {
+    if (!game) return { status: 'none', entry: null };
+    const meta = getOfflineMeta();
+    const entry = meta.games[game.id] || null;
+    if (!entry || !entry.cachedAt || !meta.shellCachedAt) {
+      return { status: 'none', entry: null };
+    }
+    const curFp = computeGameOfflineFingerprint(game);
+    if (entry.fingerprint && curFp && entry.fingerprint !== curFp) {
+      return { status: 'stale', entry };
+    }
+    return { status: 'ready', entry };
+  }
+
+  function getOfflineReadyCounts() {
+    const games = state.games || [];
+    let ready = 0;
+    let stale = 0;
+    let bytes = getOfflineMeta().shellBytes || 0;
+    games.forEach((g) => {
+      const st = getGameOfflineStatus(g);
+      if (st.status === 'ready') {
+        ready++;
+        bytes += (st.entry && st.entry.bytes) || 0;
+      } else if (st.status === 'stale') {
+        stale++;
+        bytes += (st.entry && st.entry.bytes) || 0;
+      }
+    });
+    return { total: games.length, ready, stale, bytes };
+  }
+
+  function formatBytesShort(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '0 KB';
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function saveBootstrapSnapshotLocal() {
+    if (!state.games || !state.games.length) return;
+    writeJsonLS(LS_BOOTSTRAP_CACHE, {
+      games: state.games,
+      librarySummary: state.librarySummary || null,
+      savedAt: Date.now(),
+    });
+  }
+
   function setSyncPill(mode, text) {
     const el = $('sync-pill');
+    if (!el) return;
     el.className = 'sync-pill' + (mode ? ' ' + mode : '');
     el.textContent = text;
+  }
+
+  function refreshSyncPill() {
+    const pending = getTotalPendingCount();
+    const offlineNow = state.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+    if (state.offlineFlushing) {
+      setSyncPill('syncing', pending > 0 ? `正在同步 ${pending} 项...` : '同步中...');
+      return;
+    }
+    if (offlineNow) {
+      setSyncPill('offline', pending > 0 ? `离线 · 待同步 ${pending} 项` : '离线阅读模式');
+      return;
+    }
+    if (pending > 0) {
+      setSyncPill('error', `待同步 ${pending} 项`);
+      return;
+    }
+    const counts = getOfflineReadyCounts();
+    setSyncPill('', counts.ready > 0 ? '已云端同步 · 离线就绪' : '已云端同步');
+  }
+
+  async function ensureServiceWorker() {
+    if (!('serviceWorker' in navigator)) return null;
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      return reg;
+    } catch (_) {
+      return null;
+    }
   }
 
   async function apiFetch(url, opts = {}) {
@@ -490,16 +657,31 @@
             : `定位：第 ${targetStageObj.id} 阶段 · ${targetStageObj.title}`)
         : '点击立即进入攻略阅读';
 
+      const offCounts = getOfflineReadyCounts();
+      const allOffReady = offCounts.total > 0 && offCounts.ready === offCounts.total;
+      const hasOffStale = offCounts.stale > 0;
+      const offBtnLabel = allOffReady
+        ? '离线手札 · 已就绪'
+        : (hasOffStale ? '离线手札 · 有更新' : '离线手札包');
+
       actionsEl.innerHTML = `
         <button id="btn-hero-resume" type="button" class="hero-cta">
           <span>${escapeHtml(ctaText)}</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+        </button>
+        <button id="btn-hero-offline" type="button" class="ghost-action-btn hero-offline-btn${allOffReady ? ' is-ready' : ''}" title="一键缓存全部攻略图文与路线图，iPhone / iPad 飞机上断网也能看并勾选进度">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>${escapeHtml(offBtnLabel)}</span>
         </button>
         <span class="hero-cta-note">${escapeHtml(noteText)}</span>
       `;
       const resumeBtn = $('btn-hero-resume');
       if (resumeBtn) {
         resumeBtn.addEventListener('click', () => openGame(targetGame.id, targetStageId));
+      }
+      const offBtn = $('btn-hero-offline');
+      if (offBtn) {
+        offBtn.addEventListener('click', () => openOfflineModal());
       }
     }
   }
@@ -593,12 +775,21 @@
       const coverImgHtml = coverUrl
         ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(game.meta.title)} 封面插画" width="1344" height="756" decoding="async" />`
         : '';
+      const offSt = getGameOfflineStatus(game);
+      const offBadgeHtml = offSt.status === 'ready'
+        ? '<span class="cover-chip cover-chip-offline" title="已缓存离线包，飞行模式可直接阅读">✓ 已离线</span>'
+        : (offSt.status === 'stale'
+            ? '<span class="cover-chip cover-chip-offline is-stale" title="攻略有新内容，建议联网更新离线包">离线有更新</span>'
+            : '');
 
       card.innerHTML = `
         <div class="game-cover">
           ${coverImgHtml}
           <div class="cover-top-bar">
-            ${topLeftChip}
+            <div class="lib-chip-row">
+              ${topLeftChip}
+              ${offBadgeHtml}
+            </div>
             ${game.meta.platform ? `<span class="cover-chip cover-chip-muted">${escapeHtml(game.meta.platform)}</span>` : ''}
           </div>
           <div class="cover-bottom-bar">
@@ -722,13 +913,32 @@
       ? `${activeVerObj.label}「${activeVerObj.title}」 · 已勾 ${comp.done}/${comp.total} 项 (${comp.pct}%)`
       : `${game.meta.platform || ''} · 已勾 ${comp.done}/${comp.total} 项 (${comp.pct}%)`;
 
+    const offSt = getGameOfflineStatus(game);
+    const offBtnCls = offSt.status === 'ready'
+      ? 'sidebar-offline-btn is-ready'
+      : (offSt.status === 'stale' ? 'sidebar-offline-btn is-stale' : 'sidebar-offline-btn');
+    const offBtnText = offSt.status === 'ready'
+      ? '✓ 本攻略已离线就绪 · 管理'
+      : (offSt.status === 'stale' ? '离线包有新内容 · 点此更新' : '下载本攻略离线包（登机可用）');
+
     $('sidebar-game-info').innerHTML = `
       <h2>${escapeHtml(game.meta.title)}</h2>
       <p>${escapeHtml(subText)}</p>
-      <div class="progress-track" style="margin-bottom:12px;">
+      <div class="progress-track" style="margin-bottom:10px;">
         <div class="progress-fill${comp.pct === 100 && comp.total > 0 ? ' done' : ''}" style="width:${comp.pct}%"></div>
       </div>
+      <button id="btn-sidebar-offline" type="button" class="${offBtnCls}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>${escapeHtml(offBtnText)}</span>
+      </button>
     `;
+    const sbOffBtn = $('btn-sidebar-offline');
+    if (sbOffBtn) {
+      sbOffBtn.addEventListener('click', () => {
+        closeDrawer();
+        openOfflineModal(game.id);
+      });
+    }
 
     const metrics = computeMetrics(game, activeVerId);
     $('sidebar-metrics').innerHTML = metrics.map((m) => `
@@ -1118,61 +1328,155 @@
 
   function applyLocalToggle(game, updates) {
     if (!game.checked) game.checked = {};
+    const outbox = getOfflineOutbox();
+    if (!outbox[game.id]) outbox[game.id] = { items: {}, lastStage: null, updatedAt: 0 };
+    if (!outbox[game.id].items) outbox[game.id].items = {};
     updates.forEach(({ id, checked }) => {
       if (checked) game.checked[id] = true;
       else delete game.checked[id];
-      state.pendingUpdates.set(id, checked);
+      outbox[game.id].items[id] = !!checked;
     });
+    if (state.currentStageId) {
+      outbox[game.id].lastStage = state.currentStageId;
+      game.lastStage = state.currentStageId;
+    }
+    outbox[game.id].updatedAt = Date.now();
+    saveOfflineOutbox(outbox);
+    saveBootstrapSnapshotLocal();
     syncDomCheckboxes(game);
     renderSidebar();
+    refreshSyncPill();
     scheduleFlush(game.id);
   }
 
   function scheduleFlush(gameId) {
+    if (state.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      refreshSyncPill();
+      return;
+    }
     setSyncPill('syncing', '同步中...');
     if (state.flushTimer) clearTimeout(state.flushTimer);
-    state.flushTimer = setTimeout(() => flushUpdates(gameId), 220);
+    state.flushTimer = setTimeout(() => flushAllOfflineOutboxes(), 220);
   }
 
-  async function flushUpdates(gameId) {
-    const game = getGame(gameId);
-    if (!game || state.pendingUpdates.size === 0) return;
-    const batch = Array.from(state.pendingUpdates.entries()).map(([id, checked]) => ({ id, checked }));
-    state.pendingUpdates.clear();
-    try {
-      const res = await apiFetch(`/api/progress/${encodeURIComponent(gameId)}`, {
-        method: 'POST',
-        body: JSON.stringify({ items: batch, lastStage: state.currentStageId }),
-      });
-      if (!res.ok) throw new Error('sync_failed');
-      const data = await res.json();
-      game.lastUpdated = data.lastUpdated;
-      game.lastStage = state.currentStageId;
-      setSyncPill('', '已云端同步');
-    } catch (_) {
-      batch.forEach(({ id, checked }) => state.pendingUpdates.set(id, checked));
-      setSyncPill('error', '离线待同步');
+  async function flushAllOfflineOutboxes() {
+    if (!hasPendingOutbox()) {
+      refreshSyncPill();
+      return true;
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      state.isOffline = true;
+      refreshSyncPill();
+      return false;
+    }
+    if (state.offlineFlushing) {
+      state.offlineFlushQueued = true;
+      return false;
+    }
+    state.offlineFlushing = true;
+    state.offlineFlushQueued = false;
+    refreshSyncPill();
+    let allOk = true;
+    try {
+      const snapshotOutbox = getOfflineOutbox();
+      const gameIds = Object.keys(snapshotOutbox);
+      for (const gid of gameIds) {
+        const entry = snapshotOutbox[gid];
+        if (!entry || typeof entry !== 'object') continue;
+        const sentItems = entry.items && typeof entry.items === 'object' ? { ...entry.items } : {};
+        const batch = Object.entries(sentItems).map(([id, checked]) => ({ id, checked: !!checked }));
+        const sentStage = entry.lastStage || null;
+        if (!batch.length && !sentStage) {
+          const cur = getOfflineOutbox();
+          delete cur[gid];
+          saveOfflineOutbox(cur);
+          continue;
+        }
+        const payload = { items: batch };
+        if (sentStage) payload.lastStage = sentStage;
+        const res = await apiFetch(`/api/progress/${encodeURIComponent(gid)}`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('sync_failed');
+        const data = await res.json();
+        const game = getGame(gid);
+        if (game) {
+          game.lastUpdated = data.lastUpdated || game.lastUpdated;
+          if (sentStage) game.lastStage = sentStage;
+        }
+        // Only clear items whose value didn't change while request was in-flight
+        const latest = getOfflineOutbox();
+        if (latest[gid]) {
+          const remItems = {};
+          Object.entries(latest[gid].items || {}).forEach(([id, val]) => {
+            if (!(id in sentItems) || sentItems[id] !== !!val) {
+              remItems[id] = !!val;
+            }
+          });
+          const remStage = latest[gid].lastStage && latest[gid].lastStage !== sentStage
+            ? latest[gid].lastStage
+            : null;
+          if (Object.keys(remItems).length > 0 || remStage) {
+            latest[gid] = { items: remItems, lastStage: remStage, updatedAt: Date.now() };
+          } else {
+            delete latest[gid];
+          }
+          saveOfflineOutbox(latest);
+        }
+      }
+      state.isOffline = false;
+      saveBootstrapSnapshotLocal();
+    } catch (err) {
+      allOk = false;
+      if (!err || err.message !== 'unauthorized') {
+        state.isOffline = true;
+      }
+    } finally {
+      state.offlineFlushing = false;
+      refreshSyncPill();
+      if ($('offline-modal') && !$('offline-modal').classList.contains('hidden')) {
+        renderOfflineModal();
+      }
+      if (state.offlineFlushQueued && !state.isOffline) {
+        state.offlineFlushQueued = false;
+        setTimeout(() => flushAllOfflineOutboxes(), 120);
+      }
+    }
+    return allOk;
   }
 
   async function pollRemote() {
-    if (!state.currentGameId || state.pendingUpdates.size > 0) return;
+    if (hasPendingOutbox()) {
+      await flushAllOfflineOutboxes();
+      return;
+    }
+    if (!state.currentGameId) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      state.isOffline = true;
+      refreshSyncPill();
+      return;
+    }
     const game = getGame(state.currentGameId);
     if (!game) return;
     try {
       const res = await apiFetch(`/api/progress/${encodeURIComponent(game.id)}?since=${game.lastUpdated || 0}`);
       if (!res.ok) return;
       const data = await res.json();
+      state.isOffline = false;
       if (data.changed) {
         game.checked = data.checked || {};
         game.lastUpdated = data.lastUpdated || 0;
         if (data.lastStage) game.lastStage = data.lastStage;
+        applyOfflineOverlay(game);
+        saveBootstrapSnapshotLocal();
         syncDomCheckboxes(game);
         renderSidebar();
       }
-      setSyncPill('', '已云端同步');
+      refreshSyncPill();
     } catch (_) {
-      setSyncPill('error', '网络离线');
+      state.isOffline = true;
+      refreshSyncPill();
     }
   }
 
@@ -1215,24 +1519,70 @@
     if (game) game.lastStage = stageId;
     renderSidebar();
     $('stage-article').innerHTML = '<div class="prose"><p style="color:var(--muted)">正在加载攻略内容...</p></div>';
-    const res = await apiFetch(`/api/games/${encodeURIComponent(gameId)}/stages/${encodeURIComponent(stageId)}`);
-    if (!res.ok) {
-      $('stage-article').innerHTML = '<div class="prose"><p>加载失败，请刷新重试。</p></div>';
+    let res;
+    try {
+      res = await apiFetch(`/api/games/${encodeURIComponent(gameId)}/stages/${encodeURIComponent(stageId)}`);
+    } catch (err) {
+      if (err && err.message === 'unauthorized') return;
+      state.isOffline = true;
+      refreshSyncPill();
+      $('stage-article').innerHTML = `
+        <div class="offline-stage-empty">
+          <h3>当前处于离线模式</h3>
+          <p>该阶段攻略尚未缓存到本机离线包。你可以先从左侧目录切换到已缓存的阶段，或恢复网络后一键缓存整部攻略。</p>
+          <button id="btn-stage-open-offline" type="button" class="primary-btn">查看离线手札包状态</button>
+        </div>
+      `;
+      if ($('btn-stage-open-offline')) {
+        $('btn-stage-open-offline').addEventListener('click', () => openOfflineModal(gameId));
+      }
       return;
     }
+    if (!res.ok) {
+      const isOffMiss = res.status === 503 || res.headers.get('X-Offline-Cache') === 'miss';
+      if (isOffMiss) {
+        state.isOffline = true;
+        refreshSyncPill();
+        $('stage-article').innerHTML = `
+          <div class="offline-stage-empty">
+            <h3>该阶段尚未缓存离线包</h3>
+            <p>当前处于断网离线状态，请联网后点击「离线手札包」一键缓存整部攻略即可免联网查看全部阶段与路线图。</p>
+            <button id="btn-stage-open-offline" type="button" class="primary-btn">查看离线手札包</button>
+          </div>
+        `;
+        if ($('btn-stage-open-offline')) {
+          $('btn-stage-open-offline').addEventListener('click', () => openOfflineModal(gameId));
+        }
+      } else {
+        $('stage-article').innerHTML = '<div class="prose"><p>加载失败，请刷新重试。</p></div>';
+      }
+      return;
+    }
+    const fromOfflineCache = res.headers.get('X-Offline-Cache') === '1';
+    state.isOffline = fromOfflineCache || (typeof navigator !== 'undefined' && navigator.onLine === false);
     const data = await res.json();
     state.currentStageData = data.stage;
     if (game) {
       game.checked = data.checked || {};
       game.lastUpdated = data.lastUpdated || 0;
+      applyOfflineOverlay(game);
+      saveBootstrapSnapshotLocal();
     }
     renderSidebar();
     renderStageArticle();
-    // Record last visited stage silently
-    apiFetch(`/api/progress/${encodeURIComponent(gameId)}`, {
-      method: 'POST',
-      body: JSON.stringify({ items: [], lastStage: stageId }),
-    }).catch(() => {});
+    refreshSyncPill();
+    // Record last visited stage silently when online, or queue in offline outbox
+    if (!state.isOffline) {
+      apiFetch(`/api/progress/${encodeURIComponent(gameId)}`, {
+        method: 'POST',
+        body: JSON.stringify({ items: [], lastStage: stageId }),
+      }).catch(() => {});
+    } else if (game) {
+      const outbox = getOfflineOutbox();
+      if (!outbox[game.id]) outbox[game.id] = { items: {}, lastStage: stageId, updatedAt: Date.now() };
+      else outbox[game.id].lastStage = stageId;
+      saveOfflineOutbox(outbox);
+    }
   }
 
   // Mobile drawer helpers
@@ -1396,7 +1746,14 @@
     try {
       await loadLibrary();
     } catch (_) {
-      showLibraryBanner('加载游戏库失败，请刷新重试。', true);
+      if (state.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        showLibraryBanner('当前处于离线模式，仅「手札书架」中的离线攻略支持断网阅读；恢复网络后即可查看游戏库。', false);
+        if (!state.library.loaded) {
+          $('lib-games-grid').innerHTML = '<div class="lib-empty"><h3>当前处于离线模式</h3><p>飞行模式下仅支持阅读已缓存的攻略手札与勾选进度，请点击左上角「手札书架」继续查看攻略。</p></div>';
+        }
+      } else {
+        showLibraryBanner('加载游戏库失败，请刷新重试。', true);
+      }
     }
   }
 
@@ -3700,15 +4057,332 @@
     }
   }
 
+  // =========================================================================
+  // Offline Walkthrough Pack Manager (iPhone / iPad PWA Airplane Mode)
+  // =========================================================================
+
+  function collectShellOfflineItems() {
+    const items = [];
+    const seen = new Set();
+    const add = (url, key = null) => {
+      if (!url) return;
+      const clean = String(url).trim();
+      const cacheKey = key || clean;
+      if (!clean || seen.has(cacheKey)) return;
+      seen.add(cacheKey);
+      items.push({ url: clean, key: cacheKey, label: clean });
+    };
+    add('/', '/');
+    const cssLink = document.querySelector('link[rel="stylesheet"]');
+    if (cssLink) add(cssLink.getAttribute('href'));
+    const jsScript = document.querySelector('script[src*="/static/app.js"]');
+    if (jsScript) add(jsScript.getAttribute('src'));
+    const heroImg = document.querySelector('.hero-art-img');
+    if (heroImg) add(heroImg.getAttribute('src'));
+    const touchIcon = document.querySelector('link[rel="apple-touch-icon"]');
+    if (touchIcon) add(touchIcon.getAttribute('href'));
+    add('/static/icon-192.png');
+    add('/manifest.webmanifest', '/manifest.webmanifest');
+    add('/api/bootstrap', '/api/bootstrap');
+    return items;
+  }
+
+  function collectGameOfflineItems(game) {
+    const items = [];
+    const seen = new Set();
+    const add = (url, key = null) => {
+      if (!url) return;
+      const clean = String(url).trim();
+      const cacheKey = key || clean;
+      if (!clean || seen.has(cacheKey)) return;
+      seen.add(cacheKey);
+      items.push({ url: clean, key: cacheKey });
+    };
+    const coverUrl = getGameCoverUrl(game);
+    if (coverUrl) add(coverUrl);
+    let mapCount = 0;
+    (game.publishedStages || []).forEach((st) => {
+      const stagePath = `/api/games/${encodeURIComponent(game.id)}/stages/${encodeURIComponent(st.id)}`;
+      add(stagePath, stagePath);
+      (st.maps || []).forEach((m) => {
+        if (m && m.file) {
+          add(mapAssetUrl(game.id, m));
+          mapCount++;
+        }
+      });
+    });
+    return { items, mapCount };
+  }
+
+  async function cacheGamesOffline(targetGames) {
+    if (state.offlineBusy) return;
+    if (!('caches' in window)) {
+      const stEl = $('offline-status');
+      if (stEl) {
+        stEl.className = 'backup-status is-error';
+        stEl.textContent = '当前浏览器不支持离线缓存（请避免使用无痕/隐私浏览模式，建议使用 Safari 正常模式并添加到主屏幕）。';
+      }
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const stEl = $('offline-status');
+      if (stEl) {
+        stEl.className = 'backup-status is-error';
+        stEl.textContent = '当前处于离线状态，请恢复网络后再下载或更新离线包。';
+      }
+      return;
+    }
+    const list = (targetGames || []).filter(Boolean);
+    if (!list.length) return;
+
+    state.offlineBusy = true;
+    const progWrap = $('offline-progress-wrap');
+    const progText = $('offline-progress-text');
+    const progPct = $('offline-progress-pct');
+    const progBar = $('offline-progress-bar');
+    const stEl = $('offline-status');
+    const cacheAllBtn = $('btn-offline-cache-all');
+    if (cacheAllBtn) cacheAllBtn.disabled = true;
+    if (stEl) {
+      stEl.className = 'backup-status';
+      stEl.textContent = '正在准备离线环境与资源清单...';
+    }
+    if (progWrap) progWrap.classList.remove('hidden');
+
+    try {
+      await ensureServiceWorker();
+      const cache = await caches.open(OFFLINE_CACHE_NAME);
+      const shellItems = collectShellOfflineItems();
+      const gamePacks = list.map((g) => ({ game: g, ...collectGameOfflineItems(g) }));
+      const totalFiles = shellItems.length + gamePacks.reduce((s, p) => s + p.items.length, 0);
+      let doneFiles = 0;
+
+      const updateProg = (label) => {
+        const pct = totalFiles ? Math.min(100, Math.round((doneFiles / totalFiles) * 100)) : 100;
+        if (progText) progText.textContent = label;
+        if (progPct) progPct.textContent = `${pct}%`;
+        if (progBar) progBar.style.width = `${pct}%`;
+      };
+
+      const fetchAndStore = async (item) => {
+        const resp = await fetch(item.url, { credentials: 'same-origin', cache: 'no-cache' });
+        if (resp.status === 401 || resp.redirected) {
+          throw new Error('登录状态已失效，请刷新重新登录后再缓存离线包。');
+        }
+        if (!resp.ok) {
+          throw new Error(`资源下载失败 (${resp.status}): ${item.url}`);
+        }
+        const buf = await resp.arrayBuffer();
+        const headers = new Headers();
+        const ct = resp.headers.get('content-type');
+        if (ct) headers.set('Content-Type', ct);
+        const etag = resp.headers.get('etag');
+        if (etag) headers.set('ETag', etag);
+        const cleanResp = new Response(buf, { status: 200, statusText: 'OK', headers });
+        await cache.put(item.key, cleanResp);
+        return buf.byteLength;
+      };
+
+      const meta = getOfflineMeta();
+      let shellBytes = 0;
+      for (const item of shellItems) {
+        updateProg(`正在缓存应用外壳与书架 (${doneFiles + 1}/${totalFiles})...`);
+        shellBytes += await fetchAndStore(item);
+        doneFiles++;
+      }
+      meta.shellCachedAt = Date.now();
+      meta.shellBytes = shellBytes;
+
+      for (const pack of gamePacks) {
+        const g = pack.game;
+        let gBytes = 0;
+        const gName = shortGameTitle(g.meta.title);
+        for (const item of pack.items) {
+          updateProg(`正在缓存《${gName}》阶段与路线图 (${doneFiles + 1}/${totalFiles})...`);
+          gBytes += await fetchAndStore(item);
+          doneFiles++;
+        }
+        meta.games[g.id] = {
+          cachedAt: Date.now(),
+          stageIds: (g.publishedStages || []).map((s) => s.id),
+          mapCount: pack.mapCount,
+          fingerprint: computeGameOfflineFingerprint(g),
+          bytes: gBytes,
+        };
+      }
+
+      saveOfflineMeta(meta);
+      saveBootstrapSnapshotLocal();
+      updateProg(`全部 ${totalFiles} 项资源缓存完成！`);
+      if (stEl) {
+        stEl.className = 'backup-status';
+        stEl.textContent = `离线包已就绪！共缓存 ${list.length} 部攻略的全部阶段图文与高清路线图（总计 ${formatBytesShort(getOfflineReadyCounts().bytes)}），飞机上断网即可直接阅读和打勾。`;
+      }
+      refreshSyncPill();
+      renderHomeHeroMeta();
+      renderHomeCards();
+      if (state.currentGameId) renderSidebar();
+    } catch (err) {
+      if (stEl) {
+        stEl.className = 'backup-status is-error';
+        stEl.textContent = `离线缓存失败：${err.message || '请检查网络连接'}`;
+      }
+    } finally {
+      state.offlineBusy = false;
+      if (cacheAllBtn) cacheAllBtn.disabled = false;
+      renderOfflineModal();
+    }
+  }
+
+  async function clearAllOfflineData(keepOutbox = true) {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter((k) => k.startsWith('guide-offline-')).map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_OFFLINE_CACHE' });
+      }
+    } catch (_) {}
+    try {
+      localStorage.removeItem(LS_OFFLINE_META);
+      localStorage.removeItem(LS_BOOTSTRAP_CACHE);
+      if (!keepOutbox) localStorage.removeItem(LS_OUTBOX);
+    } catch (_) {}
+    refreshSyncPill();
+    renderHomeHeroMeta();
+    renderHomeCards();
+    if (state.currentGameId) renderSidebar();
+  }
+
+  function renderOfflineModal(focusGameId = null) {
+    const summaryEl = $('offline-summary-box');
+    const listEl = $('offline-games-list');
+    const flushBtn = $('btn-offline-flush');
+    const badgeEl = $('offline-mode-badge');
+    const counts = getOfflineReadyCounts();
+    const pending = getTotalPendingCount();
+    const isStandalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches
+      || window.navigator.standalone === true;
+
+    if (badgeEl) {
+      badgeEl.textContent = isStandalone
+        ? '独立应用模式 · iOS 离线持久化已生效'
+        : (state.isOffline ? '当前处于飞行/离线模式' : '建议添加到主屏幕防系统清缓存');
+    }
+
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <div class="offline-stat-tile${counts.ready > 0 ? ' is-ok' : ''}">
+          <span>已就绪离线手札</span>
+          <strong>${counts.ready} / ${counts.total} 部</strong>
+        </div>
+        <div class="offline-stat-tile">
+          <span>离线包占用空间</span>
+          <strong>${escapeHtml(formatBytesShort(counts.bytes))}</strong>
+        </div>
+        <div class="offline-stat-tile${pending > 0 ? ' is-warn' : ' is-ok'}">
+          <span>待补传云端进度</span>
+          <strong>${pending} 项</strong>
+        </div>
+      `;
+    }
+
+    if (flushBtn) {
+      flushBtn.classList.toggle('hidden', pending === 0);
+      flushBtn.disabled = state.offlineFlushing || state.isOffline;
+    }
+
+    if (listEl) {
+      const games = state.games || [];
+      listEl.innerHTML = games.map((g) => {
+        const st = getGameOfflineStatus(g);
+        const mapsTotal = (g.publishedStages || []).reduce((sum, s) => sum + ((s.maps || []).length), 0);
+        const badgeCls = st.status === 'ready' ? 'offline-badge is-ready' : (st.status === 'stale' ? 'offline-badge is-stale' : 'offline-badge');
+        const badgeTxt = st.status === 'ready' ? '✓ 已离线就绪' : (st.status === 'stale' ? '有新内容可更新' : '未缓存');
+        const detailMeta = st.entry
+          ? `${(g.publishedStages || []).length} 阶段 · ${mapsTotal} 张路线图 · ${formatBytesShort(st.entry.bytes)} · 缓存于 ${formatRelativeTime(st.entry.cachedAt)}`
+          : `${(g.publishedStages || []).length} 阶段 · ${mapsTotal} 张高清 WebP 路线图`;
+        const btnLabel = st.status === 'ready' ? '重新缓存' : (st.status === 'stale' ? '更新离线包' : '下载离线包');
+        const isFocus = focusGameId && focusGameId === g.id;
+        return `
+          <div class="offline-game-row"${isFocus ? ' style="border-color:var(--primary);"' : ''}>
+            <div class="offline-game-info">
+              <div class="offline-game-title-row">
+                <span class="offline-game-title">${escapeHtml(g.meta.title)}</span>
+                <span class="${badgeCls}">${badgeTxt}</span>
+              </div>
+              <span class="offline-game-meta">${escapeHtml(detailMeta)}</span>
+            </div>
+            <button type="button" class="mini-btn${st.status !== 'ready' ? ' mini-btn-primary' : ''}" data-cache-game="${escapeHtml(g.id)}"${state.offlineBusy ? ' disabled' : ''}>${btnLabel}</button>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-cache-game]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const gid = btn.getAttribute('data-cache-game');
+          const g = getGame(gid);
+          if (g) cacheGamesOffline([g]);
+        });
+      });
+    }
+  }
+
+  function openOfflineModal(focusGameId = null) {
+    const stEl = $('offline-status');
+    const progWrap = $('offline-progress-wrap');
+    if (stEl) {
+      stEl.textContent = '';
+      stEl.className = 'backup-status';
+    }
+    if (progWrap && !state.offlineBusy) progWrap.classList.add('hidden');
+    renderOfflineModal(focusGameId);
+    $('offline-modal').classList.remove('hidden');
+  }
+
+  function closeOfflineModal() {
+    $('offline-modal').classList.add('hidden');
+  }
+
   async function bootstrap() {
     initTheme();
     bindLibraryEvents();
-    const res = await apiFetch('/api/bootstrap');
-    const data = await res.json();
+    ensureServiceWorker();
+
+    let data = null;
+    try {
+      const res = await apiFetch('/api/bootstrap');
+      if (res.ok) {
+        state.isOffline = res.headers.get('X-Offline-Cache') === '1'
+          || (typeof navigator !== 'undefined' && navigator.onLine === false);
+        data = await res.json();
+      } else {
+        throw new Error('bootstrap_failed');
+      }
+    } catch (err) {
+      if (err && err.message === 'unauthorized') return;
+      state.isOffline = true;
+      data = readJsonLS(LS_BOOTSTRAP_CACHE, null);
+    }
+
+    if (!data || !Array.isArray(data.games)) {
+      refreshSyncPill();
+      $('games-grid').innerHTML = '<div class="shelf-empty">当前处于离线状态且本机尚未缓存离线包，请连接网络后刷新页面并点击「离线手札包」一键缓存。</div>';
+      return;
+    }
+
     state.games = data.games || [];
+    state.games.forEach((g) => applyOfflineOverlay(g));
+    saveBootstrapSnapshotLocal();
     state.librarySummary = data.librarySummary || null;
     if (state.librarySummary && state.librarySummary.stats) {
       updateLibraryNavBadge(state.librarySummary.stats.total);
+    }
+    refreshSyncPill();
+
+    if (!state.isOffline && hasPendingOutbox()) {
+      flushAllOfflineOutboxes();
     }
 
     if (window.location.hash === '#/library') {
@@ -3744,9 +4418,50 @@
   $('btn-theme').addEventListener('click', toggleTheme);
 
   $('btn-logout').addEventListener('click', async () => {
-    await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+    const pending = getTotalPendingCount();
+    if (pending > 0 && !window.confirm(`还有 ${pending} 项离线勾选尚未同步到云端，退出登录将清空本机离线数据，确认退出吗？`)) {
+      return;
+    }
+    await clearAllOfflineData(false);
+    await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     window.location.replace('/login');
   });
+
+  if ($('sync-pill')) {
+    $('sync-pill').addEventListener('click', () => openOfflineModal(state.currentGameId));
+  }
+  if ($('offline-close')) $('offline-close').addEventListener('click', closeOfflineModal);
+  if ($('btn-offline-close-foot')) $('btn-offline-close-foot').addEventListener('click', closeOfflineModal);
+  if ($('offline-modal')) {
+    $('offline-modal').addEventListener('click', (e) => {
+      if (e.target === $('offline-modal')) closeOfflineModal();
+    });
+  }
+  if ($('btn-offline-cache-all')) {
+    $('btn-offline-cache-all').addEventListener('click', () => cacheGamesOffline(state.games));
+  }
+  if ($('btn-offline-flush')) {
+    $('btn-offline-flush').addEventListener('click', async () => {
+      const ok = await flushAllOfflineOutboxes();
+      const stEl = $('offline-status');
+      if (stEl) {
+        stEl.className = 'backup-status' + (ok ? '' : ' is-error');
+        stEl.textContent = ok ? '离线进度已全部补传同步至云端！' : '同步失败，请检查网络连接后再试。';
+      }
+    });
+  }
+  if ($('btn-offline-clear')) {
+    $('btn-offline-clear').addEventListener('click', async () => {
+      if (!window.confirm('确认清空本机缓存的攻略离线包吗？（尚未上传的离线勾选队列会继续保留，不会丢失）')) return;
+      await clearAllOfflineData(true);
+      const stEl = $('offline-status');
+      if (stEl) {
+        stEl.className = 'backup-status';
+        stEl.textContent = '已清空本机离线包，可随时重新下载。';
+      }
+      renderOfflineModal();
+    });
+  }
 
   $('lightbox-close').addEventListener('click', () => $('lightbox').classList.add('hidden'));
   $('lightbox').addEventListener('click', (e) => {
@@ -3791,17 +4506,25 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      if (state.pendingUpdates.size > 0 && state.currentGameId) {
-        flushUpdates(state.currentGameId);
+      if (hasPendingOutbox()) {
+        flushAllOfflineOutboxes();
       } else {
         pollRemote();
       }
     }
   });
   window.addEventListener('online', () => {
-    if (state.pendingUpdates.size > 0 && state.currentGameId) {
-      flushUpdates(state.currentGameId);
+    state.isOffline = false;
+    refreshSyncPill();
+    if (hasPendingOutbox()) {
+      flushAllOfflineOutboxes();
+    } else {
+      pollRemote();
     }
+  });
+  window.addEventListener('offline', () => {
+    state.isOffline = true;
+    refreshSyncPill();
   });
 
   window.addEventListener('hashchange', () => {
@@ -3842,6 +4565,8 @@
       closeLibraryGameModal();
     } else if ($('lib-sync-modal') && !$('lib-sync-modal').classList.contains('hidden')) {
       closeLibrarySyncModal();
+    } else if ($('offline-modal') && !$('offline-modal').classList.contains('hidden')) {
+      closeOfflineModal();
     } else if ($('backup-modal') && !$('backup-modal').classList.contains('hidden')) {
       $('backup-modal').classList.add('hidden');
     }

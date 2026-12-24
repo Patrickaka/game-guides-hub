@@ -1,0 +1,25 @@
+{
+  "name": "Patrick 的冒险手札",
+  "short_name": "冒险手札",
+  "description": "个人单机 100% 全收集与长线版本攻略手札，支持 iPhone / iPad 离线阅读与勾选进度自动同步。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f1e7",
+  "theme_color": "#2c6e49",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

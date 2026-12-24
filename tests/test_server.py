@@ -85,6 +85,14 @@ class TestGuideServer(unittest.TestCase):
         st, _, _ = self.request("GET", "/content/oot-switch2/assets/stage02-map1.webp")
         self.assertEqual(st, 303)
 
+        st, headers, _ = self.request("GET", "/sw.js")
+        self.assertEqual(st, 303)
+        self.assertEqual(headers.get("Location"), "/login")
+
+        st, headers, _ = self.request("GET", "/manifest.webmanifest")
+        self.assertEqual(st, 303)
+        self.assertEqual(headers.get("Location"), "/login")
+
         # 3. Wrong passcode rejected
         st, _, _ = self.request("POST", "/api/login", {"passcode": "wrong-pass"})
         self.assertEqual(st, 401)
@@ -122,13 +130,42 @@ class TestGuideServer(unittest.TestCase):
             self.assertEqual(len(stage_meta["maps"]), 1)
             self.assertTrue(stage_meta["maps"][0].get("hash"))
 
-        # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero & supports 304
-        st, _, raw = self.request("GET", "/", cookie=cookie_a)
+        # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
+        st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
         self.assertEqual(st, 200)
+        self.assertEqual(idx_headers.get("Cache-Control"), "no-store")
         html_text = raw.decode("utf-8")
         self.assertIn("/static/styles.css?v=", html_text)
         self.assertIn("/static/app.js?v=", html_text)
         self.assertIn("/static/home-hero.webp?v=", html_text)
+        self.assertIn("/static/icon-180.png?v=", html_text)
+        self.assertIn('href="/manifest.webmanifest"', html_text)
+
+        # 5b-2. Authenticated PWA Service Worker, Web Manifest & Apple Touch Icon
+        st, headers, raw = self.request("GET", "/sw.js", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("javascript", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        self.assertEqual(headers.get("Service-Worker-Allowed"), "/")
+        self.assertTrue(headers.get("ETag"))
+        st, _, raw304 = self.request("GET", "/sw.js", cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        self.assertEqual(raw304, b"")
+
+        st, headers, raw = self.request("GET", "/manifest.webmanifest", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("application/manifest+json", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        manifest_obj = json.loads(raw)
+        self.assertEqual(manifest_obj.get("display"), "standalone")
+        self.assertEqual(manifest_obj.get("start_url"), "/")
+
+        icon_hash = html_text.split("/static/icon-180.png?v=", 1)[1].split('"', 1)[0]
+        st, headers, raw = self.request("GET", f"/static/icon-180.png?v={icon_hash}", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/png", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"))
         hero_match = html_text.split("/static/home-hero.webp?v=", 1)[1].split('"', 1)[0]
         st, headers, raw = self.request("GET", f"/static/home-hero.webp?v={hero_match}", cookie=cookie_a)
         self.assertEqual(st, 200)

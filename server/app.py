@@ -38,6 +38,7 @@ except ImportError:
 
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("image/avif", ".avif")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 SAFE_STAGE_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
@@ -685,14 +686,24 @@ def make_handler(app: GuideApp):
             self.send_header("Referrer-Policy", "same-origin")
             self.end_headers()
 
-        def _send_file(self, path: Path, cache_control: str = "no-store", use_etag: bool = False) -> None:
+        def _send_file(
+            self,
+            path: Path,
+            cache_control: str = "no-store",
+            use_etag: bool = False,
+            extra_headers: list[tuple[str, str]] | None = None,
+        ) -> None:
             ctype, _ = mimetypes.guess_type(str(path))
             if not ctype:
                 ctype = "application/octet-stream"
-            if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
+            if ctype.startswith("text/") or ctype in (
+                "application/javascript",
+                "application/manifest+json",
+                "image/svg+xml",
+            ):
                 if "charset=" not in ctype:
                     ctype += "; charset=utf-8"
-            extra_headers: list[tuple[str, str]] | None = None
+            headers_out: list[tuple[str, str]] = list(extra_headers or [])
             if use_etag:
                 fhash, mtime_sec = app.fingerprints.get(path)
                 etag = f'"{fhash}"'
@@ -700,9 +711,15 @@ def make_handler(app: GuideApp):
                 if self._etag_matches(etag) or (not self.headers.get("If-None-Match") and self._not_modified_since(mtime_sec)):
                     self._send_not_modified(cache_control, etag, last_mod)
                     return
-                extra_headers = [("ETag", etag), ("Last-Modified", last_mod)]
+                headers_out.extend([("ETag", etag), ("Last-Modified", last_mod)])
             data = path.read_bytes()
-            self._send_bytes(200, data, ctype, extra_headers=extra_headers, cache_control=cache_control)
+            self._send_bytes(
+                200,
+                data,
+                ctype,
+                extra_headers=headers_out or None,
+                cache_control=cache_control,
+            )
 
         def _send_cached_file(self, path: Path, query_v: str | None) -> None:
             fhash, _ = app.fingerprints.get(path)
@@ -714,7 +731,7 @@ def make_handler(app: GuideApp):
 
         def _send_index_html(self) -> None:
             html = (app.web_dir / "index.html").read_text(encoding="utf-8")
-            for asset in ("styles.css", "app.js", "home-hero.webp"):
+            for asset in ("styles.css", "app.js", "home-hero.webp", "icon-180.png"):
                 p = app.web_dir / asset
                 if p.is_file():
                     h, _ = app.fingerprints.get(p)
@@ -762,6 +779,27 @@ def make_handler(app: GuideApp):
 
             if path == "/" or path == "/index.html":
                 self._send_index_html()
+                return
+
+            if path == "/sw.js":
+                target = (app.web_dir / "sw.js").resolve()
+                if not target.is_file():
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                self._send_file(
+                    target,
+                    cache_control="private, no-cache",
+                    use_etag=True,
+                    extra_headers=[("Service-Worker-Allowed", "/")],
+                )
+                return
+
+            if path == "/manifest.webmanifest":
+                target = (app.web_dir / "manifest.webmanifest").resolve()
+                if not target.is_file():
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                self._send_file(target, cache_control="private, no-cache", use_etag=True)
                 return
 
             if path.startswith("/static/"):
