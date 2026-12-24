@@ -36,6 +36,7 @@ except ImportError:
 
 POWERPYX_WP_API = "https://www.powerpyx.com/wp-json/wp/v2/posts"
 DOSSIER_CACHE_TTL_MS = 7 * 24 * 3600 * 1000  # 7 days
+POWERPYX_PARSER_VERSION = 2
 
 EDITION_SUFFIX_RE = re.compile(
     r"\b(?:enhanced|remastered|remake|director'?s\s+cut|complete\s+edition|"
@@ -250,7 +251,7 @@ class PowerPyxClient:
             rel_posts = self._wp_query(
                 {
                     "search": matched_title or prefix.replace("-", " "),
-                    "per_page": 10,
+                    "per_page": 25,
                     "_fields": "slug,link,title",
                 }
             )
@@ -267,8 +268,8 @@ class PowerPyxClient:
                 seen_urls.add(rlink)
                 rtitle = strip_html((rp.get("title") or {}).get("rendered") or "")
                 if rtitle:
-                    related.append({"title": rtitle[:140], "url": rlink})
-                if len(related) >= 6:
+                    related.append({"title": rtitle, "url": rlink})
+                if len(related) >= 12:
                     break
 
         return self.parse_roadmap_post(post, related)
@@ -283,15 +284,22 @@ class PowerPyxClient:
 
         # Slice out only the Roadmap portion (before the full per-trophy guide section)
         cutoff_m = re.search(
-            r"<h2[^>]*>[^<]*(?:Trophy\s+Guide|Achievement\s+Guide|Trophy\s+Descriptions)[^<]*</h2>",
+            r"<h2[^>]*>(?:(?!</h2>).)*(?:Trophy\s+Guide|Achievement\s+Guide|Trophy\s+Descriptions)(?:(?!</h2>).)*</h2>",
             content,
-            re.IGNORECASE,
+            re.IGNORECASE | re.DOTALL,
         )
-        roadmap_html = content[: cutoff_m.start()] if cutoff_m else content[:18000]
+        roadmap_html = content[: cutoff_m.start()] if cutoff_m else content[:120000]
 
-        # Extract overview bullets from <li> tags
+        # Extract overview bullets strictly before Introduction / Step headings (no blind 7k cutoff)
+        first_section_m = re.search(
+            r"<h3[^>]*>(?:(?!</h3>).)*(?:introduction|step\s*\d+)(?:(?!</h3>).)*</h3>",
+            roadmap_html,
+            re.IGNORECASE | re.DOTALL,
+        )
+        overview_html = roadmap_html[: first_section_m.start()] if first_section_m else roadmap_html
+
         overview_raw: dict[str, str] = {}
-        for li in re.findall(r"<li[^>]*>(.*?)</li>", roadmap_html[:7000], re.IGNORECASE | re.DOTALL):
+        for li in re.findall(r"<li[^>]*>(.*?)</li>", overview_html, re.IGNORECASE | re.DOTALL):
             txt = strip_html(li).replace("\n", " ").strip()
             if not txt or ":" not in txt:
                 continue
@@ -301,29 +309,29 @@ class PowerPyxClient:
             if not v_clean:
                 continue
             if "difficulty" in k_low and "affect" not in k_low and "difficulty" not in overview_raw:
-                overview_raw["difficulty"] = v_clean[:120]
+                overview_raw["difficulty"] = v_clean
             elif ("amount of time" in k_low or "time to platinum" in k_low or "time to 100%" in k_low) and "timeToPlatinum" not in overview_raw:
-                overview_raw["timeToPlatinum"] = v_clean[:140]
+                overview_raw["timeToPlatinum"] = v_clean
             elif "offline trophies" in k_low and "offlineTrophies" not in overview_raw:
-                overview_raw["offlineTrophies"] = v_clean[:100]
+                overview_raw["offlineTrophies"] = v_clean
             elif "online trophies" in k_low and "onlineTrophies" not in overview_raw:
-                overview_raw["onlineTrophies"] = v_clean[:100]
+                overview_raw["onlineTrophies"] = v_clean
             elif "missable" in k_low and "missableTrophies" not in overview_raw:
-                overview_raw["missableTrophies"] = v_clean[:320]
+                overview_raw["missableTrophies"] = v_clean
             elif "glitched" in k_low and "glitchedTrophies" not in overview_raw:
-                overview_raw["glitchedTrophies"] = v_clean[:160]
+                overview_raw["glitchedTrophies"] = v_clean
             elif "difficulty affect" in k_low and "difficultyAffects" not in overview_raw:
-                overview_raw["difficultyAffects"] = v_clean[:200]
+                overview_raw["difficultyAffects"] = v_clean
             elif "hardest trophy" in k_low and "hardestTrophy" not in overview_raw:
-                overview_raw["hardestTrophy"] = v_clean[:160]
+                overview_raw["hardestTrophy"] = v_clean
             elif "minimum playthrough" in k_low and "minPlaythroughs" not in overview_raw:
-                overview_raw["minPlaythroughs"] = v_clean[:100]
+                overview_raw["minPlaythroughs"] = v_clean
             elif ("free-roam" in k_low or "level select" in k_low or "chapter select" in k_low) and "freeRoam" not in overview_raw:
-                overview_raw["freeRoam"] = v_clean[:280]
+                overview_raw["freeRoam"] = v_clean
             elif "new game+" in k_low and "newGamePlus" not in overview_raw:
-                overview_raw["newGamePlus"] = v_clean[:80]
+                overview_raw["newGamePlus"] = v_clean
             elif "autopop" in k_low and "autopop" not in overview_raw:
-                overview_raw["autopop"] = v_clean[:160]
+                overview_raw["autopop"] = v_clean
 
         # Parse numeric missable count
         missable_count: int | None = None
@@ -335,7 +343,7 @@ class PowerPyxClient:
             elif miss_str.lower().startswith("none") or "nothing is missable" in miss_str.lower():
                 missable_count = 0
 
-        # Extract Introduction & Roadmap Steps via <h3> headings
+        # Extract Introduction & all Roadmap Steps via <h3> headings without truncation
         headings = list(re.finditer(r"<h3[^>]*>(.*?)</h3>", roadmap_html, re.IGNORECASE | re.DOTALL))
         introduction = ""
         steps: list[dict[str, str]] = []
@@ -347,14 +355,13 @@ class PowerPyxClient:
             if not body_txt:
                 continue
             if h_text.lower().startswith("introduction") and not introduction:
-                introduction = body_txt[:900]
+                introduction = body_txt
             elif re.match(r"^step\s*\d+", h_text, re.IGNORECASE):
-                steps.append({"title": h_text[:140], "body": body_txt[:650]})
-                if len(steps) >= 6:
-                    break
+                steps.append({"title": h_text, "body": body_txt})
 
         return {
             "found": True,
+            "parserVersion": POWERPYX_PARSER_VERSION,
             "title": title,
             "url": url,
             "slug": str(post.get("slug") or ""),
@@ -602,16 +609,19 @@ class AITranslator:
         if not to_translate:
             return dossier, False
 
+        payload_json = json.dumps(to_translate, ensure_ascii=False)
         prompt = (
             "你是资深主机与单机游戏攻略汉化编辑。请将下方 JSON 中的英文游戏资料与 PowerPyx 白金攻略字段翻译为自然、地道、简练的简体中文。\n"
             "要求：\n"
             "1. 保持 JSON 结构与所有键名完全一致，数组长度一致；\n"
             "2. 保留数字评分与时长数值（如 `4/10`、`30-40 小时`、`1 周目`）；\n"
             "3. 奖杯名或专有名词可译成中文并在必要时括号保留英文原名；\n"
-            "4. 仅输出合法 JSON，不要输出任何额外解释。\n\n"
-            f"{json.dumps(to_translate, ensure_ascii=False)}"
+            "4. 完整翻译每个字段的全部内容，不得省略、概括或截断；\n"
+            "5. 仅输出合法 JSON，不要输出任何额外解释。\n\n"
+            f"{payload_json}"
         )
-        translated = self._call_json_llm(prompt, ai_cfg, timeout=40.0)
+        timeout_s = max(60.0, min(150.0, 45.0 + len(payload_json) / 200.0))
+        translated = self._call_json_llm(prompt, ai_cfg, timeout=timeout_s)
         out = json.loads(json.dumps(dossier))
         changed = False
 

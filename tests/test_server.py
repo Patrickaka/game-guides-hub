@@ -1176,6 +1176,7 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(dos["store"]["shortDescription"], "虚幻5打造的暗黑武侠动作角色扮演游戏。")
         self.assertTrue(dos["powerpyx"]["found"])
         self.assertTrue(dos["powerpyx"]["translatedZh"])
+        self.assertGreaterEqual(dos["powerpyx"].get("parserVersion", 0), 2)
         self.assertEqual(dos["powerpyx"]["missableCount"], 7)
         self.assertEqual(dos["powerpyx"]["overview"]["difficulty"], "简单难度 4/10")
         self.assertEqual(dos["powerpyx"]["steps"][0]["title"], "第一步：通关主线流程")
@@ -1187,6 +1188,41 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue(json.loads(raw)["dossier"]["cached"])
         self.assertEqual(len(self.http_calls), calls_before_dos_cache)
+
+        # Simulate legacy truncated cache (missing parserVersion inside TTL) -> must auto-refresh
+        legacy_dos = {
+            "store": dos["store"],
+            "powerpyx": {
+                "found": True,
+                "title": "Legacy Truncated",
+                "url": dos["powerpyx"]["url"],
+                "overview": {"difficulty": "4/10..."},
+                "steps": [],
+                "translatedZh": True,
+            },
+            "translatedZh": True,
+        }
+        self.app.library.db.save_cached_dossier("steam:4115450", legacy_dos)
+        calls_before_stale = len(self.http_calls)
+        st, _, raw = self.request("GET", "/api/library/games/steam%3A4115450/dossier", cookie=cookie)
+        self.assertEqual(st, 200)
+        refreshed = json.loads(raw)["dossier"]
+        self.assertFalse(refreshed["cached"])
+        self.assertGreaterEqual(refreshed["powerpyx"].get("parserVersion", 0), 2)
+        self.assertEqual(refreshed["powerpyx"]["overview"]["difficulty"], "简单难度 4/10")
+        self.assertGreater(len(self.http_calls), calls_before_stale)
+
+        # Cached dossier without PowerPyx match stays cached (no unnecessary refetch)
+        self.app.library.db.save_cached_dossier(
+            "steam:4115450", {"store": dos["store"], "powerpyx": None, "translatedZh": True}
+        )
+        calls_before_none_cache = len(self.http_calls)
+        st, _, raw = self.request("GET", "/api/library/games/steam%3A4115450/dossier", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(raw)["dossier"]["cached"])
+        self.assertEqual(len(self.http_calls), calls_before_none_cache)
+        # Restore valid PowerPyx cache for cleanliness
+        self.app.library.db.save_cached_dossier("steam:4115450", dos)
 
         # Verify screenshot media proxy enforces auth + immutable cache + 304
         shot_url = dos["store"]["screenshots"][0]["thumbProxyUrl"]
@@ -1349,6 +1385,235 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(st, 200)
         imp_res = json.loads(raw)
         self.assertGreaterEqual(imp_res["libraryImported"], 5)
+
+
+class TestPowerPyxRoadmapNoTruncation(unittest.TestCase):
+    def test_parse_roadmap_preserves_long_fields_and_all_steps(self) -> None:
+        from library_dossier import POWERPYX_PARSER_VERSION, PowerPyxClient
+
+        diff_txt = f"6/10 Easy / 7/10 Normal ({'hard boss mechanics ' * 12}) DIFF_END"
+        time_txt = f"200-300+ hours ({'long open world challenges ' * 12}) TIME_END"
+        off_txt = f"48 ({'offline campaign collectibles ' * 8}) OFF_END"
+        on_txt = f"0 ({'no multiplayer requirement at all ' * 8}) ON_END"
+        miss_txt = f"5 - Shadowlord, Battlefield Conqueror, Grand Collector, {'extra missable warning ' * 24} MISS_END"
+        glitch_txt = f"0 ({'patched in version 1.04 update ' * 10}) GLITCH_END"
+        affects_txt = f"No, Easy works ({'equipment upgrades and healing stock ' * 12}) AFFECTS_END"
+        hardest_txt = f"Shadowlord ({'beat every optional raid boss solo ' * 10}) HARDEST_END"
+        playthrough_txt = f"1 ({'everything doable on a single save slot ' * 8}) PLAY_END"
+        roam_txt = f"Yes, free-roam after story ({'enemy camps cannot be replayed later ' * 16}) ROAM_END"
+        ngp_txt = f"No ({'no New Game Plus mode available at launch ' * 6}) NGP_END"
+        autopop_txt = f"No ({'no cross-save or trophy autopop between versions ' * 8}) AUTO_END"
+        intro_txt = f"Intro start. {'Detailed anti-missable preparation notes. ' * 35}INTRO_END"
+
+        # Put a bulky spacer before the last overview <li> so it sits well past char 7000
+        spacer_comment = f"<!-- {'x' * 7500} -->"
+        steps_html = []
+        expected_steps = []
+        for i in range(1, 9):
+            s_title = f"Step {i}: {'Explore region and secure every missable challenge ' * 4}TITLE_END_{i}"
+            s_body = f"Body {i} start. {'Check belfries, unlock fast travel, and craft gear before advancing. ' * 18}BODY_END_{i}"
+            expected_steps.append((s_title, s_body))
+            extra_li = "<ul><li>Estimated trophy difficulty: 99/10 TRAP_VALUE</li></ul>" if i == 1 else ""
+            steps_html.append(f"<h3>{s_title}</h3><p>{s_body}</p>{extra_li}")
+
+        html_body = (
+            "<h2>Crimson Desert Trophy Roadmap</h2>"
+            "<ul>"
+            f"<li>Estimated trophy difficulty: {diff_txt}</li>"
+            f"<li>Approximate amount of time to platinum: {time_txt}</li>"
+            f"<li>Offline Trophies: {off_txt}</li>"
+            f"<li>Online Trophies: {on_txt}</li>"
+            f"<li>Number of missable trophies: {miss_txt}</li>"
+            f"<li>Glitched trophies: {glitch_txt}</li>"
+            f"<li>Does difficulty affect trophies?: {affects_txt}</li>"
+            f"<li>Hardest trophy: {hardest_txt}</li>"
+            f"<li>Minimum Playthroughs: {playthrough_txt}</li>"
+            f"<li>Free-Roam / Level Select after Story?: {roam_txt}</li>"
+            f"<li>New Game+: {ngp_txt}</li>"
+            f"{spacer_comment}"
+            f"<li>Autopop: {autopop_txt}</li>"
+            "</ul>"
+            f"<h3>Introduction</h3><p>{intro_txt}</p>"
+            + "".join(steps_html)
+            + '<h2><span id="guide">Crimson Desert Trophy Guide</span></h2>'
+            + "<h3>Step 99: Fake Heading Inside Trophy Guide</h3><p>Should not leak into roadmap.</p>"
+        )
+
+        post = {
+            "id": 9001,
+            "slug": "crimson-desert-trophy-guide-roadmap",
+            "link": "https://www.powerpyx.com/crimson-desert-trophy-guide-roadmap/",
+            "title": {"rendered": "Crimson Desert Trophy Guide &amp; Roadmap"},
+            "date": "2026-04-25T10:00:00",
+            "content": {"rendered": html_body},
+        }
+        parsed = PowerPyxClient.parse_roadmap_post(post)
+
+        self.assertTrue(parsed["found"])
+        self.assertEqual(parsed["parserVersion"], POWERPYX_PARSER_VERSION)
+        self.assertEqual(parsed["missableCount"], 5)
+
+        ov = parsed["overview"]
+        self.assertTrue(ov["difficulty"].endswith("DIFF_END"))
+        self.assertNotIn("TRAP_VALUE", ov["difficulty"])
+        self.assertTrue(ov["timeToPlatinum"].endswith("TIME_END"))
+        self.assertTrue(ov["offlineTrophies"].endswith("OFF_END"))
+        self.assertTrue(ov["onlineTrophies"].endswith("ON_END"))
+        self.assertTrue(ov["missableTrophies"].endswith("MISS_END"))
+        self.assertTrue(ov["glitchedTrophies"].endswith("GLITCH_END"))
+        self.assertTrue(ov["difficultyAffects"].endswith("AFFECTS_END"))
+        self.assertTrue(ov["hardestTrophy"].endswith("HARDEST_END"))
+        self.assertTrue(ov["minPlaythroughs"].endswith("PLAY_END"))
+        self.assertTrue(ov["freeRoam"].endswith("ROAM_END"))
+        self.assertTrue(ov["newGamePlus"].endswith("NGP_END"))
+        self.assertTrue(ov["autopop"].endswith("AUTO_END"))
+
+        self.assertGreater(len(parsed["introduction"]), 900)
+        self.assertTrue(parsed["introduction"].endswith("INTRO_END"))
+
+        self.assertEqual(len(parsed["steps"]), 8)
+        for idx, (exp_title, exp_body) in enumerate(expected_steps):
+            self.assertGreater(len(exp_title), 140)
+            self.assertGreater(len(exp_body), 650)
+            self.assertEqual(parsed["steps"][idx]["title"], exp_title)
+            if idx == 0:
+                self.assertIn(exp_body, parsed["steps"][idx]["body"])
+            else:
+                self.assertEqual(parsed["steps"][idx]["body"], exp_body)
+
+    def test_parse_roadmap_without_h2_cutoff_past_18000_chars(self) -> None:
+        from library_dossier import PowerPyxClient
+
+        long_intro = f"{'Very thorough overview paragraph. ' * 600}TAIL_INTRO_END"
+        late_step = f"{'Complete final cleanup before credits. ' * 40}LATE_STEP_END"
+        html_body = (
+            "<ul><li>Estimated trophy difficulty: 5/10</li></ul>"
+            f"<h3>Introduction</h3><p>{long_intro}</p>"
+            f"<h3>Step 1: Final Cleanup</h3><p>{late_step}</p>"
+        )
+        self.assertGreater(len(html_body), 18000)
+
+        parsed = PowerPyxClient.parse_roadmap_post(
+            {
+                "id": 9002,
+                "slug": "long-no-h2-trophy-guide-roadmap",
+                "link": "https://www.powerpyx.com/long-no-h2-trophy-guide-roadmap/",
+                "title": {"rendered": "Long No H2 Trophy Guide &amp; Roadmap"},
+                "date": "2026-04-26T10:00:00",
+                "content": {"rendered": html_body},
+            }
+        )
+        self.assertTrue(parsed["introduction"].endswith("TAIL_INTRO_END"))
+        self.assertEqual(len(parsed["steps"]), 1)
+        self.assertTrue(parsed["steps"][0]["body"].endswith("LATE_STEP_END"))
+
+    def test_find_roadmap_keeps_more_than_6_long_related_guides(self) -> None:
+        from library_dossier import PowerPyxClient
+
+        seen_urls: list[str] = []
+
+        def fake_http(method, url, headers, body, timeout, verify_tls):
+            seen_urls.append(url)
+            if "slug=crimson-desert-trophy-guide-roadmap" in url:
+                post = [
+                    {
+                        "id": 9003,
+                        "slug": "crimson-desert-trophy-guide-roadmap",
+                        "link": "https://www.powerpyx.com/crimson-desert-trophy-guide-roadmap/",
+                        "title": {"rendered": "Crimson Desert Trophy Guide &amp; Roadmap"},
+                        "date": "2026-04-25T10:00:00",
+                        "content": {"rendered": "<ul><li>Estimated trophy difficulty: 6/10</li></ul>"},
+                    }
+                ]
+                return 200, {"content-type": "application/json"}, json.dumps(post).encode("utf-8")
+            if "search=" in url:
+                rels = [
+                    {
+                        "slug": f"crimson-desert-guide-{i}",
+                        "link": f"https://www.powerpyx.com/crimson-desert-guide-{i}/",
+                        "title": {
+                            "rendered": f"Crimson Desert Guide {i} {'With Comprehensive Walkthrough Details ' * 5}REL_END_{i}"
+                        },
+                    }
+                    for i in range(1, 16)
+                ]
+                return 200, {"content-type": "application/json"}, json.dumps(rels).encode("utf-8")
+            return 200, {"content-type": "application/json"}, b"[]"
+
+        client = PowerPyxClient(http_req=fake_http)
+        res = client.find_roadmap(["Crimson Desert"])
+        self.assertIsNotNone(res)
+        self.assertTrue(any("per_page=25" in u for u in seen_urls))
+        self.assertEqual(len(res["relatedGuides"]), 12)
+        for idx, rg in enumerate(res["relatedGuides"], start=1):
+            self.assertGreater(len(rg["title"]), 140)
+            self.assertTrue(rg["title"].endswith(f"REL_END_{idx}"))
+
+    def test_translate_dossier_preserves_long_roadmap_and_scales_timeout(self) -> None:
+        from library_dossier import AITranslator
+
+        captured: dict[str, object] = {}
+
+        def fake_http(method, url, headers, body, timeout, verify_tls):
+            payload = json.loads(body.decode("utf-8"))
+            captured["timeout"] = timeout
+            captured["prompt"] = payload["input"]
+            raw_json = payload["input"].split("\n\n", 1)[1]
+            src = json.loads(raw_json)
+            ppx_src = src["powerpyx"]
+            tr = {
+                "powerpyx": {
+                    "overview": {k: f"译文:{v}" for k, v in ppx_src["overview"].items()},
+                    "introduction": f"译文:{ppx_src['introduction']}",
+                    "steps": [
+                        {"title": f"译文:{s['title']}", "body": f"译文:{s['body']}"}
+                        for s in ppx_src["steps"]
+                    ],
+                    "relatedTitles": [f"译文:{t}" for t in ppx_src["relatedTitles"]],
+                }
+            }
+            resp = {"outputs": [{"type": "text", "text": json.dumps(tr, ensure_ascii=False)}]}
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+        long_steps = [
+            {"title": f"Step {i}: {'Long English Step Title ' * 6}T{i}", "body": f"{'Detailed step body sentence. ' * 35}B{i}"}
+            for i in range(1, 9)
+        ]
+        long_rels = [
+            {"title": f"Related Guide {i} {'Complete Location Checklist ' * 5}R{i}", "url": f"https://www.powerpyx.com/g-{i}/"}
+            for i in range(1, 10)
+        ]
+        dossier = {
+            "store": None,
+            "powerpyx": {
+                "found": True,
+                "parserVersion": 2,
+                "overview": {
+                    "difficulty": f"6/10 {'Many tough bosses with multi-phase fights. ' * 10}D_END",
+                    "missableTrophies": f"5 - {'Watch enemy camps carefully before clearing. ' * 12}M_END",
+                },
+                "introduction": f"{'Intro explanation for platinum trophy run. ' * 30}I_END",
+                "steps": long_steps,
+                "relatedGuides": long_rels,
+                "translatedZh": False,
+            },
+        }
+        translator = AITranslator(http_req=fake_http)
+        out, changed = translator.translate_dossier(
+            dossier, {"provider": "gemini", "model": "gemini-3.8-flash", "api_key": "fake-key"}
+        )
+        self.assertTrue(changed)
+        self.assertGreater(float(captured["timeout"]), 60.0)
+        self.assertIn("不得省略、概括或截断", str(captured["prompt"]))
+        self.assertIn("D_END", str(captured["prompt"]))
+        self.assertIn("B8", str(captured["prompt"]))
+        self.assertTrue(out["powerpyx"]["overview"]["difficulty"].endswith("D_END"))
+        self.assertTrue(out["powerpyx"]["overview"]["missableTrophies"].endswith("M_END"))
+        self.assertTrue(out["powerpyx"]["introduction"].endswith("I_END"))
+        self.assertEqual(len(out["powerpyx"]["steps"]), 8)
+        self.assertTrue(out["powerpyx"]["steps"][7]["body"].endswith("B8"))
+        self.assertEqual(len(out["powerpyx"]["relatedGuides"]), 9)
+        self.assertTrue(out["powerpyx"]["relatedGuides"][8]["title"].endswith("R9"))
 
 
 if __name__ == "__main__":

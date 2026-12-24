@@ -4179,9 +4179,9 @@ class LibrarySyncManager:
             return None
 
         try:
-            from library_dossier import DOSSIER_CACHE_TTL_MS, is_mostly_chinese
+            from library_dossier import DOSSIER_CACHE_TTL_MS, POWERPYX_PARSER_VERSION, is_mostly_chinese
         except ImportError:
-            from server.library_dossier import DOSSIER_CACHE_TTL_MS, is_mostly_chinese
+            from server.library_dossier import DOSSIER_CACHE_TTL_MS, POWERPYX_PARSER_VERSION, is_mostly_chinese
 
         cfg = self.config_store.load()
         ai_cfg = cfg.get("ai_match") or {}
@@ -4192,7 +4192,20 @@ class LibrarySyncManager:
         dossier: dict[str, Any] | None = None
         was_cached = False
 
-        if not force_refresh and cached and (now_ms() - int(cached.get("fetchedAt") or 0)) < DOSSIER_CACHE_TTL_MS:
+        def _is_stale_parser(d: dict[str, Any]) -> bool:
+            px = d.get("powerpyx")
+            return (
+                isinstance(px, dict)
+                and bool(px.get("found"))
+                and int(px.get("parserVersion") or 0) < POWERPYX_PARSER_VERSION
+            )
+
+        if (
+            not force_refresh
+            and cached
+            and (now_ms() - int(cached.get("fetchedAt") or 0)) < DOSSIER_CACHE_TTL_MS
+            and not _is_stale_parser(cached)
+        ):
             dossier = cached
             was_cached = True
         else:
