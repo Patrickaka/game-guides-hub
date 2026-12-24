@@ -60,16 +60,31 @@ PSN_TITLE_TROPHY_URL = "https://m.np.playstation.com/api/trophy/v1/users/me/titl
 PSN_TROPHY_API_BASE = "https://m.np.playstation.com/api/trophy/v1"
 AWARDS_CACHE_TTL_MS = 12 * 3600 * 1000  # 12 hours SQLite cache for game detail awards
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+KANA_OR_HANGUL_RE = re.compile(r"[\u3040-\u30ff\uac00-\ud7af]")
+
+
+def needs_zh_title(title: str) -> bool:
+    """True when a game title contains Japanese Kana / Korean Hangul or has no Chinese characters."""
+    s = (title or "").strip()
+    if not s:
+        return False
+    if KANA_OR_HANGUL_RE.search(s):
+        return True
+    return not CJK_RE.search(s)
 
 STEAM_API_BASE = "https://api.steampowered.com"
 STEAM_STORE_APPDETAILS_URL = "https://store.steampowered.com/api/appdetails"
 EXOPHASE_PROFILE_BASE = "https://www.exophase.com/user"
 EXOPHASE_API_BASE = "https://api.exophase.com/public/player"
-COVER_MAX_BYTES = 5 * 1024 * 1024  # 5 MiB safety cap
-COVER_MAX_WIDTH = 460
+COVER_MAX_BYTES = 10 * 1024 * 1024  # 10 MiB safety cap (handles 1080p lossless PNGs before cwebp resize)
+COVER_MAX_WIDTH = 640
 COVER_MISSING_TTL_SEC = 7 * 24 * 3600  # 7 days negative cache for delisted titles
 
 STEAM_HASHED_COVER_RE = re.compile(r"/apps/\d+/[0-9a-f]{16,}/", re.IGNORECASE)
+EXOPHASE_COVER_SIZE_RE = re.compile(
+    r"^(https?://m\.exophase\.com/[^/]+/games/)(?:l|m|s|t)(/[^?#]+(?:\?.*)?)$",
+    re.IGNORECASE,
+)
 
 DEFAULT_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -1245,6 +1260,7 @@ class LibraryDB:
                     title = new_title
                     if not is_manual:
                         overrides["title"] = True
+                        overrides.pop("ai_title", None)
 
             if "subPlatform" in patch and isinstance(patch["subPlatform"], str):
                 new_sub = patch["subPlatform"].strip()[:40]
@@ -1479,8 +1495,15 @@ class LibraryDB:
                     except Exception:
                         overrides = {}
 
-                title = existing["title"] if overrides.get("title") else rec_title
-                alt_title = rec_alt_title or (existing["alt_title"] if "alt_title" in existing.keys() else "")
+                title = (
+                    existing["title"]
+                    if (overrides.get("title") or overrides.get("ai_title"))
+                    else rec_title
+                )
+                existing_alt = existing["alt_title"] if "alt_title" in existing.keys() else ""
+                alt_title = rec_alt_title or existing_alt
+                if not alt_title and rec_title != title and not CJK_RE.search(rec_title) and not KANA_OR_HANGUL_RE.search(rec_title):
+                    alt_title = rec_title
                 sub_platform = (
                     existing["sub_platform"]
                     if overrides.get("sub_platform") or not rec_sub
@@ -1572,6 +1595,64 @@ class LibraryDB:
                     (guide_id, ts, game_id),
                 )
                 applied += 1
+        return applied
+
+    def apply_ai_localized_titles(self, updates: list[tuple[str, str, str]]) -> int:
+        """Applies AI-normalized Chinese titles, preserving foreign originals in alt_title & never overwriting manual edits."""
+        if not updates:
+            return 0
+        ts = now_ms()
+        applied = 0
+        with self._lock, self._connect() as conn:
+            for game_id, zh_title, english_title in updates:
+                if not game_id or not SAFE_LIB_ID_RE.match(game_id):
+                    continue
+                zh_clean = (zh_title or "").strip()[:200]
+                en_clean = (english_title or "").strip()[:200]
+                if not zh_clean:
+                    continue
+                row = conn.execute(
+                    "SELECT title, alt_title, manual_overrides FROM library_games WHERE id = ?",
+                    (game_id,),
+                ).fetchone()
+                if not row:
+                    continue
+                try:
+                    overrides = json.loads(row["manual_overrides"] or "{}")
+                    if not isinstance(overrides, dict):
+                        overrides = {}
+                except Exception:
+                    overrides = {}
+                # Never overwrite a title the user manually edited
+                if overrides.get("title"):
+                    continue
+
+                orig_title = (row["title"] or "").strip()
+                existing_alt = (row["alt_title"] or "").strip()
+                if en_clean and not CJK_RE.search(en_clean) and not KANA_OR_HANGUL_RE.search(en_clean):
+                    new_alt = en_clean
+                elif existing_alt:
+                    new_alt = existing_alt
+                elif orig_title and orig_title != zh_clean:
+                    new_alt = orig_title
+                else:
+                    new_alt = ""
+
+                overrides["ai_title"] = True
+                changed = zh_clean != orig_title
+                conn.execute(
+                    """
+                    UPDATE library_games SET
+                        title = ?,
+                        alt_title = ?,
+                        manual_overrides = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (zh_clean, new_alt, json.dumps(overrides, ensure_ascii=False), ts, game_id),
+                )
+                if changed:
+                    applied += 1
         return applied
 
     def export_games(self) -> list[dict[str, Any]]:
@@ -2744,15 +2825,25 @@ class ExophaseSyncClient:
         return "Switch"
 
     @staticmethod
+    def _upgrade_cover_url(url: str) -> str:
+        """Upgrades Exophase small/medium thumbnails (/games/m/ 127x70) to original HD (/games/o/)."""
+        if not url:
+            return ""
+        m = EXOPHASE_COVER_SIZE_RE.match(url)
+        if m:
+            return f"{m.group(1)}o{m.group(2)}"
+        return url
+
+    @staticmethod
     def _extract_cover_url(entry: dict[str, Any]) -> str:
         meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
         for src in (meta, entry):
             imgs = src.get("images")
             if isinstance(imgs, dict):
-                for size_key in ("l", "m", "o", "banner", "cover", "s"):
+                for size_key in ("o", "l", "m", "banner", "cover", "s"):
                     u = sanitize_http_url(imgs.get(size_key))
                     if u:
-                        return u
+                        return ExophaseSyncClient._upgrade_cover_url(u)
             for key in (
                 "resource_large",
                 "resource_standard",
@@ -2767,7 +2858,7 @@ class ExophaseSyncClient:
             ):
                 u = sanitize_http_url(src.get(key))
                 if u:
-                    return u
+                    return ExophaseSyncClient._upgrade_cover_url(u)
         return ""
 
     def _parse_page(
@@ -2979,7 +3070,7 @@ class LibraryCoverCache:
             tmp_out = self.cache_dir / f".out-{key}-{nonce}.webp"
             try:
                 tmp_in.write_bytes(raw)
-                cmd = [self.cwebp_bin, "-quiet", "-q", "76", "-m", "4"]
+                cmd = [self.cwebp_bin, "-quiet", "-q", "82", "-m", "4"]
                 if width > max_width:
                     cmd.extend(["-resize", str(max_width), "0"])
                 cmd.extend([str(tmp_in), "-o", str(tmp_out)])
@@ -3097,6 +3188,17 @@ class LibraryCoverCache:
                         return existing_new, new_key
                     status, raw = self._download_image(resolved)
                     target_key = new_key
+
+            # Fallback Exophase /games/o/ -> /games/l/ -> /games/m/ when original size is unavailable
+            if status == 404 and game.get("platform") == "ns" and "/games/o/" in cover_url:
+                for fallback_seg in ("l", "m"):
+                    cand_url = cover_url.replace("/games/o/", f"/games/{fallback_seg}/", 1)
+                    st_fb, raw_fb = self._download_image(cand_url)
+                    if st_fb == 200 and raw_fb:
+                        db.update_cover_url(item_id, cand_url)
+                        status, raw = st_fb, raw_fb
+                        target_key = compute_cover_hash(item_id, cand_url)
+                        break
 
             if status == 200 and raw and len(raw) <= COVER_MAX_BYTES:
                 detected = detect_image_format(raw)
@@ -3604,10 +3706,22 @@ class LibrarySyncManager:
             added, updated = self.db.upsert_synced_games(records)
             if provider == "ps5" and merged_pairs:
                 merged_dups = self.db.merge_duplicate_games(merged_pairs)
+            ai_cfg = cfg.get("ai_match") or {}
+            ai_localized = 0
+            if (
+                ai_cfg.get("enabled")
+                and ai_cfg.get("auto_translate", True)
+                and ai_cfg.get("api_key")
+                and (provider == "ns" or added > 0)
+            ):
+                try:
+                    loc_res = self.localize_game_titles(platform=provider, limit=35)
+                    ai_localized = int(loc_res.get("updated") or 0)
+                except Exception:
+                    ai_localized = 0
             auto_linked = 0
             if self.guides_provider:
                 try:
-                    ai_cfg = cfg.get("ai_match") or {}
                     use_ai = bool(ai_cfg.get("enabled") and ai_cfg.get("auto_on_sync") and ai_cfg.get("api_key"))
                     m_res = self.auto_match_guides(use_ai=use_ai)
                     auto_linked = int(m_res.get("applied") or 0)
@@ -3615,8 +3729,9 @@ class LibrarySyncManager:
                     auto_linked = 0
             total = len(records)
             merge_note = f"，合并重复 {merged_dups}" if merged_dups else ""
+            loc_note = f"，中文译名 {ai_localized}" if ai_localized else ""
             link_note = f"，自动关联攻略 {auto_linked}" if auto_linked else ""
-            msg = f"同步成功：共 {total} 款（新增 {added}，更新 {updated}{merge_note}{link_note}）"
+            msg = f"同步成功：共 {total} 款（新增 {added}，更新 {updated}{merge_note}{loc_note}{link_note}）"
             self.db.set_sync_state(
                 provider,
                 "ok",
@@ -3746,6 +3861,85 @@ class LibrarySyncManager:
             "aiUsed": ai_used,
             "aiError": ai_error,
             "matches": combined,
+            "message": msg,
+        }
+
+    def localize_game_titles(
+        self, platform: str = "all", limit: int = 70, force: bool = False
+    ) -> dict[str, Any]:
+        """Normalizes foreign (Korean/Japanese/English) library titles into official Chinese via configured AI."""
+        plat = (platform or "all").strip().lower()
+        if plat not in ("all", *PLATFORMS):
+            plat = "all"
+        cap = max(1, min(140, int(limit or 70)))
+
+        cfg = self.config_store.load()
+        ai_cfg = cfg.get("ai_match") or {}
+        if not (ai_cfg.get("api_key") or "").strip():
+            raise SyncError("尚未配置 AI API Key，请先在「同步设置 → AI 助手」填写后使用中文译名规范。")
+
+        all_games = self.db.list_games(include_hidden=False)
+        candidates: list[dict[str, Any]] = []
+        for g in all_games:
+            if plat != "all" and g.get("platform") != plat:
+                continue
+            ov = g.get("manualOverrides") or {}
+            if ov.get("title"):
+                continue
+            if not force and ov.get("ai_title"):
+                continue
+            if not needs_zh_title(g.get("title") or ""):
+                continue
+            candidates.append(g)
+
+        plat_label = {"all": "全部平台", "ns": "NS", "ps5": "PS5", "steam": "Steam"}.get(plat, plat)
+        if not candidates:
+            return {
+                "updated": 0,
+                "processed": 0,
+                "remaining": 0,
+                "platform": plat,
+                "message": f"{plat_label} 暂无需要规范的外语游戏名（均已为中文或已处理）。",
+            }
+
+        # Prioritize NS (mixed KR/JP/EN), then recently played / highest playtime
+        candidates.sort(
+            key=lambda g: (
+                0 if g.get("platform") == "ns" else 1,
+                -int(g.get("lastPlayedAt") or 0),
+                -int(g.get("playtimeMinutes") or 0),
+            )
+        )
+        batch = candidates[:cap]
+        remaining = max(0, len(candidates) - len(batch))
+
+        tr_map = self.translator.localize_game_titles(
+            [{"id": g["id"], "platform": g["platform"], "title": g["title"]} for g in batch],
+            ai_cfg,
+        )
+        updates: list[tuple[str, str, str]] = []
+        for g in batch:
+            item = tr_map.get(g["id"])
+            if item and item.get("zhTitle"):
+                updates.append((g["id"], item["zhTitle"], item.get("englishTitle") or ""))
+
+        applied = self.db.apply_ai_localized_titles(updates)
+        if applied > 0 and self.guides_provider:
+            try:
+                self.auto_match_guides(use_ai=False)
+            except Exception:
+                pass
+
+        rem_note = f"（{plat_label}还有 {remaining} 款待处理，可再次点击继续）" if remaining > 0 else ""
+        if applied > 0:
+            msg = f"AI 中文译名完成：已规范 {applied} 款 {plat_label} 游戏名，原外语名已保留以便检索攻略{rem_note}。"
+        else:
+            msg = f"已核查 {len(batch)} 款 {plat_label} 游戏，均保持原名最合适{rem_note}。"
+        return {
+            "updated": applied,
+            "processed": len(batch),
+            "remaining": remaining,
+            "platform": plat,
             "message": msg,
         }
 

@@ -1132,6 +1132,31 @@ def make_handler(app: GuideApp):
                 )
                 return
 
+            if path == "/api/library/localize-titles":
+                body = self._read_json_body() or {}
+                platform = str(body.get("platform") or "all").strip().lower()
+                force = bool(body.get("force", False))
+                try:
+                    limit = int(body.get("limit") or 70)
+                except (TypeError, ValueError):
+                    limit = 70
+                try:
+                    result = app.library.localize_game_titles(
+                        platform=platform, limit=limit, force=force
+                    )
+                except SyncError as e:
+                    self._send_json(400, {"error": str(e)})
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "result": result,
+                        "snapshot": app.library.get_library_snapshot(include_hidden=True),
+                    },
+                )
+                return
+
             if path == "/api/library/import/exophase":
                 body = self._read_json_body()
                 if not body:

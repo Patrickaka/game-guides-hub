@@ -1649,7 +1649,7 @@
       if (lib.sourceFilter === 'physical' && g.ownership !== 'physical') return false;
       if (lib.sourceFilter === 'guided' && !g.guideId) return false;
       if (kw) {
-        const hay = `${g.title || ''} ${g.notes || ''} ${g.subPlatform || ''}`.toLowerCase();
+        const hay = `${g.title || ''} ${g.altTitle || ''} ${g.notes || ''} ${g.subPlatform || ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
@@ -1917,7 +1917,7 @@
         </div>
         <div class="lib-card-body">
           <div class="lib-card-head">
-            <h3 class="lib-card-title" title="${escapeHtml(g.title)}">${escapeHtml(g.title)}</h3>
+            <h3 class="lib-card-title" title="${escapeHtml(g.altTitle && g.altTitle !== g.title ? `${g.title}（${g.altTitle}）` : g.title)}">${escapeHtml(g.title)}</h3>
             <div class="lib-meta-line">
               <span>${escapeHtml(lastPlayedText)}</span>
               <span>${escapeHtml(LIB_SOURCE_LABELS[g.source] || '')}</span>
@@ -2158,6 +2158,7 @@
             ${g.hidden ? '<span class="cover-chip cover-chip-muted">已隐藏</span>' : ''}
           </div>
           <h1>${escapeHtml(g.title)}</h1>
+          ${g.altTitle && g.altTitle !== g.title ? `<p class="detail-hero-alttitle">${escapeHtml(g.altTitle)}</p>` : ''}
           <div class="detail-meta-strip">
             <span class="detail-meta-item">累计游玩 <strong>${escapeHtml(formatPlaytime(g.playtimeMinutes))}</strong></span>
             <span class="detail-meta-item">最近游玩 <strong>${escapeHtml(g.lastPlayedAt ? formatDateShort(g.lastPlayedAt) : '无记录')}</strong></span>
@@ -3303,6 +3304,46 @@
     }
   }
 
+  async function triggerLocalizeTitles(fromModal = false) {
+    const btn = $('btn-lib-localize-titles');
+    const stEl = fromModal ? $('lib-sync-modal-status') : null;
+    const targetPlat = fromModal ? 'all' : (state.library.platformFilter || 'all');
+    const platLabel = { all: '游戏库', ns: 'NS', ps5: 'PS5', steam: 'Steam' }[targetPlat] || targetPlat;
+    if (btn) btn.disabled = true;
+    const waitMsg = `正在使用 AI 将 ${platLabel} 外语游戏名规范为官方中文...`;
+    if (stEl) {
+      stEl.className = 'backup-status';
+      stEl.textContent = waitMsg;
+    } else {
+      showLibraryBanner(waitMsg);
+    }
+    try {
+      const res = await apiFetch('/api/library/localize-titles', {
+        method: 'POST',
+        body: JSON.stringify({ platform: targetPlat, limit: 70 }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'AI 中文译名失败');
+      if (data.snapshot) applyLibrarySnapshot(data.snapshot);
+      renderLibraryView();
+      const msg = (data.result && data.result.message) || 'AI 中文译名完成。';
+      if (stEl) {
+        stEl.className = 'backup-status';
+        stEl.textContent = msg;
+      }
+      showLibraryBanner(msg, false);
+    } catch (err) {
+      if (stEl) {
+        stEl.className = 'backup-status is-error';
+        stEl.textContent = `译名失败：${err.message}`;
+      } else {
+        showLibraryBanner(`译名失败：${err.message}`, true);
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async function saveSyncConfig(andSyncProvider = null) {
     const stEl = $('lib-sync-modal-status');
     stEl.className = 'backup-status';
@@ -3373,6 +3414,9 @@
     }
     if ($('btn-lib-auto-match')) {
       $('btn-lib-auto-match').addEventListener('click', () => triggerAutoMatchGuides(false));
+    }
+    if ($('btn-lib-localize-titles')) {
+      $('btn-lib-localize-titles').addEventListener('click', () => triggerLocalizeTitles(false));
     }
     if ($('btn-lib-settings')) {
       $('btn-lib-settings').addEventListener('click', () => openLibrarySyncModal('steam'));
@@ -3607,6 +3651,12 @@
       $('btn-save-and-automatch').addEventListener('click', async () => {
         await saveSyncConfig(null);
         await triggerAutoMatchGuides(true);
+      });
+    }
+    if ($('btn-save-and-localize')) {
+      $('btn-save-and-localize').addEventListener('click', async () => {
+        await saveSyncConfig(null);
+        await triggerLocalizeTitles(true);
       });
     }
     if ($('btn-lib-cfg-save')) $('btn-lib-cfg-save').addEventListener('click', () => saveSyncConfig(null));

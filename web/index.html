@@ -173,6 +173,10 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.5L20.7 10.7l-6.5 2.2L12 19.4l-2.2-6.5-6.5-2.2 6.5-2.2L12 2z"/><circle cx="19" cy="5" r="1.4"/></svg>
             <span>自动关联攻略</span>
           </button>
+          <button id="btn-lib-localize-titles" class="ghost-action-btn" type="button" title="使用 AI 将韩/日/英外语游戏名批量规范为官方中文名（原外语名自动保留）">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
+            <span>AI 中文译名</span>
+          </button>
           <button id="btn-lib-settings" class="ghost-action-btn" type="button">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>同步设置</span>
@@ -487,7 +491,7 @@
         <div class="sync-pane-checks">
           <label class="check-inline"><input id="cfg-ai-enabled" type="checkbox" /><span>启用 AI 助手（语义关联与自动翻译）</span></label>
           <label class="check-inline"><input id="cfg-ai-auto-on-sync" type="checkbox" checked /><span>同步游戏库后自动关联攻略</span></label>
-          <label class="check-inline"><input id="cfg-ai-auto-translate" type="checkbox" checked /><span>英文攻略 / 简介 / 奖杯自动译为中文</span></label>
+          <label class="check-inline"><input id="cfg-ai-auto-translate" type="checkbox" checked /><span>英文攻略 / 奖杯及外语游戏名自动译为中文</span></label>
         </div>
         <div class="form-field">
           <span>接口类型</span>
@@ -524,6 +528,7 @@
         </div>
         <div class="modal-actions">
           <button id="btn-save-and-automatch" type="button" class="primary-btn">保存并立即自动关联攻略</button>
+          <button id="btn-save-and-localize" type="button" class="secondary-btn">保存并规范外语游戏名</button>
         </div>
       </section>
 

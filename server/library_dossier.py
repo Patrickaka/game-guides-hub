@@ -709,3 +709,55 @@ class AITranslator:
         if changed:
             out["translatedZh"] = True
         return out, changed
+
+    def localize_game_titles(
+        self, games: list[dict[str, str]], ai_cfg: dict[str, Any]
+    ) -> dict[str, dict[str, str]]:
+        """Translates foreign (Korean/Japanese/English) game titles into official Chinese titles in batches."""
+        if not games:
+            return {}
+        results: dict[str, dict[str, str]] = {}
+        for start in range(0, len(games), 35):
+            chunk = games[start : start + 35]
+            valid_ids = {str(g["id"]) for g in chunk if g.get("id")}
+            batch_in = [
+                {
+                    "id": str(g["id"]),
+                    "platform": str(g.get("platform") or ""),
+                    "title": str(g.get("title") or ""),
+                }
+                for g in chunk
+                if g.get("id") and g.get("title")
+            ]
+            if not batch_in:
+                continue
+            prompt = (
+                "你是资深主机与单机游戏本地化编辑。请将下方游戏列表中的韩文、日文或英文游戏标题规范为**中国玩家最通用的官方简体中文译名**。\n"
+                "规则：\n"
+                "1. 优先使用官方中文译名或玩家圈公认译名（例如："
+                "`유니콘 오버로드` → `圣兽之王`，"
+                "`드래곤 퀘스트 VII Reimagined` → `勇者斗恶龙 VII Reimagined`，"
+                "`모험가 엘리엇의 천 년 이야기` → `冒险家艾略特的千年物语`，"
+                "`옥토패스 트래블러 0 (OCTOPATH TRAVELER 0) Prologue Demo` → `八方旅人 0 序章试玩版`，"
+                "`Fire Emblem Engage` → `火焰纹章 Engage`，"
+                "`The Legend of Zelda: Ocarina of Time` → `塞尔达传说：时之笛`，"
+                "`Super Smash Bros. Ultimate` → `任天堂明星大乱斗 特别版`，"
+                "`ニンテンドー ゲームキューブ Nintendo Classics` → `任天堂 GameCube 经典游戏合集`）；\n"
+                "2. 保留版本/试玩版/数字代号等后缀信息（如 Demo/体验版/Prologue/Switch Online/Classics）；\n"
+                "3. 若某款作品在中文圈通常直接沿用英文名（无公认译名），可保留原英文名；切勿胡乱音译；\n"
+                "4. 同时返回 `englishTitle`（该游戏的官方英文名；若原标题已是英文则填原标题；若原标题是韩文/日文请给出对应官方英文名以便检索攻略）；\n"
+                '5. 仅输出合法 JSON：{"items":[{"id":"原id","zhTitle":"官方中文名","englishTitle":"Official English Title"}]}\n\n'
+                f"{json.dumps(batch_in, ensure_ascii=False)}"
+            )
+            res = self._call_json_llm(prompt, ai_cfg, timeout=50.0)
+            for item in res.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                gid = str(item.get("id") or "").strip()
+                if gid not in valid_ids:
+                    continue
+                zh = str(item.get("zhTitle") or "").strip()[:200]
+                en = str(item.get("englishTitle") or "").strip()[:200]
+                if zh:
+                    results[gid] = {"zhTitle": zh, "englishTitle": en}
+        return results

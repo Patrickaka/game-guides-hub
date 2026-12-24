@@ -2483,6 +2483,13 @@ html, body {
   color: #fffdf7;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.42);
 }
+.detail-hero-alttitle {
+  margin: -4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: rgba(255, 246, 224, 0.68);
+}
 .detail-meta-strip {
   display: flex;
   flex-wrap: wrap;

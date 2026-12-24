@@ -602,6 +602,11 @@ class TestLibrarySyncAndManual(unittest.TestCase):
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
 
         # --- Exophase mock endpoints ---
+        if "m.exophase.com/nintendo/games/o/oot.png" in url:
+            return 404, {}, b""
+        if "m.exophase.com/nintendo/games/l/oot.png" in url:
+            fake_jpg = b"\xff\xd8\xff\xc0\x00\x0b\x08\x00\xd7\x01\xcc\x03\x01\x11\x00\xff\xd9"
+            return 200, {"content-type": "image/jpeg"}, fake_jpg
         if "www.exophase.com/user/patrick_ns/" in url:
             html = "<html><script>window.playerProfileId = 987654;</script></html>"
             return 200, {"content-type": "text/html"}, html.encode("utf-8")
@@ -733,6 +738,16 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         # --- Gemini Interactions API mock for AI auto-matching & AI translation ---
         if "generativelanguage.googleapis.com/v1beta/interactions" in url:
             prompt_text = json.loads((body or b"{}").decode("utf-8")).get("input", "")
+            if "zhTitle" in prompt_text:
+                loc_items = []
+                if "ns:exo:55001" in prompt_text:
+                    loc_items.append({"id": "ns:exo:55001", "zhTitle": "超级马力欧 奥德赛", "englishTitle": "Super Mario Odyssey"})
+                if "ns:exo:55002" in prompt_text:
+                    loc_items.append({"id": "ns:exo:55002", "zhTitle": "塞尔达传说：时之笛", "englishTitle": "The Legend of Zelda: Ocarina of Time"})
+                if "ns:exo:77001" in prompt_text:
+                    loc_items.append({"id": "ns:exo:77001", "zhTitle": "银河战士 Prime 4：超越", "englishTitle": "Metroid Prime 4: Beyond"})
+                resp = {"outputs": [{"type": "text", "text": json.dumps({"items": loc_items}, ensure_ascii=False)}]}
+                return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
             if "PowerPyx" in prompt_text or "storeDescription" in prompt_text:
                 tr = {
                     "storeDescription": "虚幻5打造的暗黑武侠动作角色扮演游戏。",
@@ -794,6 +809,7 @@ class TestLibrarySyncAndManual(unittest.TestCase):
             ("POST", "/api/library/config"),
             ("POST", "/api/library/sync"),
             ("POST", "/api/library/auto-match"),
+            ("POST", "/api/library/localize-titles"),
             ("POST", "/api/library/games"),
             ("PATCH", "/api/library/games/steam:1245620"),
             ("DELETE", "/api/library/games/steam:1245620"),
@@ -1009,21 +1025,28 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(games_by_id["ns:exo:55002"]["subPlatform"], "Switch 2")
         self.assertEqual(
             games_by_id["ns:exo:55002"]["coverUrl"],
-            "https://m.exophase.com/nintendo/games/m/oot.png",
+            "https://m.exophase.com/nintendo/games/o/oot.png",
+        )
+        # Verify Exophase /games/o/ 404 automatically falls back to /games/l/ and updates DB coverUrl
+        st, headers, _ = self.request("GET", games_by_id["ns:exo:55002"]["coverProxyUrl"], cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(
+            self.app.library.db.get_game("ns:exo:55002")["coverUrl"],
+            "https://m.exophase.com/nintendo/games/l/oot.png",
         )
         # Local smart auto-match automatically linked Ocarina of Time to oot-switch2!
         self.assertEqual(games_by_id["ns:exo:55002"]["guideId"], "oot-switch2")
         self.assertEqual(snap["config"]["ns"]["exophasePlayerId"], "987654")
 
-        # Verify live Exophase format (omitted totalPages, 20 items/page, resource_standard/resource_tile covers)
+        # Verify live Exophase format (omitted totalPages, 20 items/page, resource_standard/resource_tile -> /games/o/)
         exo_no_tp_games, exo_pid = self.app.library.exophase.fetch_games(player_id="777001")
         self.assertEqual(exo_pid, "777001")
         self.assertEqual(len(exo_no_tp_games), 21)
         self.assertEqual(
-            exo_no_tp_games[0]["cover_url"], "https://m.exophase.com/nintendo/games/m/demo1.png"
+            exo_no_tp_games[0]["cover_url"], "https://m.exophase.com/nintendo/games/o/demo1.png"
         )
         self.assertEqual(
-            exo_no_tp_games[-1]["cover_url"], "https://m.exophase.com/nintendo/games/t/demo21.png"
+            exo_no_tp_games[-1]["cover_url"], "https://m.exophase.com/nintendo/games/o/demo21.png"
         )
         self.assertEqual(exo_no_tp_games[-1]["sub_platform"], "Switch")
 
@@ -1072,6 +1095,36 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(after_map[abbr_game["id"]]["guideId"], "oot-switch2")
         self.assertEqual(after_map["ns:exo:55002"]["guideId"], "")  # manual unlink respected!
         self.assertEqual(after_map["steam:1245620"]["guideId"], "")  # invalid AI suggestion ignored!
+
+        # 3d-2. Verify AI Chinese game title localization (preserves altTitle, persists across re-sync, respects manual edits)
+        st, _, raw = self.request(
+            "POST", "/api/library/localize-titles", {"platform": "ns"}, cookie=cookie
+        )
+        self.assertEqual(st, 200)
+        loc_data = json.loads(raw)
+        self.assertEqual(loc_data["result"]["updated"], 2)
+        loc_map = {g["id"]: g for g in loc_data["snapshot"]["games"]}
+        self.assertEqual(loc_map["ns:exo:55001"]["title"], "超级马力欧 奥德赛")
+        self.assertEqual(loc_map["ns:exo:55001"]["altTitle"], "Super Mario Odyssey")
+        self.assertTrue(loc_map["ns:exo:55001"]["manualOverrides"].get("ai_title"))
+        self.assertEqual(loc_map["ns:exo:55002"]["title"], "塞尔达传说：时之笛")
+        self.assertEqual(loc_map["ns:exo:55002"]["altTitle"], "The Legend of Zelda: Ocarina of Time")
+
+        # Re-syncing NS must preserve the AI-localized Chinese title (not revert to English!)
+        st, _, raw = self.request("POST", "/api/library/sync", {"providers": ["ns"]}, cookie=cookie)
+        self.assertEqual(st, 200)
+        resync_map = {g["id"]: g for g in json.loads(raw)["snapshot"]["games"]}
+        self.assertEqual(resync_map["ns:exo:55001"]["title"], "超级马力欧 奥德赛")
+        self.assertEqual(resync_map["ns:exo:55001"]["altTitle"], "Super Mario Odyssey")
+
+        # Second localize call is a no-op (zero duplicate AI calls)
+        calls_before_reloc = len(self.http_calls)
+        st, _, raw = self.request(
+            "POST", "/api/library/localize-titles", {"platform": "ns"}, cookie=cookie
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["result"]["updated"], 0)
+        self.assertEqual(len(self.http_calls), calls_before_reloc)
 
         # 3e. Verify Dossier (Steam Store + Screenshots WebP/immutable + PowerPyx + AI auto-translation + PS5 altTitle lookup)
         st, _, _ = self.request("GET", "/api/library/games/steam%3A4115450/dossier")
