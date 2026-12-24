@@ -417,6 +417,13 @@ class TestLibrarySyncAndManual(unittest.TestCase):
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
 
         # --- PSN mock endpoints ---
+        if "image.api.playstation.com/vulcan/ap/rnd/astro.png" in url:
+            # Verify cover downloader does not advertise image/avif (which causes Sony CDN to send AVIF)
+            accept = (headers or {}).get("Accept", "")
+            if "image/avif" in accept:
+                return 200, {"content-type": "image/avif"}, b"\x00\x00\x00\x1cftypavif\x00\x00\x00\x00avifmif1"
+            fake_jpg = b"\xff\xd8\xff\xc0\x00\x0b\x08\x00\xd7\x01\xcc\x03\x01\x11\x00\xff\xd9"
+            return 200, {"content-type": "image/jpeg"}, fake_jpg
         if "ca.account.sony.com/api/authz/v3/oauth/authorize" in url:
             cookie = (headers or {}).get("Cookie", "")
             if "NPSSO_VALID_64_CHARS" in cookie:
@@ -676,6 +683,11 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         st, _, _ = self.request("GET", hk["coverProxyUrl"], cookie=cookie)
         self.assertEqual(st, 404)
         self.assertEqual(len(self.http_calls), calls_after_miss)
+
+        # PS5 cover downloads JPEG/WebP (not AVIF) and caches with immutable header
+        st, headers, _ = self.request("GET", games_by_id["ps5:PPSA01491_00"]["coverProxyUrl"], cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
 
         # Verify PS5 synced with ISO-8601 playtime + merged Platinum trophies + unmatched PS4 trophy title
         self.assertIn("ps5:PPSA01491_00", games_by_id)

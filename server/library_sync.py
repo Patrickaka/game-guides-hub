@@ -116,6 +116,8 @@ def detect_image_format(data: bytes) -> tuple[str, str] | None:
         return ".webp", "image/webp"
     if data[:6] in (b"GIF87a", b"GIF89a"):
         return ".gif", "image/gif"
+    if data[4:8] == b"ftyp" and (b"avif" in data[8:24] or b"avis" in data[8:24]):
+        return ".avif", "image/avif"
     return None
 
 
@@ -2146,7 +2148,7 @@ class LibraryCoverCache:
             return lock
 
     def _find_cached_file(self, key: str) -> Path | None:
-        for ext in (".webp", ".jpg", ".png", ".gif"):
+        for ext in (".webp", ".jpg", ".png", ".gif", ".avif"):
             p = self.cache_dir / f"{key}{ext}"
             if p.is_file() and p.stat().st_size > 0:
                 return p
@@ -2209,7 +2211,7 @@ class LibraryCoverCache:
             status, _, raw = self.http_req(
                 "GET",
                 cleaned,
-                {"Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"},
+                {"Accept": "image/webp,image/jpeg,image/png,image/*;q=0.8"},
                 None,
                 15.0,
                 True,
