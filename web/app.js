@@ -375,10 +375,6 @@
     return '';
   }
 
-  function countGameMaps(game) {
-    return (game.publishedStages || []).reduce((sum, st) => sum + ((st.maps && st.maps.length) || 0), 0);
-  }
-
   function shortGameTitle(title) {
     const m = String(title || '').match(/《([^》]+)》/);
     return m ? m[1] : String(title || '');
@@ -530,7 +526,6 @@
       const comp = computeGameCompletion(game, curVerId);
       const metrics = computeMetrics(game, curVerId).slice(0, 6);
       const coverUrl = getGameCoverUrl(game);
-      const mapsCount = countGameMaps(game);
       const cardTheme = game.meta.theme || (versioned ? 'rose' : 'emerald');
 
       const card = document.createElement('article');
@@ -542,7 +537,7 @@
       card.style.animationDelay = `${Math.min(idx * 70, 280)}ms`;
 
       let topLeftChip = `<span class="cover-chip">✦ ${escapeHtml(game.meta.version || '全收集')} 全收集流程</span>`;
-      let bottomMeta = `已绘 ${mapsCount} 张水彩路线图`;
+      let bottomMeta = '';
       let progressLeftText = `已上线 ${game.publishedStages.length} / ${(game.meta.stagePlan || []).length} 阶段`;
       let footLeftText = game.lastStage ? `继续第 ${game.lastStage} 阶段` : '从第 01 阶段开始';
       let enterLabel = game.lastStage ? '继续阅读' : '翻开手札';
@@ -552,9 +547,7 @@
         const curPubCount = curPlan.filter((e) => game.publishedStages.some((s) => s.id === e.id)).length;
         const archivedCount = (game.meta.versions || []).filter((v) => v.status === 'archived').length;
         topLeftChip = `<span class="cover-chip cover-chip-live">${escapeHtml(curVer.label)} · 进行中</span>`;
-        bottomMeta = curVer.period
-          ? `${curVer.period} · ${mapsCount} 张概览图`
-          : `已绘 ${mapsCount} 张手账概览图`;
+        bottomMeta = curVer.period || '';
         progressLeftText = `${curVer.label} · 已上线 ${curPubCount} 篇专题${archivedCount ? `（+${archivedCount} 归档版本）` : ''}`;
         const lastPub = game.lastStage ? game.publishedStages.find((s) => s.id === game.lastStage) : null;
         footLeftText = lastPub ? `继续：${lastPub.title}` : `进入 ${curVer.label} 专题`;
@@ -1220,13 +1213,10 @@
     }
   });
 
-  const openBackupModal = () => {
+  $('btn-backup').addEventListener('click', () => {
     $('backup-status').textContent = '';
     $('backup-modal').classList.remove('hidden');
-  };
-  $('btn-backup').addEventListener('click', openBackupModal);
-  const btnFooterBackup = $('btn-footer-backup');
-  if (btnFooterBackup) btnFooterBackup.addEventListener('click', openBackupModal);
+  });
   $('backup-close').addEventListener('click', () => $('backup-modal').classList.add('hidden'));
   $('btn-do-export').addEventListener('click', async () => {
     const res = await apiFetch('/api/export');

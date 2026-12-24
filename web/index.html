@@ -20,10 +20,7 @@
               <circle cx="18.6" cy="5.2" r="1.4" opacity=".75"/>
             </svg>
           </span>
-          <span class="brand-text">
-            <span class="brand-title">Patrick 的冒险手札</span>
-            <span class="brand-sub">ADVENTURE CHRONICLE</span>
-          </span>
+          <span class="brand-title">Patrick 的冒险手札</span>
         </button>
       </div>
       <div class="topbar-right">
@@ -105,10 +102,6 @@
 
     <section class="home-hero">
       <div class="hero-content">
-        <div class="hero-eyebrow">
-          <span class="hero-eyebrow-dot" aria-hidden="true"></span>
-          <span>PRIVATE CHRONICLE · 云端实时同步</span>
-        </div>
         <h1>Patrick 的冒险手札</h1>
         <p class="hero-desc">收录单机 100% 全收集流程与长线版本防遗漏专题，配套定制水彩路线图，手机与电脑实时云端同步进度。</p>
         <div id="home-hero-actions" class="hero-actions"></div>
@@ -125,31 +118,16 @@
           fetchpriority="high"
         />
         <div class="hero-visual-frame" aria-hidden="true"></div>
-        <div class="hero-visual-badge">
-          <span aria-hidden="true">✦</span>
-          <span>水彩手绘插画 · 全站私有同步</span>
-        </div>
       </div>
     </section>
 
     <section class="shelf-section">
       <div class="shelf-head">
-        <div class="shelf-head-left">
-          <h2>手札书架</h2>
-          <p class="shelf-sub">一游一风定制路线图，进度按游戏与版本独立存档</p>
-        </div>
+        <h2>手札书架</h2>
         <div id="shelf-filters" class="shelf-filters" role="tablist" aria-label="按手札类型筛选"></div>
       </div>
       <div id="games-grid" class="games-grid"></div>
     </section>
-
-    <footer class="home-footer">
-      <div class="home-footer-left">
-        <span class="home-footer-mark" aria-hidden="true">✦</span>
-        <span>Patrick 的冒险手札 · 私有加密访问 · SQLite 跨设备实时同步</span>
-      </div>
-      <button id="btn-footer-backup" class="text-btn home-footer-btn" type="button">导出 / 恢复进度备份</button>
-    </footer>
   </main>
 
   <!-- 游戏详情：左侧目录 + 主攻略阅读 + 实时联动总检查 -->
@@ -189,7 +167,7 @@
         <h3>进度备份与恢复</h3>
         <button id="backup-close" class="icon-btn" type="button">✕</button>
       </div>
-      <p class="modal-desc">你的勾选已实时保存在服务器 SQLite 数据库中。你也可以随时下载一份 JSON 备份，或从备份恢复。</p>
+      <p class="modal-desc">你的勾选进度已自动同步至云端，也可以随时下载一份 JSON 备份，或从备份文件恢复。</p>
       <div class="modal-actions">
         <button id="btn-do-export" class="primary-btn" type="button">下载进度备份 (.json)</button>
         <label class="secondary-btn file-btn">
