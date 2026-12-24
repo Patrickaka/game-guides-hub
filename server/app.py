@@ -551,6 +551,7 @@ class GuideApp:
             db_path=self.db.db_path,
             http_req=http_req or default_http_request,
             start_scheduler=start_library_scheduler,
+            guides_provider=self.content.list_games,
         )
         self.limiter = RateLimiter()
         self.secure_cookie = secure_cookie
@@ -1084,6 +1085,21 @@ def make_handler(app: GuideApp):
                 )
                 return
 
+            if path == "/api/library/auto-match":
+                body = self._read_json_body() or {}
+                raw_use_ai = body.get("useAi")
+                use_ai = raw_use_ai if isinstance(raw_use_ai, bool) else None
+                result = app.library.auto_match_guides(use_ai=use_ai)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "result": result,
+                        "snapshot": app.library.get_library_snapshot(include_hidden=True),
+                    },
+                )
+                return
+
             if path == "/api/library/import/exophase":
                 body = self._read_json_body()
                 if not body:
@@ -1127,6 +1143,12 @@ def make_handler(app: GuideApp):
                 except ValueError as e:
                     self._send_json(400, {"error": str(e)})
                     return
+                if not created.get("guideId"):
+                    try:
+                        app.library.auto_match_guides(use_ai=False)
+                        created = app.library.db.get_game(created["id"]) or created
+                    except Exception:
+                        pass
                 self._send_json(201, {"ok": True, "game": created})
                 return
 

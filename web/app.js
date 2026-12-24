@@ -2108,12 +2108,11 @@
       const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
       guideHtml = `
         <button id="btn-detail-open-guide" type="button" class="detail-guide-cta">
-          <span>📖 本站 100% 攻略：${escapeHtml(linkedGuide.meta.title)}</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>翻开本站攻略：${escapeHtml(linkedGuide.meta.title)}</span>
           <span>${comp.pct}% →</span>
         </button>
       `;
-    } else {
-      guideHtml = '<button id="btn-detail-link-guide" type="button" class="detail-guide-cta"><span>+ 关联本站攻略手札</span></button>';
     }
 
     const refreshBtn = $('btn-lib-detail-refresh');
@@ -2206,9 +2205,6 @@
       $('btn-detail-open-guide').addEventListener('click', () => {
         openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide));
       });
-    }
-    if ($('btn-detail-link-guide')) {
-      $('btn-detail-link-guide').addEventListener('click', () => openLibraryGameModal({ game: g }));
     }
   }
 
@@ -2823,6 +2819,34 @@
     $('cfg-ns-username').value = ns.exophaseUsername || '';
     $('cfg-ns-playerid').value = ns.exophasePlayerId || '';
     $('cfg-ns-json-paste').value = '';
+
+    const ai = c.aiMatch || {};
+    if ($('cfg-ai-enabled')) {
+      $('cfg-ai-enabled').checked = !!ai.enabled;
+      $('cfg-ai-auto-on-sync').checked = ai.autoOnSync !== false;
+      setAiProviderPill(ai.provider || 'gemini', false);
+      $('cfg-ai-key').value = '';
+      $('cfg-ai-clear-key').checked = false;
+      $('cfg-ai-key-hint').textContent = ai.hasApiKey
+        ? `已保存 Key：${ai.apiKeyMasked}（留空则保持不变）`
+        : '留空仍可使用内置 ID/别名自动关联；填 Key 可解锁跨语种 AI 语义关联';
+      $('cfg-ai-model').value = ai.model || (ai.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-3.8-flash');
+      $('cfg-ai-baseurl').value = ai.baseUrl || '';
+    }
+  }
+
+  function setAiProviderPill(provider, updateDefaultModel = true) {
+    const p = provider === 'openai' ? 'openai' : 'gemini';
+    if ($('cfg-ai-provider')) $('cfg-ai-provider').value = p;
+    document.querySelectorAll('[data-ai-provider]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-ai-provider') === p);
+    });
+    if (updateDefaultModel && $('cfg-ai-model')) {
+      const cur = $('cfg-ai-model').value.trim();
+      if (!cur || cur === 'gemini-3.8-flash' || cur === 'gpt-4o-mini') {
+        $('cfg-ai-model').value = p === 'openai' ? 'gpt-4o-mini' : 'gemini-3.8-flash';
+      }
+    }
   }
 
   async function openLibrarySyncModal(tab = 'steam') {
@@ -2876,6 +2900,18 @@
       exophasePlayerId: $('cfg-ns-playerid').value.trim(),
     };
 
+    const aiPayload = $('cfg-ai-enabled') ? {
+      enabled: $('cfg-ai-enabled').checked,
+      autoOnSync: $('cfg-ai-auto-on-sync').checked,
+      provider: $('cfg-ai-provider').value || 'gemini',
+      model: $('cfg-ai-model').value.trim(),
+      baseUrl: $('cfg-ai-baseurl').value.trim(),
+      clearApiKey: $('cfg-ai-clear-key').checked,
+    } : null;
+    if (aiPayload && $('cfg-ai-key') && $('cfg-ai-key').value.trim()) {
+      aiPayload.apiKey = $('cfg-ai-key').value.trim();
+    }
+
     return {
       autoSync: {
         enabled: $('cfg-autosync-enabled').checked,
@@ -2884,7 +2920,47 @@
       steam: steamPayload,
       ps5: ps5Payload,
       ns: nsPayload,
+      ...(aiPayload ? { aiMatch: aiPayload } : {}),
     };
+  }
+
+  async function triggerAutoMatchGuides(fromModal = false) {
+    const btn = $('btn-lib-auto-match');
+    const stEl = fromModal ? $('lib-sync-modal-status') : null;
+    if (btn) btn.disabled = true;
+    if (stEl) {
+      stEl.className = 'backup-status';
+      stEl.textContent = '正在执行智能/AI 攻略自动关联...';
+    } else {
+      showLibraryBanner('正在扫描游戏库与站内攻略进行自动关联...');
+    }
+    try {
+      const res = await apiFetch('/api/library/auto-match', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '自动关联失败');
+      if (data.snapshot) applyLibrarySnapshot(data.snapshot);
+      renderLibraryView();
+      const r = data.result || {};
+      const msg = r.message || '自动关联完成。';
+      const hasErr = !!r.aiError;
+      if (stEl) {
+        stEl.className = 'backup-status' + (hasErr ? ' is-error' : '');
+        stEl.textContent = msg;
+      }
+      showLibraryBanner(msg, hasErr);
+    } catch (err) {
+      if (stEl) {
+        stEl.className = 'backup-status is-error';
+        stEl.textContent = `自动关联失败：${err.message}`;
+      } else {
+        showLibraryBanner(`自动关联失败：${err.message}`, true);
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function saveSyncConfig(andSyncProvider = null) {
@@ -2954,6 +3030,9 @@
     }
     if ($('btn-lib-add-ns')) {
       $('btn-lib-add-ns').addEventListener('click', () => openLibraryGameModal({ presetPlatform: 'ns' }));
+    }
+    if ($('btn-lib-auto-match')) {
+      $('btn-lib-auto-match').addEventListener('click', () => triggerAutoMatchGuides(false));
     }
     if ($('btn-lib-settings')) {
       $('btn-lib-settings').addEventListener('click', () => openLibrarySyncModal('steam'));
@@ -3169,6 +3248,15 @@
     document.querySelectorAll('[data-save-sync]').forEach((btn) => {
       btn.addEventListener('click', () => saveSyncConfig(btn.getAttribute('data-save-sync')));
     });
+    document.querySelectorAll('[data-ai-provider]').forEach((btn) => {
+      btn.addEventListener('click', () => setAiProviderPill(btn.getAttribute('data-ai-provider'), true));
+    });
+    if ($('btn-save-and-automatch')) {
+      $('btn-save-and-automatch').addEventListener('click', async () => {
+        await saveSyncConfig(null);
+        await triggerAutoMatchGuides(true);
+      });
+    }
     if ($('btn-lib-cfg-save')) $('btn-lib-cfg-save').addEventListener('click', () => saveSyncConfig(null));
     if ($('btn-lib-cfg-cancel')) $('btn-lib-cfg-cancel').addEventListener('click', closeLibrarySyncModal);
     if ($('lib-sync-modal-close')) $('lib-sync-modal-close').addEventListener('click', closeLibrarySyncModal);

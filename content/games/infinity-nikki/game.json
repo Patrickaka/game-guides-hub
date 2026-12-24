@@ -3,6 +3,14 @@
   "subtitle": "限时活动防遗漏 · 双城玩法图纸 · 共鸣卡池规划（随版本持续更新）",
   "platform": "PC / PS5 / 移动端",
   "version": "3.0 昨日之城，明日之声",
+  "aliases": [
+    "无限暖暖",
+    "Infinity Nikki",
+    "インフィニティニキ"
+  ],
+  "psnTitleIds": [
+    "PPSA26183_00"
+  ],
   "cover": "cover.webp",
   "theme": "rose",
   "mode": "versioned",

@@ -3,6 +3,13 @@
   "subtitle": "V4 100% 全收集分段攻略 · 单向零回头路版",
   "platform": "Switch 2",
   "version": "V4",
+  "aliases": [
+    "塞尔达传说：时之笛",
+    "塞尔达传说 时之笛",
+    "时之笛",
+    "The Legend of Zelda: Ocarina of Time",
+    "Ocarina of Time"
+  ],
   "cover": "cover.webp",
   "theme": "emerald",
   "metrics": [

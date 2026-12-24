@@ -374,6 +374,14 @@ def default_library_config() -> dict[str, Any]:
             "enabled": True,
             "interval_hours": 6,
         },
+        "ai_match": {
+            "enabled": False,
+            "auto_on_sync": True,
+            "provider": "gemini",
+            "api_key": "",
+            "base_url": "",
+            "model": "gemini-3.8-flash",
+        },
         "updated_at": 0,
     }
 
@@ -390,7 +398,7 @@ class LibraryConfigStore:
         base = default_library_config()
         if not isinstance(raw, dict):
             return base
-        for section in ("steam", "ps5", "ns", "auto_sync"):
+        for section in ("steam", "ps5", "ns", "auto_sync", "ai_match"):
             if isinstance(raw.get(section), dict):
                 base[section].update(raw[section])
         if isinstance(raw.get("updated_at"), (int, float)):
@@ -513,6 +521,31 @@ class LibraryConfigStore:
             if isinstance(ap.get("intervalHours"), (int, float)):
                 cfg["auto_sync"]["interval_hours"] = max(1, min(168, int(ap["intervalHours"])))
 
+        if isinstance(patch.get("aiMatch"), dict):
+            am = patch["aiMatch"]
+            ai = cfg["ai_match"]
+            if isinstance(am.get("enabled"), bool):
+                ai["enabled"] = am["enabled"]
+            if isinstance(am.get("autoOnSync"), bool):
+                ai["auto_on_sync"] = am["autoOnSync"]
+            if isinstance(am.get("provider"), str):
+                prov = am["provider"].strip().lower()
+                if prov in ("gemini", "openai"):
+                    ai["provider"] = prov
+            if am.get("clearApiKey"):
+                ai["api_key"] = ""
+            elif isinstance(am.get("apiKey"), str) and am["apiKey"].strip():
+                ai["api_key"] = am["apiKey"].strip()
+            if isinstance(am.get("baseUrl"), str):
+                bu = am["baseUrl"].strip()
+                ai["base_url"] = sanitize_http_url(bu) if bu else ""
+            if isinstance(am.get("model"), str):
+                m = am["model"].strip()[:100]
+                if m:
+                    ai["model"] = m
+            if "enabled" not in am and ai["api_key"]:
+                ai["enabled"] = True
+
         return self.save(cfg)
 
     def public_summary(self) -> dict[str, Any]:
@@ -522,6 +555,7 @@ class LibraryConfigStore:
         ps = cfg["ps5"]
         ns = cfg["ns"]
         au = cfg["auto_sync"]
+        ai = cfg["ai_match"]
         return {
             "steam": {
                 "enabled": bool(st.get("enabled")),
@@ -553,6 +587,16 @@ class LibraryConfigStore:
             "autoSync": {
                 "enabled": bool(au.get("enabled", True)),
                 "intervalHours": int(au.get("interval_hours", 6)),
+            },
+            "aiMatch": {
+                "enabled": bool(ai.get("enabled", False)),
+                "autoOnSync": bool(ai.get("auto_on_sync", True)),
+                "configured": bool(ai.get("api_key")),
+                "provider": ai.get("provider", "gemini"),
+                "hasApiKey": bool(ai.get("api_key")),
+                "apiKeyMasked": mask_secret(ai.get("api_key", "")),
+                "baseUrl": ai.get("base_url", ""),
+                "model": ai.get("model", "gemini-3.8-flash"),
             },
             "updatedAt": int(cfg.get("updated_at") or 0),
         }
@@ -1196,7 +1240,9 @@ class LibraryDB:
                 gid = patch["guideId"].strip()
                 if gid and not SAFE_GUIDE_SLUG_RE.match(gid):
                     raise ValueError("invalid guideId")
-                guide_id = gid
+                if gid != guide_id:
+                    guide_id = gid
+                    overrides["guide_id"] = True
 
             if "notes" in patch and isinstance(patch["notes"], str):
                 notes = patch["notes"].strip()[:1000]
@@ -1411,6 +1457,35 @@ class LibraryDB:
                 )
                 updated += 1
         return added, updated
+
+    def apply_auto_guide_matches(self, matches: list[tuple[str, str]]) -> int:
+        """Applies automatic guide_id links strictly to games not manually overridden."""
+        if not matches:
+            return 0
+        ts = now_ms()
+        applied = 0
+        with self._lock, self._connect() as conn:
+            for game_id, guide_id in matches:
+                if not SAFE_LIB_ID_RE.match(game_id) or not SAFE_GUIDE_SLUG_RE.match(guide_id):
+                    continue
+                row = conn.execute(
+                    "SELECT guide_id, manual_overrides FROM library_games WHERE id = ?",
+                    (game_id,),
+                ).fetchone()
+                if not row or row["guide_id"]:
+                    continue
+                try:
+                    ov = json.loads(row["manual_overrides"] or "{}")
+                except Exception:
+                    ov = {}
+                if isinstance(ov, dict) and ov.get("guide_id"):
+                    continue
+                conn.execute(
+                    "UPDATE library_games SET guide_id = ?, updated_at = ? WHERE id = ?",
+                    (guide_id, ts, game_id),
+                )
+                applied += 1
+        return applied
 
     def export_games(self) -> list[dict[str, Any]]:
         return self.list_games(include_hidden=True)
@@ -2917,8 +2992,315 @@ class LibraryCoverCache:
             return None, target_key
 
 
+class GuideAutoMatcher:
+    """Two-tier guide matcher: zero-cost local ID/alias rules + optional Gemini/OpenAI semantic matching."""
+
+    def __init__(self, http_req: HttpCallable = default_http_request) -> None:
+        self.http_req = http_req
+
+    @staticmethod
+    def _guide_platform_compatible(guide_platform_str: str, game_platform: str) -> bool:
+        p = (guide_platform_str or "").lower()
+        if not p:
+            return True
+        tokens: set[str] = set()
+        if any(k in p for k in ("switch", "ns")):
+            tokens.add("ns")
+        if any(k in p for k in ("ps5", "ps4", "playstation", "psn")):
+            tokens.add("ps5")
+        if any(k in p for k in ("pc", "steam", "windows")):
+            tokens.add("steam")
+        return not tokens or (game_platform in tokens)
+
+    @staticmethod
+    def _extract_guide_aliases(guide: dict[str, Any]) -> tuple[set[str], set[str], set[str]]:
+        meta = guide.get("meta") if isinstance(guide.get("meta"), dict) else {}
+        steam_ids = {str(x).strip() for x in (meta.get("steamAppIds") or []) if str(x).strip()}
+        psn_ids = {str(x).strip().upper() for x in (meta.get("psnTitleIds") or []) if str(x).strip()}
+
+        raw_names: list[str] = []
+        title = str(meta.get("title") or "").strip()
+        if title:
+            raw_names.append(title)
+            m = re.search(r"《([^》]+)》", title)
+            if m:
+                raw_names.append(m.group(1).strip())
+        for alias in meta.get("aliases") or []:
+            if isinstance(alias, str) and alias.strip():
+                raw_names.append(alias.strip())
+
+        norm_names = {normalize_title(n) for n in raw_names if normalize_title(n)}
+        return steam_ids, psn_ids, norm_names
+
+    def match_local(
+        self, games: list[dict[str, Any]], guides: list[dict[str, Any]]
+    ) -> list[dict[str, str]]:
+        if not games or not guides:
+            return []
+        guide_specs = []
+        for gd in guides:
+            gid = str(gd.get("id") or "")
+            meta = gd.get("meta") if isinstance(gd.get("meta"), dict) else {}
+            if not gid:
+                continue
+            s_ids, p_ids, norms = self._extract_guide_aliases(gd)
+            guide_specs.append(
+                {
+                    "id": gid,
+                    "title": str(meta.get("title") or gid),
+                    "platform": str(meta.get("platform") or ""),
+                    "steam_ids": s_ids,
+                    "psn_ids": p_ids,
+                    "norms": norms,
+                }
+            )
+
+        matched: list[dict[str, str]] = []
+        for g in games:
+            if g.get("guideId") or (g.get("manualOverrides") or {}).get("guide_id"):
+                continue
+            g_plat = g.get("platform", "")
+            g_ext = str(g.get("externalId") or "").strip()
+            g_norm = normalize_title(g.get("title") or "")
+
+            best: tuple[int, dict[str, Any], str] | None = None
+            for spec in guide_specs:
+                # 1. Exact official external ID match
+                if g_plat == "steam" and g_ext and g_ext in spec["steam_ids"]:
+                    best = (100, spec, "Steam AppID 精确匹配")
+                    break
+                if g_plat == "ps5" and g_ext and g_ext.upper() in spec["psn_ids"]:
+                    best = (100, spec, "PSN TitleID 精确匹配")
+                    break
+
+                if not g_norm or not self._guide_platform_compatible(spec["platform"], g_plat):
+                    continue
+
+                # 2. Exact normalized title / alias match
+                if g_norm in spec["norms"]:
+                    cand = (95, spec, "标题/别名精确匹配")
+                    if best is None or cand[0] > best[0]:
+                        best = cand
+                    continue
+
+                # 3. High-confidence substring match (guard against short generic words)
+                for gn in spec["norms"]:
+                    is_cjk = bool(CJK_RE.search(gn))
+                    min_len = 3 if is_cjk else 7
+                    if len(gn) >= min_len and (gn in g_norm or (len(g_norm) >= min_len and g_norm in gn)):
+                        score = 80 + min(10, len(gn))
+                        cand = (score, spec, "标题关键词智能匹配")
+                        if best is None or cand[0] > best[0]:
+                            best = cand
+                        break
+
+            if best:
+                _, spec, reason = best
+                matched.append(
+                    {
+                        "gameId": g["id"],
+                        "gameTitle": g["title"],
+                        "guideId": spec["id"],
+                        "guideTitle": spec["title"],
+                        "method": "local",
+                        "reason": reason,
+                    }
+                )
+        return matched
+
+    @staticmethod
+    def _extract_json_object(text: str) -> dict[str, Any]:
+        s = (text or "").strip()
+        if not s:
+            return {}
+        # Strip markdown code fences if present
+        m = re.search(r"```(?:json)?\s*([\s\S]*?)```", s, re.IGNORECASE)
+        if m:
+            s = m.group(1).strip()
+        try:
+            parsed = json.loads(s)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            pass
+        start = s.find("{")
+        end = s.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                parsed = json.loads(s[start : end + 1])
+                return parsed if isinstance(parsed, dict) else {}
+            except Exception:
+                return {}
+        return {}
+
+    def match_with_ai(
+        self,
+        unmatched_games: list[dict[str, Any]],
+        guides: list[dict[str, Any]],
+        ai_cfg: dict[str, Any],
+    ) -> list[dict[str, str]]:
+        api_key = (ai_cfg.get("api_key") or "").strip()
+        if not api_key or not unmatched_games or not guides:
+            return []
+
+        provider = (ai_cfg.get("provider") or "gemini").strip().lower()
+        model = (ai_cfg.get("model") or ("gemini-3.8-flash" if provider == "gemini" else "gpt-4o-mini")).strip()
+        base_url = (ai_cfg.get("base_url") or "").strip().rstrip("/")
+
+        guide_index = {str(gd["id"]): gd for gd in guides if gd.get("id")}
+        game_index = {str(g["id"]): g for g in unmatched_games if g.get("id")}
+
+        compact_guides = [
+            {
+                "guideId": gd["id"],
+                "title": (gd.get("meta") or {}).get("title", ""),
+                "platform": (gd.get("meta") or {}).get("platform", ""),
+                "aliases": (gd.get("meta") or {}).get("aliases") or [],
+            }
+            for gd in guides
+            if gd.get("id")
+        ]
+        # Cap to 500 games per prompt so token cost stays tiny
+        compact_games = [
+            {"gameId": g["id"], "platform": g["platform"], "title": g["title"]}
+            for g in unmatched_games[:500]
+            if g.get("id")
+        ]
+
+        prompt = (
+            "你是游戏资料库匹配专家。请将下方游戏库条目(games)与攻略库条目(guides)进行精准关联。\n"
+            "规则：\n"
+            "1. 仅当两者确定是同一款游戏（含中/英/日译名、重制版、副标题差异，如 Infinity Nikki 与 无限暖暖、Phantom Blade Zero 与 影之刃零）时才匹配；\n"
+            "2. 严禁把同系列不同代作品错误关联（例如 Persona 3 与 Persona 5 不能关联）；\n"
+            "3. 没有对应攻略的游戏不要出现在结果中。\n"
+            '仅返回合法 JSON：{"matches":[{"gameId":"...","guideId":"...","reason":"简短中文原因"}]}\n\n'
+            f"guides = {json.dumps(compact_guides, ensure_ascii=False)}\n"
+            f"games = {json.dumps(compact_games, ensure_ascii=False)}"
+        )
+
+        text_out = ""
+        if provider == "gemini":
+            endpoint = f"{base_url}/v1beta/interactions" if base_url else "https://generativelanguage.googleapis.com/v1beta/interactions"
+            req_body = {
+                "model": model,
+                "input": prompt,
+                "response_format": {
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "matches": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "gameId": {"type": "string"},
+                                        "guideId": {"type": "string"},
+                                        "reason": {"type": "string"},
+                                    },
+                                    "required": ["gameId", "guideId"],
+                                },
+                            }
+                        },
+                        "required": ["matches"],
+                    },
+                },
+            }
+            headers = {
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+                "Api-Revision": "2026-05-20",
+            }
+            status, _, raw = self.http_req(
+                "POST", endpoint, headers, json.dumps(req_body).encode("utf-8"), 30.0, True
+            )
+            if status in (401, 403):
+                raise SyncError("Gemini API Key 无效或无权限，请检查 AI 自动关联配置。")
+            if status < 200 or status >= 300:
+                raise SyncError(f"Gemini AI 关联接口返回异常 HTTP {status}。")
+            data = json.loads(raw.decode("utf-8"))
+            # Extract text from Interactions API response (outputs or steps)
+            for node_key in ("outputs", "steps"):
+                arr = data.get(node_key)
+                if not isinstance(arr, list):
+                    continue
+                for item in arr:
+                    if not isinstance(item, dict):
+                        continue
+                    if isinstance(item.get("text"), str) and item["text"].strip():
+                        text_out = item["text"]
+                    content = item.get("content")
+                    if isinstance(content, list):
+                        for part in content:
+                            if isinstance(part, dict) and isinstance(part.get("text"), str):
+                                text_out = part["text"]
+            if not text_out and isinstance(data.get("candidates"), list):
+                try:
+                    text_out = data["candidates"][0]["content"]["parts"][0]["text"]
+                except Exception:
+                    pass
+        else:
+            # OpenAI-compatible /chat/completions
+            if base_url:
+                endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+            else:
+                endpoint = "https://api.openai.com/v1/chat/completions"
+            req_body = {
+                "model": model,
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": "You output strict JSON only."},
+                    {"role": "user", "content": prompt},
+                ],
+            }
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            }
+            status, _, raw = self.http_req(
+                "POST", endpoint, headers, json.dumps(req_body).encode("utf-8"), 30.0, True
+            )
+            if status in (401, 403):
+                raise SyncError("AI API Key 无效或无权限，请检查 AI 自动关联配置。")
+            if status < 200 or status >= 300:
+                raise SyncError(f"AI 关联接口返回异常 HTTP {status}。")
+            data = json.loads(raw.decode("utf-8"))
+            try:
+                text_out = data["choices"][0]["message"]["content"]
+            except Exception:
+                text_out = ""
+
+        parsed = self._extract_json_object(text_out)
+        raw_matches = parsed.get("matches")
+        if not isinstance(raw_matches, list):
+            return []
+
+        valid: list[dict[str, str]] = []
+        seen_games: set[str] = set()
+        for item in raw_matches:
+            if not isinstance(item, dict):
+                continue
+            gid = str(item.get("gameId") or "").strip()
+            guide_id = str(item.get("guideId") or "").strip()
+            if gid in seen_games or gid not in game_index or guide_id not in guide_index:
+                continue
+            seen_games.add(gid)
+            valid.append(
+                {
+                    "gameId": gid,
+                    "gameTitle": game_index[gid]["title"],
+                    "guideId": guide_id,
+                    "guideTitle": (guide_index[guide_id].get("meta") or {}).get("title", guide_id),
+                    "method": "ai",
+                    "reason": str(item.get("reason") or "AI 语义匹配").strip()[:120],
+                }
+            )
+        return valid
+
+
 class LibrarySyncManager:
-    """Coordinates config, DB, cover cache, platform sync clients, and background auto-sync."""
+    """Coordinates config, DB, cover cache, platform sync clients, AI guide matcher, and background auto-sync."""
 
     def __init__(
         self,
@@ -2926,6 +3308,7 @@ class LibrarySyncManager:
         db_path: Path | None = None,
         http_req: HttpCallable = default_http_request,
         start_scheduler: bool = True,
+        guides_provider: Callable[[], list[dict[str, Any]]] | None = None,
     ) -> None:
         self.data_dir = data_dir.resolve()
         self.config_store = LibraryConfigStore(self.data_dir / "library_config.json")
@@ -2933,6 +3316,8 @@ class LibrarySyncManager:
         self.steam = SteamSyncClient(http_req=http_req)
         self.ps5 = PSNSyncClient(http_req=http_req)
         self.exophase = ExophaseSyncClient(http_req=http_req)
+        self.matcher = GuideAutoMatcher(http_req=http_req)
+        self.guides_provider = guides_provider
         self.covers = LibraryCoverCache(
             self.data_dir / "cover_cache",
             http_req=http_req,
@@ -3067,9 +3452,19 @@ class LibrarySyncManager:
             added, updated = self.db.upsert_synced_games(records)
             if provider == "ps5" and merged_pairs:
                 merged_dups = self.db.merge_duplicate_games(merged_pairs)
+            auto_linked = 0
+            if self.guides_provider:
+                try:
+                    ai_cfg = cfg.get("ai_match") or {}
+                    use_ai = bool(ai_cfg.get("enabled") and ai_cfg.get("auto_on_sync") and ai_cfg.get("api_key"))
+                    m_res = self.auto_match_guides(use_ai=use_ai)
+                    auto_linked = int(m_res.get("applied") or 0)
+                except Exception:
+                    auto_linked = 0
             total = len(records)
             merge_note = f"，合并重复 {merged_dups}" if merged_dups else ""
-            msg = f"同步成功：共 {total} 款（新增 {added}，更新 {updated}{merge_note}）"
+            link_note = f"，自动关联攻略 {auto_linked}" if auto_linked else ""
+            msg = f"同步成功：共 {total} 款（新增 {added}，更新 {updated}{merge_note}{link_note}）"
             self.db.set_sync_state(
                 provider,
                 "ok",
@@ -3121,6 +3516,11 @@ class LibrarySyncManager:
         if not records:
             raise SyncError("未在提交的 JSON 中识别到 Nintendo Switch 游戏记录。")
         added, updated = self.db.upsert_synced_games(records)
+        if self.guides_provider:
+            try:
+                self.auto_match_guides(use_ai=False)
+            except Exception:
+                pass
         total = len(records)
         msg = f"JSON 导入成功：共 {total} 款（新增 {added}，更新 {updated}）"
         self.db.set_sync_state(
@@ -3138,6 +3538,62 @@ class LibrarySyncManager:
             "synced": total,
             "added": added,
             "updated": updated,
+            "message": msg,
+        }
+
+    def auto_match_guides(
+        self, guides: list[dict[str, Any]] | None = None, use_ai: bool | None = None
+    ) -> dict[str, Any]:
+        """Auto-links unassociated library games to walkthrough guides (local rules + optional AI)."""
+        guide_list = guides if guides is not None else (self.guides_provider() if self.guides_provider else [])
+        if not guide_list:
+            return {"applied": 0, "localCount": 0, "aiCount": 0, "aiUsed": False, "matches": [], "message": "站内暂无已发布攻略。"}
+
+        all_games = [g for g in self.db.list_games(include_hidden=False) if not g.get("guideId") and not (g.get("manualOverrides") or {}).get("guide_id")]
+        if not all_games:
+            return {"applied": 0, "localCount": 0, "aiCount": 0, "aiUsed": False, "matches": [], "message": "所有游戏已检查完毕，暂无新的可关联攻略。"}
+
+        local_matches = self.matcher.match_local(all_games, guide_list)
+        local_ids = {m["gameId"] for m in local_matches}
+
+        ai_cfg = (self.config_store.load().get("ai_match") or {})
+        should_use_ai = (
+            bool(ai_cfg.get("enabled") and ai_cfg.get("api_key"))
+            if use_ai is None
+            else (bool(use_ai) and bool(ai_cfg.get("api_key")))
+        )
+        ai_matches: list[dict[str, str]] = []
+        ai_error = ""
+        ai_used = False
+
+        remaining_games = [g for g in all_games if g["id"] not in local_ids]
+        if should_use_ai and remaining_games:
+            ai_used = True
+            try:
+                ai_matches = self.matcher.match_with_ai(remaining_games, guide_list, ai_cfg)
+            except SyncError as e:
+                ai_error = str(e)
+
+        combined = local_matches + ai_matches
+        applied = self.db.apply_auto_guide_matches([(m["gameId"], m["guideId"]) for m in combined])
+        if applied > 0:
+            parts = []
+            if local_matches:
+                parts.append(f"规则匹配 {len(local_matches)}")
+            if ai_matches:
+                parts.append(f"AI 匹配 {len(ai_matches)}")
+            msg = f"自动关联完成：新增关联 {applied} 款游戏（{'，'.join(parts)}）"
+        else:
+            msg = "未发现新的可关联游戏（当前站内攻略已全部匹配或库中无对应作品）。"
+        if ai_error:
+            msg += f" ｜ AI 提示：{ai_error}"
+        return {
+            "applied": applied,
+            "localCount": len(local_matches),
+            "aiCount": len(ai_matches),
+            "aiUsed": ai_used,
+            "aiError": ai_error,
+            "matches": combined,
             "message": msg,
         }
 

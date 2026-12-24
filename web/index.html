@@ -169,6 +169,10 @@
           </button>
           <button id="btn-lib-add-ps5" class="ghost-action-btn" type="button">+ 补录 PS5</button>
           <button id="btn-lib-add-ns" class="ghost-action-btn" type="button">+ 补录 NS</button>
+          <button id="btn-lib-auto-match" class="ghost-action-btn" type="button" title="自动为库内游戏匹配本站已发布攻略（支持 AI 语义关联）">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.5L20.7 10.7l-6.5 2.2L12 19.4l-2.2-6.5-6.5-2.2 6.5-2.2L12 2z"/><circle cx="19" cy="5" r="1.4"/></svg>
+            <span>自动关联攻略</span>
+          </button>
           <button id="btn-lib-settings" class="ghost-action-btn" type="button">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>同步设置</span>
@@ -373,6 +377,7 @@
         <button type="button" class="sync-ptab active" data-cfg-tab="steam">Steam（自动）</button>
         <button type="button" class="sync-ptab" data-cfg-tab="ps5">PS5 / PSN（自动）</button>
         <button type="button" class="sync-ptab" data-cfg-tab="ns">NS（Exophase 中转）</button>
+        <button type="button" class="sync-ptab" data-cfg-tab="ai">AI 自动关联</button>
       </div>
 
       <!-- Steam Config Pane -->
@@ -469,6 +474,50 @@
             <button id="btn-import-exo-json" type="button" class="secondary-btn">导入 Exophase JSON</button>
           </div>
         </details>
+      </section>
+
+      <!-- AI Auto-Match Config Pane -->
+      <section class="sync-pane hidden" data-cfg-pane="ai">
+        <div class="sync-pane-checks">
+          <label class="check-inline"><input id="cfg-ai-enabled" type="checkbox" /><span>启用 AI 语义自动关联</span></label>
+          <label class="check-inline"><input id="cfg-ai-auto-on-sync" type="checkbox" checked /><span>每次同步游戏库后自动运行</span></label>
+        </div>
+        <div class="form-field">
+          <span>接口类型</span>
+          <div class="ai-provider-pills" role="radiogroup" aria-label="选择 AI 接口类型">
+            <button type="button" class="ai-prov-pill active" data-ai-provider="gemini">Gemini API</button>
+            <button type="button" class="ai-prov-pill" data-ai-provider="openai">OpenAI 兼容（DeepSeek / 方舟 / OpenRouter 等）</button>
+          </div>
+          <input id="cfg-ai-provider" type="hidden" value="gemini" />
+        </div>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>API Key</span>
+            <input id="cfg-ai-key" class="lib-input" type="password" autocomplete="off" placeholder="输入新的 API Key（留空保持不变）" />
+            <small id="cfg-ai-key-hint" class="field-hint"></small>
+          </label>
+          <label class="form-field">
+            <span>模型名称</span>
+            <input id="cfg-ai-model" class="lib-input" type="text" placeholder="如 gemini-3.8-flash 或 gpt-4o-mini" />
+            <small class="field-hint">仅发送游戏名与攻略标题，单次消耗极低</small>
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>自定义 Base URL（可选）</span>
+            <input id="cfg-ai-baseurl" class="lib-input" type="url" placeholder="留空使用官方默认地址" />
+            <small class="field-hint">OpenAI 兼容填到 <code>/v1</code>（如 <code>https://api.deepseek.com/v1</code>）</small>
+          </label>
+          <div class="form-field form-field-align-end">
+            <label class="check-inline"><input id="cfg-ai-clear-key" type="checkbox" /><span>清除已保存的 AI Key</span></label>
+          </div>
+        </div>
+        <div class="sync-guide-box">
+          <strong>双层智能关联说明：</strong>即使不配置 AI Key，站内也会自动用官方 ID 与中英文别名完成精准关联（如《无限暖暖》↔ <code>Infinity Nikki</code>）；配置 AI Key 后还能自动识别跨语种译名、重制版与简称（且绝不会覆盖你手动改过的攻略绑定）。
+        </div>
+        <div class="modal-actions">
+          <button id="btn-save-and-automatch" type="button" class="primary-btn">保存并立即自动关联攻略</button>
+        </div>
       </section>
 
       <div id="lib-sync-modal-status" class="backup-status"></div>

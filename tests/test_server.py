@@ -630,6 +630,19 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                 }
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
 
+        # --- Gemini Interactions API mock for AI auto-matching ---
+        if "generativelanguage.googleapis.com/v1beta/interactions" in url:
+            prompt_text = json.loads((body or b"{}").decode("utf-8")).get("input", "")
+            matches = []
+            if "manual:ns:" in prompt_text:
+                m = __import__("re").search(r'"gameId":\s*"(manual:ns:[a-f0-9]+)"', prompt_text)
+                if m:
+                    matches.append({"gameId": m.group(1), "guideId": "oot-switch2", "reason": "AI识别简称匹配时之笛"})
+            # Include a bogus guideId to verify strict server-side validation filters it out
+            matches.append({"gameId": "steam:1245620", "guideId": "nonexistent-guide", "reason": "invalid"})
+            resp = {"outputs": [{"type": "text", "text": json.dumps({"matches": matches}, ensure_ascii=False)}]}
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
         return 404, {}, b""
 
     def request(self, method: str, path: str, body=None, cookie: str | None = None, extra_headers=None):
@@ -662,6 +675,7 @@ class TestLibrarySyncAndManual(unittest.TestCase):
             ("GET", "/api/library/config"),
             ("POST", "/api/library/config"),
             ("POST", "/api/library/sync"),
+            ("POST", "/api/library/auto-match"),
             ("POST", "/api/library/games"),
             ("PATCH", "/api/library/games/steam:1245620"),
             ("DELETE", "/api/library/games/steam:1245620"),
@@ -875,7 +889,55 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(games_by_id["ns:exo:55001"]["subPlatform"], "Switch")
         self.assertEqual(games_by_id["ns:exo:55002"]["playtimeMinutes"], 1935)
         self.assertEqual(games_by_id["ns:exo:55002"]["subPlatform"], "Switch 2")
+        # Local smart auto-match automatically linked Ocarina of Time to oot-switch2!
+        self.assertEqual(games_by_id["ns:exo:55002"]["guideId"], "oot-switch2")
         self.assertEqual(snap["config"]["ns"]["exophasePlayerId"], "987654")
+
+        # 3d. Verify AI semantic auto-match + secret masking + user manual unlink protection
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/config",
+            {
+                "aiMatch": {
+                    "enabled": True,
+                    "autoOnSync": False,
+                    "provider": "gemini",
+                    "apiKey": "AI_SECRET_GEMINI_KEY_7788",
+                    "model": "gemini-3.8-flash",
+                }
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertNotIn("AI_SECRET_GEMINI_KEY_7788", raw.decode("utf-8"))
+        self.assertTrue(json.loads(raw)["config"]["aiMatch"]["hasApiKey"])
+
+        # Add an abbreviated title that local rules won't match -> AI matches it cleanly!
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/games",
+            {"platform": "ns", "title": "OoT NS2 实体卡"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 201)
+        abbr_game = json.loads(raw)["game"]
+        self.assertEqual(abbr_game["guideId"], "")
+
+        # User explicitly unlinks ns:exo:55002 -> auto-match must respect manual unlink!
+        st, _, _ = self.request(
+            "PATCH", "/api/library/games/ns%3Aexo%3A55002", {"guideId": ""}, cookie=cookie
+        )
+        self.assertEqual(st, 200)
+
+        st, _, raw = self.request("POST", "/api/library/auto-match", {"useAi": True}, cookie=cookie)
+        self.assertEqual(st, 200)
+        am_data = json.loads(raw)
+        self.assertTrue(am_data["result"]["aiUsed"])
+        self.assertEqual(am_data["result"]["aiCount"], 1)
+        after_map = {g["id"]: g for g in am_data["snapshot"]["games"]}
+        self.assertEqual(after_map[abbr_game["id"]]["guideId"], "oot-switch2")
+        self.assertEqual(after_map["ns:exo:55002"]["guideId"], "")  # manual unlink respected!
+        self.assertEqual(after_map["steam:1245620"]["guideId"], "")  # invalid AI suggestion ignored!
 
         # 4. Manual supplement for PS5 physical disc & NS Switch 2 game linked to guide
         st, _, raw = self.request(
