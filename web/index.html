@@ -219,6 +219,19 @@
     <div id="lib-pagination" class="lib-pagination hidden"></div>
   </main>
 
+  <!-- 游戏库详情页：基础信息 + 攻略联动 + PS5 奖杯 / Steam 成就详情 -->
+  <main id="view-library-detail" class="container lib-detail-view hidden">
+    <div class="lib-detail-topbar">
+      <button id="btn-lib-detail-back" class="secondary-btn" type="button">← 返回游戏库</button>
+      <div class="lib-detail-top-actions">
+        <button id="btn-lib-detail-refresh" class="secondary-btn hidden" type="button">刷新奖杯 / 成就</button>
+        <button id="btn-lib-detail-edit" class="primary-btn" type="button">编辑信息</button>
+      </div>
+    </div>
+    <section id="lib-detail-hero" class="lib-detail-hero"></section>
+    <section id="lib-detail-awards" class="lib-awards-panel"></section>
+  </main>
+
   <!-- 手动补录 / 编辑游戏弹窗 -->
   <div id="lib-game-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lib-game-modal-title">
     <div class="modal-card modal-card-wide">

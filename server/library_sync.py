@@ -56,6 +56,10 @@ PSN_AUTHORIZE_URL = "https://ca.account.sony.com/api/authz/v3/oauth/authorize"
 PSN_TOKEN_URL = "https://ca.account.sony.com/api/authz/v3/oauth/token"
 PSN_GAMELIST_URL = "https://m.np.playstation.com/api/gamelist/v2/users/me/titles"
 PSN_TROPHY_URL = "https://m.np.playstation.com/api/trophy/v1/users/me/trophyTitles"
+PSN_TITLE_TROPHY_URL = "https://m.np.playstation.com/api/trophy/v1/users/me/titles/trophyTitles"
+PSN_TROPHY_API_BASE = "https://m.np.playstation.com/api/trophy/v1"
+AWARDS_CACHE_TTL_MS = 12 * 3600 * 1000  # 12 hours SQLite cache for game detail awards
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 STEAM_API_BASE = "https://api.steampowered.com"
 STEAM_STORE_APPDETAILS_URL = "https://store.steampowered.com/api/appdetails"
@@ -646,6 +650,19 @@ class LibraryDB:
                     added_count INTEGER NOT NULL DEFAULT 0,
                     updated_count INTEGER NOT NULL DEFAULT 0
                 );
+
+                CREATE TABLE IF NOT EXISTS psn_title_trophy_map (
+                    title_id TEXT PRIMARY KEY,
+                    np_comm_id TEXT NOT NULL DEFAULT '',
+                    updated_at INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS library_game_awards (
+                    game_id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    fetched_at INTEGER NOT NULL
+                );
                 """
             )
             for provider in PLATFORMS:
@@ -753,6 +770,189 @@ class LibraryDB:
                 "UPDATE library_games SET cover_url = ?, updated_at = ? WHERE id = ?",
                 (cleaned, now_ms(), item_id),
             )
+
+    def get_psn_title_map(self, empty_ttl_ms: int = 30 * 24 * 3600 * 1000) -> dict[str, str]:
+        """Returns cached PSN titleId -> npCommunicationId mapping."""
+        cutoff = now_ms() - empty_ttl_ms
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT title_id, np_comm_id, updated_at FROM psn_title_trophy_map"
+            ).fetchall()
+            out: dict[str, str] = {}
+            for r in rows:
+                np_id = r["np_comm_id"] or ""
+                if np_id or int(r["updated_at"] or 0) >= cutoff:
+                    out[r["title_id"]] = np_id
+            return out
+
+    def save_psn_title_map(self, mapping: dict[str, str]) -> None:
+        if not mapping:
+            return
+        ts = now_ms()
+        with self._lock, self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO psn_title_trophy_map (title_id, np_comm_id, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(title_id) DO UPDATE SET
+                    np_comm_id = excluded.np_comm_id,
+                    updated_at = excluded.updated_at
+                """,
+                [(tid, np_id or "", ts) for tid, np_id in mapping.items() if tid],
+            )
+
+    def merge_duplicate_games(self, pairs: list[tuple[str, str]]) -> int:
+        """Merges stale duplicate rows (old_id -> canonical_id), preserving user edits, then removes old_id."""
+        if not pairs:
+            return 0
+        merged = 0
+        ts = now_ms()
+        with self._lock, self._connect() as conn:
+            for old_id, canonical_id in pairs:
+                if not old_id or not canonical_id or old_id == canonical_id:
+                    continue
+                old_row = conn.execute("SELECT * FROM library_games WHERE id = ?", (old_id,)).fetchone()
+                if not old_row:
+                    continue
+                can_row = conn.execute("SELECT * FROM library_games WHERE id = ?", (canonical_id,)).fetchone()
+                if not can_row:
+                    continue
+
+                try:
+                    old_ov = json.loads(old_row["manual_overrides"] or "{}")
+                    if not isinstance(old_ov, dict):
+                        old_ov = {}
+                except Exception:
+                    old_ov = {}
+                try:
+                    can_ov = json.loads(can_row["manual_overrides"] or "{}")
+                    if not isinstance(can_ov, dict):
+                        can_ov = {}
+                except Exception:
+                    can_ov = {}
+
+                title = can_row["title"]
+                if old_ov.get("title") and not can_ov.get("title") and old_row["title"]:
+                    title = old_row["title"]
+                    can_ov["title"] = True
+
+                status = can_row["status"]
+                if old_ov.get("status") and not can_ov.get("status"):
+                    status = old_row["status"]
+                    can_ov["status"] = True
+
+                ownership = can_row["ownership"]
+                if old_ov.get("ownership") and not can_ov.get("ownership"):
+                    ownership = old_row["ownership"]
+                    can_ov["ownership"] = True
+
+                guide_id = can_row["guide_id"] or old_row["guide_id"] or ""
+                can_notes = (can_row["notes"] or "").strip()
+                old_notes = (old_row["notes"] or "").strip()
+                if old_notes and not can_notes:
+                    notes = old_notes
+                elif old_notes and can_notes and old_notes not in can_notes:
+                    notes = f"{can_notes}\n{old_notes}"[:1000]
+                else:
+                    notes = can_notes
+
+                conn.execute(
+                    """
+                    UPDATE library_games SET
+                        title = ?,
+                        status = ?,
+                        ownership = ?,
+                        guide_id = ?,
+                        notes = ?,
+                        manual_overrides = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        title,
+                        status,
+                        ownership,
+                        guide_id,
+                        notes,
+                        json.dumps(can_ov, ensure_ascii=False),
+                        ts,
+                        canonical_id,
+                    ),
+                )
+                conn.execute("DELETE FROM library_games WHERE id = ?", (old_id,))
+                conn.execute("DELETE FROM library_game_awards WHERE game_id = ?", (old_id,))
+                merged += 1
+        return merged
+
+    def get_cached_awards(self, game_id: str) -> dict[str, Any] | None:
+        if not isinstance(game_id, str) or not SAFE_LIB_ID_RE.match(game_id):
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT kind, payload_json, fetched_at FROM library_game_awards WHERE game_id = ?",
+                (game_id,),
+            ).fetchone()
+            if not row:
+                return None
+            try:
+                payload = json.loads(row["payload_json"])
+                if isinstance(payload, dict):
+                    payload["fetchedAt"] = int(row["fetched_at"] or 0)
+                    return payload
+            except Exception:
+                return None
+            return None
+
+    def save_cached_awards(self, game_id: str, kind: str, payload: dict[str, Any]) -> int:
+        ts = now_ms()
+        to_store = dict(payload)
+        to_store["fetchedAt"] = ts
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO library_game_awards (game_id, kind, payload_json, fetched_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(game_id) DO UPDATE SET
+                    kind = excluded.kind,
+                    payload_json = excluded.payload_json,
+                    fetched_at = excluded.fetched_at
+                """,
+                (game_id, kind, json.dumps(to_store, ensure_ascii=False), ts),
+            )
+            # Also sync summary counts back onto library_games row
+            summary = to_store.get("summary") or {}
+            total = summary.get("total")
+            earned = summary.get("earned")
+            prog = summary.get("progress")
+            trophies = summary.get("trophies")
+            if isinstance(total, int) and total > 0 and isinstance(earned, int):
+                trophies_json = json.dumps(trophies, ensure_ascii=False) if isinstance(trophies, dict) else None
+                if trophies_json is not None:
+                    conn.execute(
+                        """
+                        UPDATE library_games SET
+                            achievements_earned = ?,
+                            achievements_total = ?,
+                            trophy_progress = ?,
+                            trophies_json = ?,
+                            updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (earned, total, prog, trophies_json, ts, game_id),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        UPDATE library_games SET
+                            achievements_earned = ?,
+                            achievements_total = ?,
+                            trophy_progress = ?,
+                            updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (earned, total, prog, ts, game_id),
+                    )
+        return ts
 
     def get_sync_state(self) -> dict[str, dict[str, Any]]:
         with self._lock, self._connect() as conn:
@@ -1510,6 +1710,128 @@ class SteamSyncClient:
 
         return records, resolved_id
 
+    def fetch_game_achievements(
+        self, api_key: str, steam_id: str, appid: str
+    ) -> dict[str, Any]:
+        """Fetches full localized Steam achievement schema, player unlock status, and global rarity."""
+        resolved_id = self.resolve_steam_id(api_key, steam_id)
+
+        # 1. Schema (displayName, description, hidden)
+        schema_qs = urllib.parse.urlencode({"key": api_key, "appid": appid, "l": "schinese"})
+        schema_items: list[dict[str, Any]] = []
+        s_status, _, s_raw = self.http_req(
+            "GET", f"{STEAM_API_BASE}/ISteamUserStats/GetSchemaForGame/v2/?{schema_qs}", None, None, 15.0, True
+        )
+        if s_status == 200:
+            try:
+                s_data = json.loads(s_raw.decode("utf-8"))
+                schema_items = (
+                    ((s_data.get("game") or {}).get("availableGameStats") or {}).get("achievements") or []
+                )
+            except Exception:
+                schema_items = []
+
+        # 2. Player achievement unlock status & unlocktime
+        p_qs = urllib.parse.urlencode({"key": api_key, "steamid": resolved_id, "appid": appid, "l": "schinese"})
+        p_status, _, p_raw = self.http_req(
+            "GET", f"{STEAM_API_BASE}/ISteamUserStats/GetPlayerAchievements/v1/?{p_qs}", None, None, 15.0, True
+        )
+        player_map: dict[str, dict[str, Any]] = {}
+        if p_status == 200:
+            try:
+                p_data = json.loads(p_raw.decode("utf-8"))
+                for a in (p_data.get("playerstats") or {}).get("achievements") or []:
+                    if isinstance(a, dict) and a.get("apiname"):
+                        player_map[str(a["apiname"])] = a
+            except Exception:
+                pass
+        elif p_status in (401, 403):
+            raise SyncError("无法读取 Steam 成就详情，请确认 API Key 有效且 Steam 隐私「游戏详情」为公开。")
+
+        # 3. Global achievement percentages (rarity, best-effort)
+        rarity_map: dict[str, float] = {}
+        g_qs = urllib.parse.urlencode({"gameid": appid})
+        try:
+            g_status, _, g_raw = self.http_req(
+                "GET",
+                f"{STEAM_API_BASE}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?{g_qs}",
+                None,
+                None,
+                12.0,
+                True,
+            )
+            if g_status == 200:
+                g_data = json.loads(g_raw.decode("utf-8"))
+                for entry in (g_data.get("achievementpercentages") or {}).get("achievements") or []:
+                    if isinstance(entry, dict) and entry.get("name") is not None:
+                        try:
+                            rarity_map[str(entry["name"])] = round(float(entry.get("percent") or 0.0), 1)
+                        except (TypeError, ValueError):
+                            pass
+        except Exception:
+            pass
+
+        items: list[dict[str, Any]] = []
+        seen_names: set[str] = set()
+        for sch in schema_items:
+            if not isinstance(sch, dict) or not sch.get("name"):
+                continue
+            apiname = str(sch["name"])
+            seen_names.add(apiname)
+            pl = player_map.get(apiname) or {}
+            earned = int(pl.get("achieved") or 0) == 1
+            earned_at = parse_timestamp_ms(pl.get("unlocktime") or 0) if earned else 0
+            hidden = int(sch.get("hidden") or 0) == 1
+            desc = str(sch.get("description") or pl.get("description") or "").strip()
+            items.append(
+                {
+                    "id": apiname,
+                    "name": str(sch.get("displayName") or pl.get("name") or apiname).strip(),
+                    "description": desc,
+                    "type": "achievement",
+                    "groupId": "default",
+                    "hidden": hidden,
+                    "earned": earned,
+                    "earnedAt": earned_at,
+                    "rarityPct": rarity_map.get(apiname),
+                }
+            )
+
+        # Fallback if GetSchemaForGame was empty but GetPlayerAchievements returned entries
+        for apiname, pl in player_map.items():
+            if apiname in seen_names:
+                continue
+            earned = int(pl.get("achieved") or 0) == 1
+            items.append(
+                {
+                    "id": apiname,
+                    "name": str(pl.get("name") or apiname).strip(),
+                    "description": str(pl.get("description") or "").strip(),
+                    "type": "achievement",
+                    "groupId": "default",
+                    "hidden": False,
+                    "earned": earned,
+                    "earnedAt": parse_timestamp_ms(pl.get("unlocktime") or 0) if earned else 0,
+                    "rarityPct": rarity_map.get(apiname),
+                }
+            )
+
+        total = len(items)
+        earned_cnt = sum(1 for x in items if x["earned"])
+        prog = int(round((earned_cnt / total) * 100)) if total else 0
+        return {
+            "supported": True,
+            "kind": "steam",
+            "groups": [{"id": "default", "name": "Steam 成就"}],
+            "summary": {
+                "earned": earned_cnt,
+                "total": total,
+                "progress": prog,
+            },
+            "items": items,
+            "message": "" if total else "该 Steam 游戏暂无成就系统或未公开成就列表。",
+        }
+
 
 class PSNSyncClient:
     """PS5 / PlayStation Network sync client using NPSSO -> OAuth + gamelist/v2 + trophy/v1."""
@@ -1652,7 +1974,58 @@ class PSNSyncClient:
         except Exception as e:
             raise SyncError("PSN 接口响应解析失败。") from e
 
-    def fetch_games(self, ps5_cfg: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    def _resolve_title_trophy_map(
+        self,
+        access_token: str,
+        gamelist_items: list[dict[str, Any]],
+        cached_map: dict[str, str],
+    ) -> dict[str, str]:
+        """Batch-queries Sony titles/trophyTitles (5 per request) for uncached titleIds."""
+        missing_ids: list[str] = []
+        seen: set[str] = set()
+        for g in gamelist_items:
+            tid = str(g.get("titleId") or "").strip()
+            if tid and tid not in cached_map and tid not in seen:
+                seen.add(tid)
+                missing_ids.append(tid)
+
+        discovered: dict[str, str] = {}
+        if not missing_ids:
+            return discovered
+
+        for i in range(0, len(missing_ids), 5):
+            batch = missing_ids[i : i + 5]
+            qs = urllib.parse.urlencode({"npTitleIds": ",".join(batch)})
+            try:
+                data = self._authed_get_json(access_token, f"{PSN_TITLE_TROPHY_URL}?{qs}")
+            except SyncError:
+                break
+            returned_ids: set[str] = set()
+            for item in data.get("titles") or []:
+                if not isinstance(item, dict):
+                    continue
+                np_tid = str(item.get("npTitleId") or "").strip()
+                if not np_tid:
+                    continue
+                returned_ids.add(np_tid)
+                tts = [x for x in (item.get("trophyTitles") or []) if isinstance(x, dict)]
+                if len(tts) == 1 and tts[0].get("npCommunicationId"):
+                    discovered[np_tid] = str(tts[0]["npCommunicationId"]).strip()
+                elif len(tts) > 1:
+                    # Multi-game collection disc: only pick if exactly one matches, otherwise keep sub-lists separate
+                    discovered[np_tid] = ""
+                else:
+                    discovered[np_tid] = ""
+            for tid in batch:
+                if tid not in returned_ids:
+                    discovered.setdefault(tid, "")
+        return discovered
+
+    def fetch_games(
+        self,
+        ps5_cfg: dict[str, Any],
+        cached_title_map: dict[str, str] | None = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, str], list[tuple[str, str]]]:
         access_token, token_updates = self.ensure_access_token(ps5_cfg)
         include_ps4 = bool(ps5_cfg.get("include_ps4", True))
         categories = "ps5_native_game,ps4_game" if include_ps4 else "ps5_native_game"
@@ -1701,12 +2074,22 @@ class PSNSyncClient:
             # Trophy endpoint failure shouldn't break gamelist sync
             pass
 
-        # Index trophy titles by normalized name + platform
+        # 3. Resolve exact official npTitleId -> npCommunicationId mapping (cached in SQLite)
+        base_map = dict(cached_title_map or {})
+        new_title_map = self._resolve_title_trophy_map(access_token, gamelist_items, base_map) if trophy_items else {}
+        full_title_map = {**base_map, **new_title_map}
+
+        # Index trophy titles by exact npCommunicationId and fallback normalized name + platform
+        trophy_by_np_id: dict[str, dict[str, Any]] = {}
         trophy_by_key: dict[tuple[str, str], dict[str, Any]] = {}
         trophy_by_norm: dict[str, list[dict[str, Any]]] = {}
         used_np_ids: set[str] = set()
+        merged_pairs: list[tuple[str, str]] = []
 
         for tt in trophy_items:
+            np_id = str(tt.get("npCommunicationId") or "").strip()
+            if np_id:
+                trophy_by_np_id[np_id] = tt
             tname = str(tt.get("trophyTitleName") or "").strip()
             tplat = str(tt.get("trophyTitlePlatform") or "").upper()
             norm = normalize_title(tname)
@@ -1720,8 +2103,8 @@ class PSNSyncClient:
         records: list[dict[str, Any]] = []
         for g in gamelist_items:
             title_id = str(g.get("titleId") or "").strip()
-            name = str(g.get("name") or "").strip()
-            if not title_id or not name:
+            raw_name = str(g.get("localizedName") or g.get("name") or "").strip()
+            if not title_id or not raw_name:
                 continue
             cat = str(g.get("category") or "").lower()
             sub_plat = "PS5" if "ps5" in cat else ("PS4" if "ps4" in cat else "PlayStation")
@@ -1729,21 +2112,32 @@ class PSNSyncClient:
             last_played = parse_timestamp_ms(g.get("lastPlayedDateTime"))
             cover = sanitize_http_url(g.get("imageUrl") or g.get("localizedImageUrl"))
 
-            norm = normalize_title(name)
-            matched_trophy = trophy_by_key.get((norm, sub_plat))
-            if matched_trophy is None and norm in trophy_by_norm:
-                candidates = [c for c in trophy_by_norm[norm] if c.get("npCommunicationId") not in used_np_ids]
-                matched_trophy = candidates[0] if candidates else trophy_by_norm[norm][0]
+            matched_trophy = None
+            mapped_np_id = full_title_map.get(title_id, "")
+            if mapped_np_id and mapped_np_id in trophy_by_np_id:
+                matched_trophy = trophy_by_np_id[mapped_np_id]
+            else:
+                norm = normalize_title(raw_name)
+                matched_trophy = trophy_by_key.get((norm, sub_plat))
+                if matched_trophy is None and norm in trophy_by_norm:
+                    candidates = [c for c in trophy_by_norm[norm] if c.get("npCommunicationId") not in used_np_ids]
+                    matched_trophy = candidates[0] if candidates else trophy_by_norm[norm][0]
 
+            display_name = raw_name
             ach_earned = None
             ach_total = None
             trophy_prog = None
             trophies_dict = None
 
             if matched_trophy:
-                np_id = str(matched_trophy.get("npCommunicationId") or "")
+                np_id = str(matched_trophy.get("npCommunicationId") or "").strip()
                 if np_id:
                     used_np_ids.add(np_id)
+                    merged_pairs.append((f"ps5:np:{np_id}", f"ps5:{title_id}"))
+                # Prefer Chinese trophy title when gamelist only returned an English name
+                tname = str(matched_trophy.get("trophyTitleName") or "").strip()
+                if tname and CJK_RE.search(tname) and not CJK_RE.search(display_name):
+                    display_name = tname
                 earned = matched_trophy.get("earnedTrophies") or {}
                 defined = matched_trophy.get("definedTrophies") or {}
                 if isinstance(earned, dict):
@@ -1762,6 +2156,9 @@ class PSNSyncClient:
                     trophy_prog = max(0, min(100, int(matched_trophy["progress"])))
                 if not cover:
                     cover = sanitize_http_url(matched_trophy.get("trophyTitleIconUrl"))
+                trophy_ts = parse_timestamp_ms(matched_trophy.get("lastUpdatedDateTime"))
+                if trophy_ts > last_played:
+                    last_played = trophy_ts
 
             records.append(
                 {
@@ -1769,7 +2166,7 @@ class PSNSyncClient:
                     "platform": "ps5",
                     "source": "psn",
                     "external_id": title_id,
-                    "title": name,
+                    "title": display_name,
                     "sub_platform": sub_plat,
                     "ownership": "digital",
                     "playtime_minutes": playtime_min,
@@ -1835,7 +2232,156 @@ class PSNSyncClient:
                 }
             )
 
-        return records, token_updates
+        return records, token_updates, new_title_map, merged_pairs
+
+    def fetch_game_trophies(
+        self,
+        ps5_cfg: dict[str, Any],
+        game: dict[str, Any],
+        cached_title_map: dict[str, str] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, str]]:
+        """Fetches full PS5/PS4 trophy definitions, DLC groups, unlock times, and global earn rates."""
+        access_token, token_updates = self.ensure_access_token(ps5_cfg)
+        new_map: dict[str, str] = {}
+        item_id = game["id"]
+        ext_id = str(game.get("externalId") or "").strip()
+
+        np_comm_id = ""
+        if item_id.startswith("ps5:np:") and ext_id:
+            np_comm_id = ext_id
+        elif ext_id:
+            np_comm_id = (cached_title_map or {}).get(ext_id, "")
+            if not np_comm_id:
+                discovered = self._resolve_title_trophy_map(access_token, [{"titleId": ext_id}], {})
+                new_map.update(discovered)
+                np_comm_id = discovered.get(ext_id, "")
+
+        if not np_comm_id:
+            return (
+                {
+                    "supported": True,
+                    "kind": "psn",
+                    "groups": [],
+                    "summary": {"earned": 0, "total": 0, "progress": 0},
+                    "items": [],
+                    "message": "该 PlayStation 游戏暂无对应奖杯列表（如试玩版、多媒体应用或合集盘）。",
+                },
+                token_updates,
+                new_map,
+            )
+
+        sub_plat = str(game.get("subPlatform") or "").upper()
+        prefer_legacy = sub_plat != "PS5" and not ext_id.startswith("PPSA")
+        service_modes = ["trophy", ""] if prefer_legacy else ["", "trophy"]
+
+        def _get_with_service(path_suffix: str, svc: str) -> dict[str, Any]:
+            url = f"{PSN_TROPHY_API_BASE}/{path_suffix}"
+            if svc:
+                sep = "&" if "?" in url else "?"
+                url = f"{url}{sep}npServiceName={svc}"
+            return self._authed_get_json(access_token, url)
+
+        defs_data: dict[str, Any] | None = None
+        earned_data: dict[str, Any] | None = None
+        groups_data: dict[str, Any] = {}
+        active_svc = service_modes[0]
+
+        last_err: SyncError | None = None
+        for svc in service_modes:
+            try:
+                defs_data = _get_with_service(f"npCommunicationIds/{np_comm_id}/trophyGroups/all/trophies", svc)
+                earned_data = _get_with_service(f"users/me/npCommunicationIds/{np_comm_id}/trophyGroups/all/trophies", svc)
+                active_svc = svc
+                break
+            except SyncError as e:
+                last_err = e
+                continue
+
+        if defs_data is None or earned_data is None:
+            raise last_err or SyncError("拉取 PSN 奖杯详情失败，请稍后重试。")
+
+        try:
+            groups_data = _get_with_service(f"npCommunicationIds/{np_comm_id}/trophyGroups", active_svc)
+        except SyncError:
+            groups_data = {}
+
+        groups: list[dict[str, str]] = []
+        for grp in groups_data.get("trophyGroups") or []:
+            if isinstance(grp, dict) and grp.get("trophyGroupId") is not None:
+                gid = str(grp["trophyGroupId"])
+                gname = str(grp.get("trophyGroupName") or ("本体奖杯" if gid == "default" else f"扩展组 {gid}")).strip()
+                groups.append({"id": gid, "name": gname})
+        if not groups:
+            groups = [{"id": "default", "name": "本体奖杯"}]
+
+        earned_by_id: dict[int, dict[str, Any]] = {}
+        for e in earned_data.get("trophies") or []:
+            if isinstance(e, dict) and e.get("trophyId") is not None:
+                earned_by_id[int(e["trophyId"])] = e
+
+        items: list[dict[str, Any]] = []
+        earned_counts = {"platinum": 0, "gold": 0, "silver": 0, "bronze": 0}
+        defined_counts = {"platinum": 0, "gold": 0, "silver": 0, "bronze": 0}
+
+        for d in defs_data.get("trophies") or []:
+            if not isinstance(d, dict) or d.get("trophyId") is None:
+                continue
+            tid = int(d["trophyId"])
+            ev = earned_by_id.get(tid) or {}
+            ttype = str(d.get("trophyType") or ev.get("trophyType") or "bronze").lower()
+            if ttype not in defined_counts:
+                ttype = "bronze"
+            defined_counts[ttype] += 1
+            is_earned = bool(ev.get("earned"))
+            if is_earned:
+                earned_counts[ttype] += 1
+            rarity_pct = None
+            raw_rate = ev.get("trophyEarnedRate")
+            if raw_rate is not None and str(raw_rate).strip() != "":
+                try:
+                    rarity_pct = round(float(raw_rate), 1)
+                except (TypeError, ValueError):
+                    rarity_pct = None
+            items.append(
+                {
+                    "id": str(tid),
+                    "name": str(d.get("trophyName") or f"奖杯 #{tid}").strip(),
+                    "description": str(d.get("trophyDetail") or "").strip(),
+                    "type": ttype,
+                    "groupId": str(d.get("trophyGroupId") or "default"),
+                    "hidden": bool(d.get("trophyHidden")),
+                    "earned": is_earned,
+                    "earnedAt": parse_timestamp_ms(ev.get("earnedDateTime")) if is_earned else 0,
+                    "rarityPct": rarity_pct,
+                }
+            )
+
+        total = len(items)
+        earned_total = sum(earned_counts.values())
+        # PSN official weighted progress (bronze=15, silver=30, gold=90; platinum excluded from weight)
+        def_pts = defined_counts["bronze"] * 15 + defined_counts["silver"] * 30 + defined_counts["gold"] * 90
+        ear_pts = earned_counts["bronze"] * 15 + earned_counts["silver"] * 30 + earned_counts["gold"] * 90
+        prog = int((ear_pts * 100) // def_pts) if def_pts > 0 else (int(round((earned_total / total) * 100)) if total else 0)
+
+        return (
+            {
+                "supported": True,
+                "kind": "psn",
+                "npCommunicationId": np_comm_id,
+                "groups": groups,
+                "summary": {
+                    "earned": earned_total,
+                    "total": total,
+                    "progress": prog,
+                    "trophies": earned_counts,
+                    "definedTrophies": defined_counts,
+                },
+                "items": items,
+                "message": "",
+            },
+            token_updates,
+            new_map,
+        )
 
 
 class ExophaseSyncClient:
@@ -2387,6 +2933,7 @@ class LibrarySyncManager:
 
             self.db.set_sync_state(provider, "syncing", "正在同步...")
 
+            merged_dups = 0
             if provider == "steam":
                 existing_covers = self.db.get_platform_cover_map("steam")
                 records, resolved_id = self.steam.fetch_games(
@@ -2401,10 +2948,15 @@ class LibrarySyncManager:
                     cfg["steam"]["steam_id"] = resolved_id
                     self.config_store.save(cfg)
             elif provider == "ps5":
-                records, token_updates = self.ps5.fetch_games(pcfg)
+                cached_map = self.db.get_psn_title_map()
+                records, token_updates, new_title_map, merged_pairs = self.ps5.fetch_games(
+                    pcfg, cached_title_map=cached_map
+                )
                 if token_updates:
                     cfg["ps5"].update(token_updates)
                     self.config_store.save(cfg)
+                if new_title_map:
+                    self.db.save_psn_title_map(new_title_map)
             elif provider == "ns":
                 records, resolved_pid = self.exophase.fetch_games(
                     username=pcfg.get("exophase_username", ""),
@@ -2417,8 +2969,11 @@ class LibrarySyncManager:
                 records = []
 
             added, updated = self.db.upsert_synced_games(records)
+            if provider == "ps5" and merged_pairs:
+                merged_dups = self.db.merge_duplicate_games(merged_pairs)
             total = len(records)
-            msg = f"同步成功：共 {total} 款（新增 {added}，更新 {updated}）"
+            merge_note = f"，合并重复 {merged_dups}" if merged_dups else ""
+            msg = f"同步成功：共 {total} 款（新增 {added}，更新 {updated}{merge_note}）"
             self.db.set_sync_state(
                 provider,
                 "ok",
@@ -2517,3 +3072,83 @@ class LibrarySyncManager:
             },
             "serverTime": now_ms(),
         }
+
+    def get_game_detail(self, item_id: str, force_refresh: bool = False) -> dict[str, Any] | None:
+        game = self.db.get_game(item_id)
+        if not game:
+            return None
+
+        platform = game["platform"]
+        source = game["source"]
+        ext_id = game.get("externalId") or ""
+
+        if platform not in ("steam", "ps5") or source == "manual" or not ext_id:
+            reason = (
+                "Nintendo Switch / Switch 2 无官方奖杯成就系统。"
+                if platform == "ns"
+                else "手动补录条目暂无在线奖杯/成就数据源，可关联本站全收集攻略追踪进度。"
+            )
+            return {
+                "game": game,
+                "awards": {
+                    "supported": False,
+                    "kind": "none",
+                    "groups": [],
+                    "summary": {"earned": 0, "total": 0, "progress": 0},
+                    "items": [],
+                    "message": reason,
+                },
+            }
+
+        cached = self.db.get_cached_awards(item_id)
+        if not force_refresh and cached and (now_ms() - int(cached.get("fetchedAt") or 0)) < AWARDS_CACHE_TTL_MS:
+            out_awards = dict(cached)
+            out_awards["cached"] = True
+            return {"game": game, "awards": out_awards}
+
+        cfg = self.config_store.load()
+        try:
+            if platform == "steam":
+                scfg = cfg.get("steam") or {}
+                if not (scfg.get("api_key") and scfg.get("steam_id")):
+                    raise SyncError("尚未配置 Steam API Key 与 SteamID，无法拉取成就详情。")
+                payload = self.steam.fetch_game_achievements(
+                    scfg["api_key"], scfg["steam_id"], ext_id
+                )
+            else:
+                pcfg = cfg.get("ps5") or {}
+                if not (pcfg.get("npsso") or pcfg.get("refresh_token")):
+                    raise SyncError("尚未配置 PSN 凭证，无法拉取奖杯详情。")
+                cached_map = self.db.get_psn_title_map()
+                payload, token_updates, new_map = self.ps5.fetch_game_trophies(
+                    pcfg, game, cached_title_map=cached_map
+                )
+                if token_updates:
+                    cfg["ps5"].update(token_updates)
+                    self.config_store.save(cfg)
+                if new_map:
+                    self.db.save_psn_title_map(new_map)
+
+            ts = self.db.save_cached_awards(item_id, payload["kind"], payload)
+            payload["fetchedAt"] = ts
+            payload["cached"] = False
+            refreshed_game = self.db.get_game(item_id) or game
+            return {"game": refreshed_game, "awards": payload}
+        except SyncError as e:
+            if cached:
+                out_awards = dict(cached)
+                out_awards["cached"] = True
+                out_awards["error"] = str(e)
+                return {"game": game, "awards": out_awards}
+            return {
+                "game": game,
+                "awards": {
+                    "supported": True,
+                    "kind": "psn" if platform == "ps5" else "steam",
+                    "groups": [],
+                    "summary": {"earned": 0, "total": 0, "progress": 0},
+                    "items": [],
+                    "error": str(e),
+                    "message": str(e),
+                },
+            }

@@ -407,11 +407,37 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                 "playerstats": {
                     "success": True,
                     "achievements": [
-                        {"apiname": "a1", "achieved": 1},
-                        {"apiname": "a2", "achieved": 1},
-                        {"apiname": "a3", "achieved": 0},
-                        {"apiname": "a4", "achieved": 1},
+                        {"apiname": "a1", "achieved": 1, "unlocktime": 1766001000},
+                        {"apiname": "a2", "achieved": 1, "unlocktime": 1766002000},
+                        {"apiname": "a3", "achieved": 0, "unlocktime": 0},
+                        {"apiname": "a4", "achieved": 1, "unlocktime": 1766003000},
                     ],
+                }
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "ISteamUserStats/GetSchemaForGame" in url:
+            payload = {
+                "game": {
+                    "availableGameStats": {
+                        "achievements": [
+                            {"name": "a1", "displayName": "初入交界地", "hidden": 0, "description": "踏上宁姆格福"},
+                            {"name": "a2", "displayName": "击败噩兆", "hidden": 0, "description": "击败恶兆妖鬼玛尔基特"},
+                            {"name": "a3", "displayName": "隐藏结局", "hidden": 1, "description": "达成群星时代结局"},
+                            {"name": "a4", "displayName": "艾尔登之王", "hidden": 0, "description": "修复艾尔登法环"},
+                        ]
+                    }
+                }
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "ISteamUserStats/GetGlobalAchievementPercentagesForApp" in url:
+            payload = {
+                "achievementpercentages": {
+                    "achievements": [
+                        {"name": "a1", "percent": 82.4},
+                        {"name": "a2", "percent": 61.2},
+                        {"name": "a3", "percent": 4.3},
+                        {"name": "a4", "percent": 25.0},
+                    ]
                 }
             }
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
@@ -456,14 +482,53 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                     {
                         "titleId": "PPSA01491_00",
                         "name": "Astro's Playroom",
+                        "localizedName": "Astro's Playroom",
                         "category": "ps5_native_game",
                         "playDuration": self.ps5_play_duration,
                         "lastPlayedDateTime": "2026-12-20T10:00:00Z",
                         "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/astro.png",
-                    }
+                    },
+                    {
+                        "titleId": "PPSA04558_00",
+                        "name": "Rise of the Ronin™",
+                        "localizedName": "Rise of the Ronin™",
+                        "category": "ps5_native_game",
+                        "playDuration": "PT4H42M0S",
+                        "lastPlayedDateTime": "2026-12-18T10:00:00Z",
+                        "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/astro.png",
+                    },
                 ],
                 "nextOffset": None,
             }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "m.np.playstation.com/api/trophy/v1/users/me/titles/trophyTitles" in url:
+            payload = {
+                "titles": [
+                    {"npTitleId": "PPSA01491_00", "trophyTitles": [{"npCommunicationId": "NPWR20188_00"}]},
+                    {"npTitleId": "PPSA04558_00", "trophyTitles": [{"npCommunicationId": "NPWR25668_00"}]},
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "m.np.playstation.com/api/trophy/v1/npCommunicationIds/NPWR25668_00/trophyGroups/all/trophies" in url:
+            payload = {
+                "trophies": [
+                    {"trophyId": 0, "trophyType": "platinum", "trophyName": "浪人崛起", "trophyDetail": "获得所有奖杯", "trophyHidden": False, "trophyGroupId": "default"},
+                    {"trophyId": 1, "trophyType": "gold", "trophyName": "幕末英雄", "trophyDetail": "通关全部主线", "trophyHidden": True, "trophyGroupId": "default"},
+                    {"trophyId": 2, "trophyType": "bronze", "trophyName": "初出茅庐", "trophyDetail": "完成序章", "trophyHidden": False, "trophyGroupId": "default"},
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "m.np.playstation.com/api/trophy/v1/users/me/npCommunicationIds/NPWR25668_00/trophyGroups/all/trophies" in url:
+            payload = {
+                "trophies": [
+                    {"trophyId": 0, "earned": False, "trophyEarnedRate": "4.8"},
+                    {"trophyId": 1, "earned": False, "trophyEarnedRate": "12.3"},
+                    {"trophyId": 2, "earned": True, "earnedDateTime": "2026-12-18T11:00:00Z", "trophyEarnedRate": "88.5"},
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "m.np.playstation.com/api/trophy/v1/npCommunicationIds/NPWR25668_00/trophyGroups" in url:
+            payload = {"trophyGroups": [{"trophyGroupId": "default", "trophyGroupName": "浪人崛起"}]}
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
         if "m.np.playstation.com/api/trophy/v1/users/me/trophyTitles" in url:
             payload = {
@@ -477,6 +542,16 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                         "earnedTrophies": {"platinum": 1, "gold": 2, "silver": 13, "bronze": 30},
                         "definedTrophies": {"platinum": 1, "gold": 2, "silver": 13, "bronze": 30},
                         "lastUpdatedDateTime": "2026-12-20T09:50:00Z",
+                    },
+                    {
+                        "npCommunicationId": "NPWR25668_00",
+                        "trophyTitleName": "浪人崛起",
+                        "trophyTitlePlatform": "PS5",
+                        "trophyTitleIconUrl": "https://image.api.playstation.com/trophy/ronin.png",
+                        "progress": 14,
+                        "earnedTrophies": {"platinum": 0, "gold": 0, "silver": 0, "bronze": 1},
+                        "definedTrophies": {"platinum": 1, "gold": 1, "silver": 0, "bronze": 1},
+                        "lastUpdatedDateTime": "2026-12-18T11:00:00Z",
                     },
                     {
                         "npCommunicationId": "NPWR11111_00",
@@ -620,6 +695,21 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertTrue(cfg_data["ps5"]["hasNpsso"])
         self.assertEqual(cfg_data["ns"]["exophaseUsername"], "patrick_ns")
 
+        # Pre-seed a legacy duplicate ps5:np:NPWR25668_00 with user notes to verify dedup migration on sync
+        self.app.library.db.import_games([
+            {
+                "id": "ps5:np:NPWR25668_00",
+                "platform": "ps5",
+                "source": "psn",
+                "externalId": "NPWR25668_00",
+                "title": "浪人崛起",
+                "subPlatform": "PS5",
+                "ownership": "digital",
+                "status": "playing",
+                "notes": "老重复条目的备注必须迁移保留",
+            }
+        ])
+
         # 3. Run full sync across Steam, PS5, NS (Exophase)
         st, headers, raw = self.request(
             "POST", "/api/library/sync", {"providers": ["steam", "ps5", "ns"]}, cookie=cookie
@@ -689,7 +779,7 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
 
-        # Verify PS5 synced with ISO-8601 playtime + merged Platinum trophies + unmatched PS4 trophy title
+        # Verify PS5 synced with ISO-8601 playtime + merged Platinum trophies + exact npTitleId dedup & Chinese title
         self.assertIn("ps5:PPSA01491_00", games_by_id)
         astro = games_by_id["ps5:PPSA01491_00"]
         self.assertEqual(astro["playtimeMinutes"], 2910)
@@ -697,8 +787,54 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(astro["trophyProgress"], 100)
         self.assertEqual(astro["trophies"]["platinum"], 1)
         self.assertEqual(astro["status"], "platinum")
+        self.assertIn("ps5:PPSA04558_00", games_by_id)
+        self.assertNotIn("ps5:np:NPWR25668_00", games_by_id)  # legacy duplicate cleanly merged & deleted!
+        ronin = games_by_id["ps5:PPSA04558_00"]
+        self.assertEqual(ronin["title"], "浪人崛起")  # preferred Chinese trophyTitleName over English gamelist name!
+        self.assertEqual(ronin["playtimeMinutes"], 282)
+        self.assertEqual(ronin["notes"], "老重复条目的备注必须迁移保留")
         self.assertIn("ps5:np:NPWR11111_00", games_by_id)
         self.assertTrue(snap["config"]["ps5"]["hasRefreshToken"])
+
+        # 3c. Verify Game Detail API (auth gate, Steam achievements + rarity + cache, PS5 trophies + groups + cache)
+        st, _, _ = self.request("GET", "/api/library/games/steam%3A1245620/detail")
+        self.assertEqual(st, 401)
+
+        st, headers, raw = self.request("GET", "/api/library/games/steam%3A1245620/detail", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        er_det = json.loads(raw)
+        self.assertTrue(er_det["awards"]["supported"])
+        self.assertEqual(er_det["awards"]["kind"], "steam")
+        self.assertFalse(er_det["awards"]["cached"])
+        self.assertEqual(er_det["awards"]["summary"]["earned"], 3)
+        self.assertEqual(er_det["awards"]["summary"]["total"], 4)
+        self.assertEqual(len(er_det["awards"]["items"]), 4)
+        hidden_item = next(x for x in er_det["awards"]["items"] if x["id"] == "a3")
+        self.assertTrue(hidden_item["hidden"])
+        self.assertEqual(hidden_item["rarityPct"], 4.3)
+
+        # Second call hits SQLite cache (zero extra Steam API calls)
+        calls_before_cache = len(self.http_calls)
+        st, _, raw = self.request("GET", "/api/library/games/steam%3A1245620/detail", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(raw)["awards"]["cached"])
+        self.assertEqual(len(self.http_calls), calls_before_cache)
+
+        # PS5 detail returns trophy definitions, DLC groups, unlock time & global earn rate
+        st, _, raw = self.request("GET", "/api/library/games/ps5%3APPSA04558_00/detail", cookie=cookie)
+        self.assertEqual(st, 200)
+        ps_det = json.loads(raw)
+        self.assertEqual(ps_det["awards"]["kind"], "psn")
+        self.assertEqual(len(ps_det["awards"]["items"]), 3)
+        self.assertEqual(ps_det["awards"]["summary"]["definedTrophies"]["platinum"], 1)
+        self.assertEqual(ps_det["awards"]["summary"]["trophies"]["bronze"], 1)
+        self.assertEqual(ps_det["awards"]["groups"][0]["name"], "浪人崛起")
+
+        # NS detail gracefully reports unsupported
+        st, _, raw = self.request("GET", "/api/library/games/ns%3Aexo%3A55001/detail", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertFalse(json.loads(raw)["awards"]["supported"])
 
         # Verify NS Exophase synced across 2 float-paginated pages, ignoring non-Nintendo entries
         self.assertIn("ns:exo:55001", games_by_id)
@@ -785,6 +921,7 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         new_calls = self.http_calls[calls_before:]
         self.assertFalse(any("oauth/authorize" in u for _, u in new_calls))
         self.assertTrue(any("oauth/token" in u for _, u in new_calls))
+        self.assertFalse(any("titles/trophyTitles" in u for _, u in new_calls))  # title map cached in SQLite!
 
         updated_astro = {g["id"]: g for g in json.loads(raw)["snapshot"]["games"]}["ps5:PPSA01491_00"]
         self.assertEqual(updated_astro["playtimeMinutes"], 3300)  # updated from PSN

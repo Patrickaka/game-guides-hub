@@ -1864,7 +1864,318 @@ html, body {
   gap: 8px;
   flex-wrap: wrap;
 }
+.lib-card-clickable { cursor: pointer; }
+.lib-compact-main-click { cursor: pointer; }
+.lib-compact-main-click:hover .lib-compact-title { color: var(--primary); }
+
+/* Library Game Detail Page */
+.lib-detail-view { position: relative; }
+.lib-detail-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.lib-detail-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.lib-detail-hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  margin-bottom: 20px;
+}
+.lib-detail-cover {
+  position: relative;
+  min-height: 220px;
+  background: linear-gradient(135deg, #2d3e50 0%, #526a7a 100%);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+}
+.lib-detail-cover[data-plat="ps5"] { background: linear-gradient(135deg, #1b3668 0%, #3a64a8 100%); }
+.lib-detail-cover[data-plat="ns"] { background: linear-gradient(135deg, #7f2222 0%, #ba4b3d 100%); }
+.lib-detail-cover[data-plat="steam"] { background: linear-gradient(135deg, #1f3347 0%, #3d5d7a 100%); }
+.lib-detail-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.lib-detail-info {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.lib-detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.lib-detail-info h1 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
+}
+.lib-detail-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.lib-detail-stat {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  min-width: 112px;
+}
+.lib-detail-stat span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.lib-detail-stat strong {
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.lib-detail-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.lib-detail-notes {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+/* Awards / Trophies / Achievements Panel */
+.lib-awards-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow);
+}
+.awards-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.awards-head h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+}
+.awards-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.awards-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.award-grade-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.award-grade-pill.is-plat { border-color: rgba(94, 114, 228, 0.45); color: #4a5fd4; }
+.award-grade-pill.is-gold { border-color: rgba(196, 146, 26, 0.45); color: var(--gold); }
+[data-theme="dark"] .award-grade-pill.is-plat { color: #96a8ff; }
+
+.awards-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 16px 0 14px;
+}
+.awards-filters-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  justify-content: flex-end;
+}
+.awards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.award-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  transition: border-color .15s;
+}
+.award-row.earned {
+  background: var(--surface-elevated);
+  border-color: rgba(44, 110, 73, 0.32);
+}
+[data-theme="dark"] .award-row.earned {
+  border-color: rgba(82, 183, 122, 0.34);
+}
+.award-row.locked {
+  opacity: 0.86;
+}
+.award-medal {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  font-weight: 800;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.award-row.earned .award-medal.medal-platinum {
+  background: linear-gradient(135deg, #5e72e4 0%, #9b8cf5 100%);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(94, 114, 228, 0.32);
+}
+.award-row.earned .award-medal.medal-gold {
+  background: linear-gradient(135deg, #d7a630 0%, #a57214 100%);
+  border-color: transparent;
+  color: #fffdf5;
+}
+.award-row.earned .award-medal.medal-silver {
+  background: linear-gradient(135deg, #9aa6b5 0%, #6f7c8d 100%);
+  border-color: transparent;
+  color: #fff;
+}
+.award-row.earned .award-medal.medal-bronze {
+  background: linear-gradient(135deg, #b87344 0%, #864d27 100%);
+  border-color: transparent;
+  color: #fff;
+}
+.award-row.earned .award-medal.medal-achievement {
+  background: linear-gradient(135deg, var(--primary) 0%, #3d8e5f 100%);
+  border-color: transparent;
+  color: var(--primary-fg);
+}
+.award-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.award-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.award-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+.award-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.award-spoiler-btn {
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  align-self: flex-start;
+}
+.award-spoiler-btn:hover { color: var(--text); border-color: var(--primary); }
+.award-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+  white-space: nowrap;
+}
+.award-status-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.award-status-tag.done {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.award-rarity {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.award-rarity.ultra-rare { color: var(--gold); font-weight: 700; }
+.award-date {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.awards-empty {
+  text-align: center;
+  padding: 32px 16px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
 @media (max-width: 720px) {
+  .lib-detail-hero { grid-template-columns: 1fr; }
+  .lib-detail-cover { min-height: 180px; aspect-ratio: 16 / 9; border-right: none; border-bottom: 1px solid var(--border); }
+  .lib-detail-info { padding: 18px 16px; }
+  .lib-awards-panel { padding: 16px; }
+  .award-row { grid-template-columns: 38px minmax(0, 1fr); }
+  .award-medal { width: 38px; height: 38px; font-size: 16px; }
+  .award-right { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; }
   .lib-compact-row {
     grid-template-columns: 1fr;
     gap: 8px;

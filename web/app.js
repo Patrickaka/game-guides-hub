@@ -28,6 +28,17 @@
       visibleLimit: 24,
       pageSize: 24,
       viewMode: localStorage.getItem('guide_lib_view') === 'compact' ? 'compact' : 'grid',
+      detailGameId: null,
+      detailGame: null,
+      detailAwards: null,
+      detailLoading: false,
+      detailFilter: 'all',
+      detailGrade: 'all',
+      detailGroup: 'all',
+      detailSort: 'default',
+      detailSearch: '',
+      detailShowHidden: false,
+      revealedIds: new Set(),
     },
   };
 
@@ -670,6 +681,7 @@
     $('view-home').classList.remove('hidden');
     $('view-game').classList.add('hidden');
     if ($('view-library')) $('view-library').classList.add('hidden');
+    if ($('view-library-detail')) $('view-library-detail').classList.add('hidden');
     $('btn-drawer').classList.add('hidden');
     updateTopNav('guides');
     setHomeAmbient('default', '');
@@ -1161,6 +1173,7 @@
     state.currentGameId = gameId;
     $('view-home').classList.add('hidden');
     if ($('view-library')) $('view-library').classList.add('hidden');
+    if ($('view-library-detail')) $('view-library-detail').classList.add('hidden');
     $('view-game').classList.remove('hidden');
     $('btn-drawer').classList.remove('hidden');
     updateTopNav('guides');
@@ -1262,6 +1275,19 @@
     return `${y}-${m}-${day}`;
   }
 
+  function formatDateTimeShort(tsMs) {
+    const ts = Number(tsMs) || 0;
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${y}-${m}-${day} ${hh}:${mm}`;
+  }
+
   function formatRelativeTime(tsMs) {
     const ts = Number(tsMs) || 0;
     if (!ts) return '尚未同步';
@@ -1329,10 +1355,12 @@
   async function openLibrary() {
     state.currentGameId = null;
     state.currentStageId = null;
+    state.library.detailGameId = null;
     stopPolling();
     closeDrawer();
     $('view-home').classList.add('hidden');
     $('view-game').classList.add('hidden');
+    if ($('view-library-detail')) $('view-library-detail').classList.add('hidden');
     $('view-library').classList.remove('hidden');
     $('btn-drawer').classList.add('hidden');
     updateTopNav('library');
@@ -1669,7 +1697,7 @@
           guideChip = `<button type="button" class="lib-compact-guide" data-open-guide="${escapeHtml(linkedGuide.id)}">📖 攻略 ${comp.pct}% →</button>`;
         }
         row.innerHTML = `
-          <div class="lib-compact-main">
+          <div class="lib-compact-main lib-compact-main-click" role="button" tabindex="0">
             <div class="lib-compact-top">
               <span class="provider-badge plat-${escapeHtml(g.platform)}">${escapeHtml(subLabel)}</span>
               ${isManual ? '<span class="provider-tag">手动补录</span>' : ''}
@@ -1690,16 +1718,33 @@
             <select class="lib-status-select" data-status-id="${escapeHtml(g.id)}" data-status="${escapeHtml(g.status)}" aria-label="修改游玩状态">
               ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
             </select>
+            <button type="button" class="mini-btn" data-open-detail="${escapeHtml(g.id)}">详情</button>
             <button type="button" class="mini-btn" data-edit-lib="${escapeHtml(g.id)}">编辑</button>
           </div>
         `;
+        const mainClick = row.querySelector('.lib-compact-main-click');
+        if (mainClick) {
+          mainClick.addEventListener('click', (e) => {
+            if (e.target.closest('button, select')) return;
+            openLibraryDetail(g.id);
+          });
+          mainClick.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openLibraryDetail(g.id);
+            }
+          });
+        }
         const guideBtn = row.querySelector('[data-open-guide]');
         if (guideBtn) {
-          guideBtn.addEventListener('click', () => {
+          guideBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
             if (linkedGuide) openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide));
           });
         }
         bindStatusSelect(row.querySelector('[data-status-id]'), g);
+        const detBtn = row.querySelector('[data-open-detail]');
+        if (detBtn) detBtn.addEventListener('click', () => openLibraryDetail(g.id));
         const editBtn = row.querySelector('[data-edit-lib]');
         if (editBtn) editBtn.addEventListener('click', () => openLibraryGameModal({ game: g }));
         grid.appendChild(row);
@@ -1707,7 +1752,7 @@
       }
 
       const card = document.createElement('article');
-      card.className = 'lib-card' + (g.hidden ? ' is-hidden-item' : '');
+      card.className = 'lib-card lib-card-clickable' + (g.hidden ? ' is-hidden-item' : '');
       const fallbackText = (g.title || '').trim().slice(0, 12);
       const coverSrc = g.coverProxyUrl || g.coverUrl || '';
 
@@ -1775,7 +1820,10 @@
             <select class="lib-status-select" data-status-id="${escapeHtml(g.id)}" data-status="${escapeHtml(g.status)}" aria-label="修改游玩状态">
               ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
             </select>
-            <button type="button" class="mini-btn" data-edit-lib="${escapeHtml(g.id)}">编辑</button>
+            <div class="provider-btns">
+              <button type="button" class="mini-btn" data-open-detail="${escapeHtml(g.id)}">详情</button>
+              <button type="button" class="mini-btn" data-edit-lib="${escapeHtml(g.id)}">编辑</button>
+            </div>
           </div>
         </div>
       `;
@@ -1791,18 +1839,35 @@
         });
       }
 
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button, select, input, a')) return;
+        openLibraryDetail(g.id);
+      });
+
       const guideBtn = card.querySelector('[data-open-guide]');
       if (guideBtn) {
-        guideBtn.addEventListener('click', () => {
+        guideBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
           if (linkedGuide) openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide));
         });
       }
 
       bindStatusSelect(card.querySelector('[data-status-id]'), g);
 
+      const detBtn = card.querySelector('[data-open-detail]');
+      if (detBtn) {
+        detBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openLibraryDetail(g.id);
+        });
+      }
+
       const editBtn = card.querySelector('[data-edit-lib]');
       if (editBtn) {
-        editBtn.addEventListener('click', () => openLibraryGameModal({ game: g }));
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openLibraryGameModal({ game: g });
+        });
       }
 
       grid.appendChild(card);
@@ -1814,6 +1879,423 @@
     renderProvidersStrip();
     renderLibraryPlatformTabs();
     renderLibraryGrid();
+  }
+
+  // =========================================================================
+  // Library Game Detail Page (PS5/PS4 Trophies & Steam Achievements)
+  // =========================================================================
+
+  const AWARD_MEDAL_ICONS = {
+    platinum: '🏆',
+    gold: '🥇',
+    silver: '🥈',
+    bronze: '🥉',
+    achievement: '✦',
+  };
+  const AWARD_GRADE_LABELS = {
+    platinum: '白金',
+    gold: '金杯',
+    silver: '银杯',
+    bronze: '铜杯',
+    achievement: '成就',
+  };
+
+  function renderLibraryDetailHero() {
+    const hero = $('lib-detail-hero');
+    const g = state.library.detailGame;
+    if (!hero || !g) return;
+
+    const platMeta = LIB_PLATFORMS[g.platform] || { badge: g.platform.toUpperCase() };
+    const subLabel = g.subPlatform || platMeta.badge;
+    const ownLabel = LIB_OWNERSHIP_LABELS[g.ownership] || '';
+    const isManual = g.source === 'manual';
+    const fallbackText = (g.title || '').trim().slice(0, 14);
+    const coverSrc = g.coverProxyUrl || g.coverUrl || '';
+    const linkedGuide = g.guideId ? getGame(g.guideId) : null;
+
+    const coverHtml = coverSrc
+      ? `<img src="${escapeHtml(coverSrc)}" alt="${escapeHtml(g.title)}" decoding="async" />`
+      : `<span class="lib-cover-fallback">${escapeHtml(fallbackText)}</span>`;
+
+    const awards = state.library.detailAwards;
+    const sum = (awards && awards.summary) || {};
+    const progVal = (sum.total > 0)
+      ? `${sum.progress}% (${sum.earned}/${sum.total})`
+      : (g.trophyProgress !== null && g.trophyProgress !== undefined ? `${g.trophyProgress}%` : '—');
+
+    let guideHtml = '';
+    if (linkedGuide) {
+      const curVer = isVersioned(linkedGuide) ? getCurrentVersionObj(linkedGuide) : null;
+      const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
+      guideHtml = `
+        <button id="btn-detail-open-guide" type="button" class="lib-guide-link">
+          <span>📖 已关联本站攻略：${escapeHtml(linkedGuide.meta.title)}</span>
+          <span>${comp.pct}% →</span>
+        </button>
+      `;
+    }
+
+    const refreshBtn = $('btn-lib-detail-refresh');
+    if (refreshBtn) {
+      const canRefresh = (g.platform === 'steam' || g.platform === 'ps5') && g.source !== 'manual' && !!g.externalId;
+      refreshBtn.classList.toggle('hidden', !canRefresh);
+      refreshBtn.disabled = state.library.detailLoading;
+      refreshBtn.textContent = state.library.detailLoading
+        ? '拉取中...'
+        : (g.platform === 'ps5' ? '刷新奖杯详情' : '刷新成就详情');
+    }
+
+    hero.innerHTML = `
+      <div class="lib-detail-cover" data-plat="${escapeHtml(g.platform)}">
+        ${coverHtml}
+      </div>
+      <div class="lib-detail-info">
+        <div class="lib-detail-chips">
+          <span class="provider-badge plat-${escapeHtml(g.platform)}">${escapeHtml(subLabel)}</span>
+          <span class="provider-tag">${escapeHtml(LIB_SOURCE_LABELS[g.source] || g.source)}</span>
+          ${ownLabel ? `<span class="provider-tag">${escapeHtml(ownLabel)}</span>` : ''}
+          ${isManual ? '<span class="provider-tag">手动补录</span>' : ''}
+          ${g.hidden ? '<span class="provider-tag">已隐藏</span>' : ''}
+        </div>
+        <h1>${escapeHtml(g.title)}</h1>
+        <div class="lib-detail-stats">
+          <div class="lib-detail-stat">
+            <span>累计游玩</span>
+            <strong>${escapeHtml(formatPlaytime(g.playtimeMinutes))}</strong>
+          </div>
+          <div class="lib-detail-stat">
+            <span>最近游玩</span>
+            <strong>${escapeHtml(g.lastPlayedAt ? formatDateShort(g.lastPlayedAt) : '无记录')}</strong>
+          </div>
+          <div class="lib-detail-stat">
+            <span>${g.platform === 'ps5' ? '奖杯进度' : (g.platform === 'steam' ? '成就进度' : '进度')}</span>
+            <strong>${escapeHtml(progVal)}</strong>
+          </div>
+        </div>
+        <div class="lib-detail-controls">
+          <select id="detail-status-select" class="lib-status-select" data-status="${escapeHtml(g.status)}" aria-label="修改游玩状态">
+            ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
+          </select>
+          ${!linkedGuide ? '<button id="btn-detail-link-guide" type="button" class="secondary-btn">关联本站攻略</button>' : ''}
+        </div>
+        ${guideHtml}
+        ${g.notes ? `<p class="lib-detail-notes">${escapeHtml(g.notes)}</p>` : ''}
+      </div>
+    `;
+
+    const img = hero.querySelector('.lib-detail-cover img');
+    if (img) {
+      img.addEventListener('error', () => {
+        const span = document.createElement('span');
+        span.className = 'lib-cover-fallback';
+        span.textContent = fallbackText;
+        img.replaceWith(span);
+      });
+    }
+    bindStatusSelect($('detail-status-select'), g);
+    if ($('btn-detail-open-guide') && linkedGuide) {
+      $('btn-detail-open-guide').addEventListener('click', () => {
+        openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide));
+      });
+    }
+    if ($('btn-detail-link-guide')) {
+      $('btn-detail-link-guide').addEventListener('click', () => openLibraryGameModal({ game: g }));
+    }
+  }
+
+  function renderLibraryDetailAwards() {
+    const panel = $('lib-detail-awards');
+    const g = state.library.detailGame;
+    const awards = state.library.detailAwards;
+    if (!panel || !g) return;
+
+    const noun = g.platform === 'ps5' ? '奖杯' : '成就';
+    if (state.library.detailLoading && !awards) {
+      panel.innerHTML = `<div class="awards-empty">正在从 ${g.platform === 'ps5' ? 'PSN' : 'Steam'} 加载${noun}详情...</div>`;
+      return;
+    }
+    if (!awards || !awards.supported) {
+      panel.innerHTML = `
+        <div class="awards-head">
+          <div>
+            <h2>奖杯与成就详情</h2>
+            <div class="awards-sub">${escapeHtml((awards && awards.message) || '该平台或条目暂无在线奖杯/成就详情。')}</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const allItems = Array.isArray(awards.items) ? awards.items : [];
+    const groups = Array.isArray(awards.groups) ? awards.groups : [];
+    const groupMap = {};
+    groups.forEach((gr) => { groupMap[gr.id] = gr.name; });
+    const summary = awards.summary || { earned: 0, total: allItems.length, progress: 0 };
+    const isPsn = awards.kind === 'psn';
+    const pct = Math.max(0, Math.min(100, Number(summary.progress) || 0));
+
+    let breakdownHtml = '';
+    if (isPsn && summary.trophies && summary.definedTrophies) {
+      const e = summary.trophies;
+      const d = summary.definedTrophies;
+      breakdownHtml = `
+        <div class="awards-breakdown">
+          ${d.platinum ? `<span class="award-grade-pill is-plat">🏆 白金 ${e.platinum || 0}/${d.platinum}</span>` : ''}
+          <span class="award-grade-pill is-gold">🥇 金 ${e.gold || 0}/${d.gold || 0}</span>
+          <span class="award-grade-pill">🥈 银 ${e.silver || 0}/${d.silver || 0}</span>
+          <span class="award-grade-pill">🥉 铜 ${e.bronze || 0}/${d.bronze || 0}</span>
+        </div>
+      `;
+    } else if (allItems.length) {
+      const rareEarned = allItems.filter((x) => x.earned && x.rarityPct !== null && x.rarityPct !== undefined && x.rarityPct < 10).length;
+      const rareTotal = allItems.filter((x) => x.rarityPct !== null && x.rarityPct !== undefined && x.rarityPct < 10).length;
+      breakdownHtml = `
+        <div class="awards-breakdown">
+          <span class="award-grade-pill">✦ 已解锁 ${summary.earned || 0} / ${summary.total || 0}</span>
+          ${rareTotal ? `<span class="award-grade-pill is-gold">稀有 (&lt;10%) ${rareEarned}/${rareTotal}</span>` : ''}
+        </div>
+      `;
+    }
+
+    const earnedCount = allItems.filter((x) => x.earned).length;
+    const lockedCount = allItems.length - earnedCount;
+    const lib = state.library;
+    const kw = (lib.detailSearch || '').trim().toLowerCase();
+
+    const filtered = allItems.filter((item) => {
+      if (lib.detailFilter === 'earned' && !item.earned) return false;
+      if (lib.detailFilter === 'locked' && item.earned) return false;
+      if (isPsn && lib.detailGrade !== 'all' && item.type !== lib.detailGrade) return false;
+      if (groups.length > 1 && lib.detailGroup !== 'all' && item.groupId !== lib.detailGroup) return false;
+      if (kw) {
+        const hay = `${item.name || ''} ${item.description || ''}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+
+    if (lib.detailSort === 'recent') {
+      filtered.sort((a, b) => (b.earnedAt || 0) - (a.earnedAt || 0) || (b.earned ? 1 : 0) - (a.earned ? 1 : 0));
+    } else if (lib.detailSort === 'rarest') {
+      filtered.sort((a, b) => (a.rarityPct ?? 999) - (b.rarityPct ?? 999));
+    } else if (lib.detailSort === 'common') {
+      filtered.sort((a, b) => (b.rarityPct ?? -1) - (a.rarityPct ?? -1));
+    }
+
+    const hasHiddenLocked = allItems.some((x) => x.hidden && !x.earned);
+    const updatedNote = awards.fetchedAt
+      ? `${awards.cached ? '本地缓存' : '已实时更新'} · ${formatRelativeTime(awards.fetchedAt)}`
+      : '';
+
+    const listHtml = !allItems.length
+      ? `<div class="awards-empty">${escapeHtml(awards.message || `暂无${noun}记录。`)}</div>`
+      : (!filtered.length
+          ? '<div class="awards-empty">当前筛选条件下暂无匹配项。</div>'
+          : `<div class="awards-list">${filtered.map((item) => {
+              const medalIcon = AWARD_MEDAL_ICONS[item.type] || '✦';
+              const isHiddenMasked = item.hidden && !item.earned && !lib.detailShowHidden && !lib.revealedIds.has(item.id);
+              const rarityVal = item.rarityPct !== null && item.rarityPct !== undefined ? Number(item.rarityPct) : null;
+              const isUltraRare = rarityVal !== null && rarityVal < 10;
+              const rarityLabel = rarityVal !== null
+                ? `全球 ${rarityVal.toFixed(1)}%${rarityVal < 5 ? ' · 超稀有' : (rarityVal < 15 ? ' · 稀有' : '')}`
+                : '';
+              const grpTag = (groups.length > 1 && item.groupId && groupMap[item.groupId])
+                ? `<span class="provider-tag">${escapeHtml(groupMap[item.groupId])}</span>`
+                : '';
+              const gradeTag = isPsn
+                ? `<span class="provider-tag">${escapeHtml(AWARD_GRADE_LABELS[item.type] || item.type)}</span>`
+                : '';
+              const descHtml = isHiddenMasked
+                ? `<button type="button" class="award-spoiler-btn" data-reveal-id="${escapeHtml(item.id)}">隐藏${noun}（点击揭晓解锁条件）</button>`
+                : `<p class="award-desc">${escapeHtml(item.description || '无详细说明')}</p>`;
+
+              return `
+                <div class="award-row ${item.earned ? 'earned' : 'locked'}">
+                  <div class="award-medal medal-${escapeHtml(item.type)}" aria-hidden="true">${medalIcon}</div>
+                  <div class="award-body">
+                    <div class="award-title-row">
+                      <span class="award-name">${escapeHtml(isHiddenMasked ? `隐藏${noun}` : item.name)}</span>
+                      ${gradeTag}
+                      ${grpTag}
+                      ${item.hidden ? '<span class="provider-tag">隐藏</span>' : ''}
+                    </div>
+                    ${descHtml}
+                  </div>
+                  <div class="award-right">
+                    <span class="award-status-tag${item.earned ? ' done' : ''}">${item.earned ? '已解锁' : '未解锁'}</span>
+                    ${rarityLabel ? `<span class="award-rarity${isUltraRare ? ' ultra-rare' : ''}">${escapeHtml(rarityLabel)}</span>` : ''}
+                    ${item.earned && item.earnedAt ? `<span class="award-date">${escapeHtml(formatDateTimeShort(item.earnedAt))}</span>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}</div>`);
+
+    panel.innerHTML = `
+      <div class="awards-head">
+        <div>
+          <h2>${isPsn ? 'PlayStation 奖杯列表' : 'Steam 成就列表'} · ${pct}%</h2>
+          <div class="awards-sub">${escapeHtml(updatedNote)}${awards.error ? ` ｜ ⚠️ ${escapeHtml(awards.error)}` : ''}</div>
+        </div>
+        ${breakdownHtml}
+      </div>
+      <div class="progress-track"><div class="progress-fill${pct === 100 && allItems.length ? ' done' : ''}" style="width:${pct}%"></div></div>
+      ${allItems.length ? `
+        <div class="awards-toolbar">
+          <div class="shelf-filters" role="tablist">
+            <button type="button" class="filter-pill${lib.detailFilter === 'all' ? ' active' : ''}" data-aw-filter="all">全部 <span class="filter-pill-count">${allItems.length}</span></button>
+            <button type="button" class="filter-pill${lib.detailFilter === 'locked' ? ' active' : ''}" data-aw-filter="locked">未解锁 <span class="filter-pill-count">${lockedCount}</span></button>
+            <button type="button" class="filter-pill${lib.detailFilter === 'earned' ? ' active' : ''}" data-aw-filter="earned">已解锁 <span class="filter-pill-count">${earnedCount}</span></button>
+          </div>
+          <div class="awards-filters-right">
+            <input id="aw-search" class="lib-input lib-search" type="search" value="${escapeHtml(lib.detailSearch)}" placeholder="搜索${noun}名称或条件..." />
+            ${isPsn ? `
+              <select id="aw-grade" class="lib-select" aria-label="按奖杯等级筛选">
+                <option value="all"${lib.detailGrade === 'all' ? ' selected' : ''}>全部等级</option>
+                <option value="platinum"${lib.detailGrade === 'platinum' ? ' selected' : ''}>白金</option>
+                <option value="gold"${lib.detailGrade === 'gold' ? ' selected' : ''}>金杯</option>
+                <option value="silver"${lib.detailGrade === 'silver' ? ' selected' : ''}>银杯</option>
+                <option value="bronze"${lib.detailGrade === 'bronze' ? ' selected' : ''}>铜杯</option>
+              </select>
+            ` : ''}
+            ${groups.length > 1 ? `
+              <select id="aw-group" class="lib-select" aria-label="按本体/DLC分组筛选">
+                <option value="all"${lib.detailGroup === 'all' ? ' selected' : ''}>全部组别 (${groups.length})</option>
+                ${groups.map((gr) => `<option value="${escapeHtml(gr.id)}"${lib.detailGroup === gr.id ? ' selected' : ''}>${escapeHtml(gr.name)}</option>`).join('')}
+              </select>
+            ` : ''}
+            <select id="aw-sort" class="lib-select" aria-label="排序方式">
+              <option value="default"${lib.detailSort === 'default' ? ' selected' : ''}>默认顺序</option>
+              <option value="recent"${lib.detailSort === 'recent' ? ' selected' : ''}>最近解锁</option>
+              <option value="rarest"${lib.detailSort === 'rarest' ? ' selected' : ''}>最稀有优先</option>
+              <option value="common"${lib.detailSort === 'common' ? ' selected' : ''}>最常见优先</option>
+            </select>
+            ${hasHiddenLocked ? `
+              <label class="check-inline"><input id="aw-show-hidden" type="checkbox"${lib.detailShowHidden ? ' checked' : ''} /><span>显示隐藏内容</span></label>
+            ` : ''}
+          </div>
+        </div>
+      ` : ''}
+      ${listHtml}
+    `;
+
+    panel.querySelectorAll('[data-aw-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.library.detailFilter = btn.getAttribute('data-aw-filter') || 'all';
+        renderLibraryDetailAwards();
+      });
+    });
+    const searchEl = $('aw-search');
+    if (searchEl) {
+      searchEl.addEventListener('input', (e) => {
+        state.library.detailSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        renderLibraryDetailAwards();
+        const nextEl = $('aw-search');
+        if (nextEl) {
+          nextEl.focus();
+          if (typeof pos === 'number') nextEl.setSelectionRange(pos, pos);
+        }
+      });
+    }
+    if ($('aw-grade')) {
+      $('aw-grade').addEventListener('change', (e) => {
+        state.library.detailGrade = e.target.value;
+        renderLibraryDetailAwards();
+      });
+    }
+    if ($('aw-group')) {
+      $('aw-group').addEventListener('change', (e) => {
+        state.library.detailGroup = e.target.value;
+        renderLibraryDetailAwards();
+      });
+    }
+    if ($('aw-sort')) {
+      $('aw-sort').addEventListener('change', (e) => {
+        state.library.detailSort = e.target.value;
+        renderLibraryDetailAwards();
+      });
+    }
+    if ($('aw-show-hidden')) {
+      $('aw-show-hidden').addEventListener('change', (e) => {
+        state.library.detailShowHidden = e.target.checked;
+        renderLibraryDetailAwards();
+      });
+    }
+    panel.querySelectorAll('[data-reveal-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.library.revealedIds.add(btn.getAttribute('data-reveal-id'));
+        renderLibraryDetailAwards();
+      });
+    });
+  }
+
+  async function openLibraryDetail(itemId, forceRefresh = false) {
+    if (!itemId) return;
+    state.currentGameId = null;
+    state.currentStageId = null;
+    stopPolling();
+    closeDrawer();
+
+    const isSame = state.library.detailGameId === itemId;
+    state.library.detailGameId = itemId;
+    if (!isSame) {
+      state.library.detailAwards = null;
+      state.library.detailFilter = 'all';
+      state.library.detailGrade = 'all';
+      state.library.detailGroup = 'all';
+      state.library.detailSort = 'default';
+      state.library.detailSearch = '';
+      state.library.detailShowHidden = false;
+      state.library.revealedIds = new Set();
+    }
+    const existing = state.library.games.find((g) => g.id === itemId);
+    if (existing) state.library.detailGame = existing;
+
+    $('view-home').classList.add('hidden');
+    $('view-game').classList.add('hidden');
+    $('view-library').classList.add('hidden');
+    $('view-library-detail').classList.remove('hidden');
+    $('btn-drawer').classList.add('hidden');
+    updateTopNav('library');
+
+    const targetHash = `#/library/${encodeURIComponent(itemId)}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+
+    state.library.detailLoading = true;
+    if (state.library.detailGame) {
+      renderLibraryDetailHero();
+      renderLibraryDetailAwards();
+    } else {
+      $('lib-detail-hero').innerHTML = '';
+      $('lib-detail-awards').innerHTML = '<div class="awards-empty">正在加载游戏详情...</div>';
+    }
+
+    try {
+      const url = `/api/library/games/${encodeURIComponent(itemId)}/detail${forceRefresh ? '?refresh=1' : ''}`;
+      const res = await apiFetch(url);
+      if (!res.ok) {
+        $('lib-detail-awards').innerHTML = '<div class="awards-empty">未找到该游戏或加载失败。</div>';
+        return;
+      }
+      const data = await res.json();
+      if (state.library.detailGameId !== itemId) return;
+      state.library.detailGame = data.game;
+      state.library.detailAwards = data.awards;
+      const idx = state.library.games.findIndex((g) => g.id === itemId);
+      if (idx >= 0 && data.game) state.library.games[idx] = data.game;
+    } catch (_) {
+      if (state.library.detailGameId !== itemId) return;
+      $('lib-detail-awards').innerHTML = '<div class="awards-empty">网络异常，请点击右上角「刷新」重试。</div>';
+      return;
+    } finally {
+      state.library.detailLoading = false;
+      if (state.library.detailGameId === itemId && state.library.detailGame) {
+        renderLibraryDetailHero();
+        renderLibraryDetailAwards();
+      }
+    }
   }
 
   async function triggerLibrarySync(providers = null) {
@@ -2161,6 +2643,20 @@
       });
     }
 
+    if ($('btn-lib-detail-back')) {
+      $('btn-lib-detail-back').addEventListener('click', () => openLibrary());
+    }
+    if ($('btn-lib-detail-refresh')) {
+      $('btn-lib-detail-refresh').addEventListener('click', () => {
+        if (state.library.detailGameId) openLibraryDetail(state.library.detailGameId, true);
+      });
+    }
+    if ($('btn-lib-detail-edit')) {
+      $('btn-lib-detail-edit').addEventListener('click', () => {
+        if (state.library.detailGame) openLibraryGameModal({ game: state.library.detailGame });
+      });
+    }
+
     // Manual add/edit modal events
     if ($('lib-field-platform')) {
       $('lib-field-platform').addEventListener('change', (e) => {
@@ -2210,6 +2706,10 @@
           if (id) {
             const idx = state.library.games.findIndex((g) => g.id === id);
             if (idx >= 0) state.library.games[idx] = data.game;
+            if (state.library.detailGameId === id) {
+              state.library.detailGame = data.game;
+              renderLibraryDetailHero();
+            }
           } else {
             state.library.games.unshift(data.game);
           }
@@ -2245,8 +2745,17 @@
           if (!res.ok) throw new Error(data.error || '操作失败');
           if (data.action === 'deleted') {
             state.library.games = state.library.games.filter((g) => g.id !== id);
+            if (state.library.detailGameId === id) {
+              closeLibraryGameModal();
+              openLibrary();
+              return;
+            }
           } else if (target) {
             target.hidden = true;
+            if (state.library.detailGameId === id) {
+              state.library.detailGame = target;
+              renderLibraryDetailHero();
+            }
           }
           recomputeLocalLibraryStats();
           renderLibraryView();
@@ -2345,6 +2854,11 @@
       await openLibrary();
       return;
     }
+    const libDetailMatch = window.location.hash.match(/^#\/library\/(.+)$/);
+    if (libDetailMatch) {
+      await openLibraryDetail(decodeURIComponent(libDetailMatch[1]));
+      return;
+    }
     const hashMatch = window.location.hash.match(/^#\/([a-z0-9_-]+)\/([a-zA-Z0-9_-]+)$/);
     if (hashMatch && getGame(hashMatch[1])) {
       await openGame(hashMatch[1], hashMatch[2]);
@@ -2434,6 +2948,14 @@
     if (h === '#/library') {
       if ($('view-library') && $('view-library').classList.contains('hidden')) {
         openLibrary();
+      }
+      return;
+    }
+    const libDetailMatch = h.match(/^#\/library\/(.+)$/);
+    if (libDetailMatch) {
+      const targetId = decodeURIComponent(libDetailMatch[1]);
+      if (state.library.detailGameId !== targetId || ($('view-library-detail') && $('view-library-detail').classList.contains('hidden'))) {
+        openLibraryDetail(targetId);
       }
       return;
     }

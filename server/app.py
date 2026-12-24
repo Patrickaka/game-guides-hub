@@ -856,6 +856,16 @@ def make_handler(app: GuideApp):
                 )
                 return
 
+            m_lib_detail = re.match(r"^/api/library/games/([^/]+)/detail$", path)
+            if m_lib_detail:
+                force_refresh = qs.get("refresh", ["0"])[0] == "1"
+                detail = app.library.get_game_detail(m_lib_detail.group(1), force_refresh=force_refresh)
+                if not detail:
+                    self._send_json(404, {"error": "library_game_not_found"})
+                    return
+                self._send_json(200, detail)
+                return
+
             m_game = re.match(r"^/api/games/([a-z0-9_-]+)$", path)
             if m_game:
                 gid = m_game.group(1)
