@@ -3598,6 +3598,11 @@
     document.querySelectorAll('[data-ai-provider]').forEach((btn) => {
       btn.addEventListener('click', () => setAiProviderPill(btn.getAttribute('data-ai-provider'), true));
     });
+    if ($('cfg-ai-key') && $('cfg-ai-enabled')) {
+      $('cfg-ai-key').addEventListener('input', () => {
+        if ($('cfg-ai-key').value.trim()) $('cfg-ai-enabled').checked = true;
+      });
+    }
     if ($('btn-save-and-automatch')) {
       $('btn-save-and-automatch').addEventListener('click', async () => {
         await saveSyncConfig(null);

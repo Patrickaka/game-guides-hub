@@ -3335,26 +3335,40 @@ class GuideAutoMatcher:
                 endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
             else:
                 endpoint = "https://api.openai.com/v1/chat/completions"
-            req_body = {
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            }
+            req_body: dict[str, Any] = {
                 "model": model,
-                "temperature": 0,
                 "response_format": {"type": "json_object"},
                 "messages": [
                     {"role": "system", "content": "You output strict JSON only."},
                     {"role": "user", "content": prompt},
                 ],
             }
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            }
             status, _, raw = self.http_req(
                 "POST", endpoint, headers, json.dumps(req_body).encode("utf-8"), 30.0, True
             )
+            if status == 400:
+                status, _, raw = self.http_req(
+                    "POST",
+                    endpoint,
+                    headers,
+                    json.dumps({"model": model, "messages": req_body["messages"]}).encode("utf-8"),
+                    30.0,
+                    True,
+                )
             if status in (401, 403):
                 raise SyncError("AI API Key 无效或无权限，请检查 AI 自动关联配置。")
             if status < 200 or status >= 300:
-                raise SyncError(f"AI 关联接口返回异常 HTTP {status}。")
+                detail = ""
+                try:
+                    err_obj = json.loads(raw.decode("utf-8", errors="ignore"))
+                    detail = str(((err_obj.get("error") or {}).get("message")) or "")[:180]
+                except Exception:
+                    detail = ""
+                raise SyncError(f"AI 关联接口返回异常 HTTP {status}" + (f"：{detail}" if detail else "。"))
             data = json.loads(raw.decode("utf-8"))
             try:
                 text_out = data["choices"][0]["message"]["content"]
