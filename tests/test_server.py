@@ -31,6 +31,7 @@ class TestGuideServer(unittest.TestCase):
         self.thread.start()
 
     def tearDown(self) -> None:
+        self.app.close()
         self.httpd.shutdown()
         self.httpd.server_close()
         self.tmpdir.cleanup()
@@ -314,6 +315,457 @@ class TestGuideServer(unittest.TestCase):
         st, _, raw = self.request("POST", "/api/import", backup, cookie=cookie_b)
         self.assertEqual(st, 200)
         self.assertGreaterEqual(json.loads(raw)["imported"], 3)
+
+
+class TestLibrarySyncAndManual(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.tmpdir.name)
+        self.http_calls: list[tuple[str, str]] = []
+        self.ps5_play_duration = "PT48H30M0S"
+        self.app = GuideApp(
+            root_dir=ROOT,
+            data_dir=self.data_dir,
+            secure_cookie=False,
+            initial_passcode="test-secret-2026",
+            http_req=self._mock_http,
+            start_library_scheduler=False,
+        )
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.app.close()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmpdir.cleanup()
+
+    def _mock_http(self, method, url, headers=None, body=None, timeout=20.0, follow_redirects=True):
+        self.http_calls.append((method, url))
+
+        # --- Steam mock endpoints ---
+        if "ISteamUser/ResolveVanityURL" in url:
+            payload = {"response": {"success": 1, "steamid": "76561198012345678"}}
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "IPlayerService/GetOwnedGames" in url:
+            payload = {
+                "response": {
+                    "game_count": 2,
+                    "games": [
+                        {
+                            "appid": 1245620,
+                            "name": "ELDEN RING",
+                            "playtime_forever": 6120,
+                            "rtime_last_played": 1766000000,
+                        },
+                        {
+                            "appid": 367520,
+                            "name": "Hollow Knight",
+                            "playtime_forever": 0,
+                            "rtime_last_played": 0,
+                        },
+                    ],
+                }
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "IPlayerService/GetRecentlyPlayedGames" in url:
+            payload = {"response": {"total_count": 0, "games": []}}
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "ISteamUserStats/GetPlayerAchievements" in url:
+            payload = {
+                "playerstats": {
+                    "success": True,
+                    "achievements": [
+                        {"apiname": "a1", "achieved": 1},
+                        {"apiname": "a2", "achieved": 1},
+                        {"apiname": "a3", "achieved": 0},
+                        {"apiname": "a4", "achieved": 1},
+                    ],
+                }
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+        # --- PSN mock endpoints ---
+        if "ca.account.sony.com/api/authz/v3/oauth/authorize" in url:
+            cookie = (headers or {}).get("Cookie", "")
+            if "NPSSO_VALID_64_CHARS" in cookie:
+                return (
+                    302,
+                    {"location": "com.scee.psxandroid.scecompcall://redirect?code=v3.MOCK_CODE&cid=abc"},
+                    b"",
+                )
+            return 302, {"location": "com.scee.psxandroid.scecompcall://redirect?error=login_required"}, b""
+        if "ca.account.sony.com/api/authz/v3/oauth/token" in url:
+            form_str = (body or b"").decode("utf-8")
+            if "grant_type=refresh_token" in form_str:
+                payload = {
+                    "access_token": "psn_refreshed_access_tok",
+                    "expires_in": 3600,
+                    "refresh_token": "psn_refresh_tok_v2",
+                    "refresh_token_expires_in": 5184000,
+                }
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+            payload = {
+                "access_token": "psn_initial_access_tok",
+                "expires_in": 3600,
+                "refresh_token": "psn_refresh_tok_v1",
+                "refresh_token_expires_in": 5184000,
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "m.np.playstation.com/api/gamelist/v2/users/me/titles" in url:
+            payload = {
+                "titles": [
+                    {
+                        "titleId": "PPSA01491_00",
+                        "name": "Astro's Playroom",
+                        "category": "ps5_native_game",
+                        "playDuration": self.ps5_play_duration,
+                        "lastPlayedDateTime": "2026-12-20T10:00:00Z",
+                        "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/astro.png",
+                    }
+                ],
+                "nextOffset": None,
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "m.np.playstation.com/api/trophy/v1/users/me/trophyTitles" in url:
+            payload = {
+                "trophyTitles": [
+                    {
+                        "npCommunicationId": "NPWR20188_00",
+                        "trophyTitleName": "ASTRO's PLAYROOM",
+                        "trophyTitlePlatform": "PS5",
+                        "trophyTitleIconUrl": "https://image.api.playstation.com/trophy/astro.png",
+                        "progress": 100,
+                        "earnedTrophies": {"platinum": 1, "gold": 2, "silver": 13, "bronze": 30},
+                        "definedTrophies": {"platinum": 1, "gold": 2, "silver": 13, "bronze": 30},
+                        "lastUpdatedDateTime": "2026-12-20T09:50:00Z",
+                    },
+                    {
+                        "npCommunicationId": "NPWR11111_00",
+                        "trophyTitleName": "Bloodborne",
+                        "trophyTitlePlatform": "PS4",
+                        "trophyTitleIconUrl": "https://image.api.playstation.com/trophy/bb.png",
+                        "progress": 65,
+                        "earnedTrophies": {"platinum": 0, "gold": 3, "silver": 8, "bronze": 14},
+                        "definedTrophies": {"platinum": 1, "gold": 6, "silver": 7, "bronze": 20},
+                        "lastUpdatedDateTime": "2026-11-01T12:00:00Z",
+                    },
+                ],
+                "nextOffset": None,
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+        # --- Exophase mock endpoints ---
+        if "www.exophase.com/user/patrick_ns/" in url:
+            html = "<html><script>window.playerProfileId = 987654;</script></html>"
+            return 200, {"content-type": "text/html"}, html.encode("utf-8")
+        if "api.exophase.com/public/player/987654/games" in url:
+            if "page=2" in url:
+                payload = {
+                    "totalPages": 2.0,
+                    "games": [
+                        {
+                            "master_id": 55002,
+                            "environment": "nintendo",
+                            "meta": {
+                                "title": "The Legend of Zelda: Ocarina of Time",
+                                "platforms": [{"name": "Nintendo Switch 2"}],
+                                "images": {"l": "https://media.exophase.com/nintendo/oot.jpg"},
+                            },
+                            "playtimeUnits": {"hours": 32, "minutes": 15},
+                            "lastplayed": 1766100000,
+                        },
+                        {
+                            "master_id": 99999,
+                            "environment": "steam",
+                            "meta": {"title": "Should Be Ignored Steam Game"},
+                            "playtime": 10,
+                        },
+                    ],
+                }
+            else:
+                payload = {
+                    "totalPages": 2.0,
+                    "games": [
+                        {
+                            "master_id": 55001,
+                            "environment": "nintendo",
+                            "meta": {
+                                "title": "Super Mario Odyssey",
+                                "platforms": [{"name": "Nintendo Switch"}],
+                                "images": {"m": "https://media.exophase.com/nintendo/smo.jpg"},
+                            },
+                            "playtime": 25.5,
+                            "lastplayed": 1765900000,
+                        }
+                    ],
+                }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+        return 404, {}, b""
+
+    def request(self, method: str, path: str, body=None, cookie: str | None = None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        headers = {}
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if cookie:
+            headers["Cookie"] = cookie
+        conn.request(method, path, body=payload, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        resp_headers = dict(resp.getheaders())
+        conn.close()
+        return resp.status, resp_headers, raw
+
+    def login_cookie(self) -> str:
+        st, headers, _ = self.request("POST", "/api/login", {"passcode": "test-secret-2026"})
+        self.assertEqual(st, 200)
+        return headers["Set-Cookie"].split(";", 1)[0]
+
+    def test_library_auth_sync_manual_and_backup(self) -> None:
+        # 1. All new library endpoints enforce private auth gate
+        for m, p in (
+            ("GET", "/api/library"),
+            ("GET", "/api/library/config"),
+            ("POST", "/api/library/config"),
+            ("POST", "/api/library/sync"),
+            ("POST", "/api/library/games"),
+            ("PATCH", "/api/library/games/steam:1245620"),
+            ("DELETE", "/api/library/games/steam:1245620"),
+        ):
+            st, headers, _ = self.request(m, p, {} if m in ("POST", "PATCH") else None)
+            self.assertEqual(st, 401, f"{m} {p} should require auth")
+            self.assertEqual(headers.get("Cache-Control"), "no-store")
+
+        cookie = self.login_cookie()
+
+        # 2. Save Steam, PS5, NS config & verify secrets are strictly masked
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/config",
+            {
+                "autoSync": {"enabled": True, "intervalHours": 6},
+                "steam": {
+                    "enabled": True,
+                    "autoSync": True,
+                    "apiKey": "SECRET_STEAM_KEY_9999AABB",
+                    "steamId": "https://steamcommunity.com/id/patrick",
+                    "syncAchievements": True,
+                    "achievementLimit": 10,
+                },
+                "ps5": {
+                    "enabled": True,
+                    "autoSync": True,
+                    "npsso": "NPSSO_VALID_64_CHARS_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+                    "includePs4": True,
+                },
+                "ns": {
+                    "enabled": True,
+                    "autoSync": False,
+                    "exophaseUsername": "https://www.exophase.com/user/patrick_ns/",
+                },
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        text_resp = raw.decode("utf-8")
+        self.assertNotIn("SECRET_STEAM_KEY_9999AABB", text_resp)
+        self.assertNotIn("NPSSO_VALID_64_CHARS", text_resp)
+        cfg_data = json.loads(raw)["config"]
+        self.assertTrue(cfg_data["steam"]["hasApiKey"])
+        self.assertEqual(cfg_data["steam"]["apiKeyMasked"], "SECR...AABB")
+        self.assertTrue(cfg_data["ps5"]["hasNpsso"])
+        self.assertEqual(cfg_data["ns"]["exophaseUsername"], "patrick_ns")
+
+        # 3. Run full sync across Steam, PS5, NS (Exophase)
+        st, headers, raw = self.request(
+            "POST", "/api/library/sync", {"providers": ["steam", "ps5", "ns"]}, cookie=cookie
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        sync_resp = json.loads(raw)
+        for p in ("steam", "ps5", "ns"):
+            self.assertTrue(sync_resp["results"][p]["ok"], f"{p} sync failed: {sync_resp['results'][p]}")
+
+        snap = sync_resp["snapshot"]
+        games_by_id = {g["id"]: g for g in snap["games"]}
+
+        # Verify Steam synced with achievements + resolved SteamID64
+        self.assertIn("steam:1245620", games_by_id)
+        er = games_by_id["steam:1245620"]
+        self.assertEqual(er["playtimeMinutes"], 6120)
+        self.assertEqual(er["achievementsEarned"], 3)
+        self.assertEqual(er["achievementsTotal"], 4)
+        self.assertEqual(er["trophyProgress"], 75)
+        self.assertEqual(snap["config"]["steam"]["steamId"], "76561198012345678")
+
+        # Verify PS5 synced with ISO-8601 playtime + merged Platinum trophies + unmatched PS4 trophy title
+        self.assertIn("ps5:PPSA01491_00", games_by_id)
+        astro = games_by_id["ps5:PPSA01491_00"]
+        self.assertEqual(astro["playtimeMinutes"], 2910)
+        self.assertEqual(astro["subPlatform"], "PS5")
+        self.assertEqual(astro["trophyProgress"], 100)
+        self.assertEqual(astro["trophies"]["platinum"], 1)
+        self.assertEqual(astro["status"], "platinum")
+        self.assertIn("ps5:np:NPWR11111_00", games_by_id)
+        self.assertTrue(snap["config"]["ps5"]["hasRefreshToken"])
+
+        # Verify NS Exophase synced across 2 float-paginated pages, ignoring non-Nintendo entries
+        self.assertIn("ns:exo:55001", games_by_id)
+        self.assertIn("ns:exo:55002", games_by_id)
+        self.assertNotIn("ns:exo:99999", games_by_id)
+        self.assertEqual(games_by_id["ns:exo:55001"]["playtimeMinutes"], 1530)
+        self.assertEqual(games_by_id["ns:exo:55001"]["subPlatform"], "Switch")
+        self.assertEqual(games_by_id["ns:exo:55002"]["playtimeMinutes"], 1935)
+        self.assertEqual(games_by_id["ns:exo:55002"]["subPlatform"], "Switch 2")
+        self.assertEqual(snap["config"]["ns"]["exophasePlayerId"], "987654")
+
+        # 4. Manual supplement for PS5 physical disc & NS Switch 2 game linked to guide
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/games",
+            {
+                "platform": "ps5",
+                "subPlatform": "PS5",
+                "title": "最终幻想7 重生",
+                "ownership": "physical",
+                "status": "backlog",
+                "playtimeHours": 0,
+                "notes": "港版实体盘未拆封",
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 201)
+        manual_ps5 = json.loads(raw)["game"]
+        self.assertEqual(manual_ps5["source"], "manual")
+        self.assertEqual(manual_ps5["ownership"], "physical")
+
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/games",
+            {
+                "platform": "ns",
+                "subPlatform": "Switch 2",
+                "title": "塞尔达传说：时之笛 重制版",
+                "ownership": "physical",
+                "status": "playing",
+                "playtimeHours": 12.5,
+                "guideId": "oot-switch2",
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 201)
+        manual_ns = json.loads(raw)["game"]
+        self.assertEqual(manual_ns["playtimeMinutes"], 750)
+        self.assertEqual(manual_ns["guideId"], "oot-switch2")
+
+        # Invalid guideId rejected
+        st, _, _ = self.request(
+            "POST",
+            "/api/library/games",
+            {"platform": "ns", "title": "Bad Guide", "guideId": "nonexistent-guide"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 400)
+
+        # 5. User edits synced PS5 title, ownership & notes -> re-sync preserves user edits while updating playtime!
+        st, _, raw = self.request(
+            "PATCH",
+            "/api/library/games/ps5%3APPSA01491_00",
+            {
+                "title": "宇宙机器人无线控制器使用指南",
+                "ownership": "physical",
+                "status": "completed",
+                "guideId": "oot-switch2",
+                "notes": "已通关并收集全彩蛋",
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+
+        # Expire access_token to verify refresh_token flow without calling oauth/authorize again
+        cfg_raw = self.app.library.config_store.load()
+        cfg_raw["ps5"]["access_token_expires_at"] = 1
+        self.app.library.config_store.save(cfg_raw)
+        self.ps5_play_duration = "PT55H0M0S"
+        calls_before = len(self.http_calls)
+
+        st, _, raw = self.request("POST", "/api/library/sync", {"providers": ["ps5"]}, cookie=cookie)
+        self.assertEqual(st, 200)
+        new_calls = self.http_calls[calls_before:]
+        self.assertFalse(any("oauth/authorize" in u for _, u in new_calls))
+        self.assertTrue(any("oauth/token" in u for _, u in new_calls))
+
+        updated_astro = {g["id"]: g for g in json.loads(raw)["snapshot"]["games"]}["ps5:PPSA01491_00"]
+        self.assertEqual(updated_astro["playtimeMinutes"], 3300)  # updated from PSN
+        self.assertEqual(updated_astro["title"], "宇宙机器人无线控制器使用指南")  # preserved!
+        self.assertEqual(updated_astro["ownership"], "physical")  # preserved!
+        self.assertEqual(updated_astro["status"], "completed")  # preserved!
+        self.assertEqual(updated_astro["guideId"], "oot-switch2")  # preserved!
+        self.assertEqual(updated_astro["notes"], "已通关并收集全彩蛋")  # preserved!
+
+        # 6. Exophase JSON paste fallback works cleanly
+        paste_json = json.dumps(
+            {
+                "games": [
+                    {
+                        "master_id": 77001,
+                        "environment": "nintendo",
+                        "meta": {"title": "Metroid Prime 4: Beyond", "platforms": ["Nintendo Switch 2"]},
+                        "playtime": "14h 30m",
+                    }
+                ]
+            }
+        )
+        st, _, raw = self.request(
+            "POST", "/api/library/import/exophase", {"rawText": paste_json}, cookie=cookie
+        )
+        self.assertEqual(st, 200)
+        imp_snap = json.loads(raw)["snapshot"]
+        imp_by_id = {g["id"]: g for g in imp_snap["games"]}
+        self.assertIn("ns:exo:77001", imp_by_id)
+        self.assertEqual(imp_by_id["ns:exo:77001"]["playtimeMinutes"], 870)
+        self.assertEqual(imp_by_id["ns:exo:77001"]["subPlatform"], "Switch 2")
+
+        # 7. Hide synced item & delete manual item
+        st, _, raw = self.request("DELETE", "/api/library/games/steam%3A367520", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["action"], "hidden")
+
+        st, _, raw = self.request(
+            "DELETE", f"/api/library/games/{manual_ps5['id']}", cookie=cookie
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["action"], "deleted")
+
+        # 8. Scheduler auto-sync respects interval & per-provider auto_sync flags
+        due_now = self.app.library.run_due_auto_syncs()
+        self.assertEqual(due_now, {})  # just synced, none due yet
+
+        # Backdate sync timestamps -> Steam & PS5 run, NS (auto_sync=False) skipped
+        with self.app.library.db._connect() as conn:
+            conn.execute("UPDATE library_sync_state SET last_sync_at = 1")
+        due_after = self.app.library.run_due_auto_syncs()
+        self.assertIn("steam", due_after)
+        self.assertIn("ps5", due_after)
+        self.assertNotIn("ns", due_after)
+
+        # 9. Export & Import v2 backup roundtrip preserves library games
+        st, _, raw = self.request("GET", "/api/export", cookie=cookie)
+        self.assertEqual(st, 200)
+        backup = json.loads(raw)
+        self.assertEqual(backup["version"], 2)
+        self.assertGreaterEqual(len(backup["libraryGames"]), 5)
+
+        st, _, raw = self.request("POST", "/api/import", backup, cookie=cookie)
+        self.assertEqual(st, 200)
+        imp_res = json.loads(raw)
+        self.assertGreaterEqual(imp_res["libraryImported"], 5)
 
 
 if __name__ == "__main__":

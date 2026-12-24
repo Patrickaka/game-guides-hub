@@ -10,6 +10,22 @@
     flushTimer: null,
     pollTimer: null,
     activeMapIdx: 0,
+    librarySummary: null,
+    library: {
+      loaded: false,
+      games: [],
+      syncState: {},
+      config: null,
+      stats: null,
+      syncingProviders: new Set(),
+      platformFilter: 'all',
+      statusFilter: 'all',
+      sourceFilter: 'all',
+      sort: 'recent',
+      search: '',
+      showHidden: false,
+      activeCfgTab: 'steam',
+    },
   };
 
   const $ = (id) => document.getElementById(id);
@@ -625,6 +641,24 @@
     });
   }
 
+  function updateTopNav(active) {
+    const gBtn = $('nav-guides');
+    const lBtn = $('nav-library');
+    if (gBtn) gBtn.classList.toggle('active', active !== 'library');
+    if (lBtn) lBtn.classList.toggle('active', active === 'library');
+  }
+
+  function updateLibraryNavBadge(total) {
+    const badge = $('nav-library-count');
+    if (!badge) return;
+    if (typeof total === 'number' && total > 0) {
+      badge.textContent = String(total);
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+
   // Render Home Shelf
   function renderHome() {
     state.currentGameId = null;
@@ -632,7 +666,9 @@
     stopPolling();
     $('view-home').classList.remove('hidden');
     $('view-game').classList.add('hidden');
+    if ($('view-library')) $('view-library').classList.add('hidden');
     $('btn-drawer').classList.add('hidden');
+    updateTopNav('guides');
     setHomeAmbient('default', '');
     renderHomeHeroMeta();
     renderHomeFilters();
@@ -1121,8 +1157,10 @@
   async function openGame(gameId, stageId) {
     state.currentGameId = gameId;
     $('view-home').classList.add('hidden');
+    if ($('view-library')) $('view-library').classList.add('hidden');
     $('view-game').classList.remove('hidden');
     $('btn-drawer').classList.remove('hidden');
+    updateTopNav('guides');
     const game = getGame(gameId);
     const sid = stageId || (game && game.publishedStages[0] ? game.publishedStages[0].id : null);
     if (sid) {
@@ -1172,12 +1210,1012 @@
     $('drawer-backdrop').classList.add('hidden');
   }
 
+  // =========================================================================
+  // Multi-Platform Game Library (Steam / PS5 auto-sync + NS Exophase + Manual)
+  // =========================================================================
+
+  const LIB_PLATFORMS = {
+    steam: { label: 'Steam', badge: 'Steam', defaultSub: 'Steam', defaultOwnership: 'digital' },
+    ps5: { label: 'PS5 / PlayStation', badge: 'PS5', defaultSub: 'PS5', defaultOwnership: 'physical' },
+    ns: { label: 'NS / Switch', badge: 'NS', defaultSub: 'Switch 2', defaultOwnership: 'physical' },
+  };
+  const LIB_STATUS_LABELS = {
+    playing: '正在玩',
+    backlog: '想玩 / 囤积',
+    completed: '已通关',
+    platinum: '100% / 白金',
+    dropped: '搁置',
+    wishlist: '愿望单',
+  };
+  const LIB_OWNERSHIP_LABELS = {
+    physical: '实体盘/卡带',
+    digital: '数字版',
+    subscription: '会员库',
+    unknown: '',
+  };
+  const LIB_SOURCE_LABELS = {
+    steam: 'Steam 同步',
+    psn: 'PSN 同步',
+    exophase: 'Exophase 中转',
+    manual: '手动补录',
+  };
+
+  function formatPlaytime(minutes) {
+    const m = Number(minutes) || 0;
+    if (m <= 0) return '未记录时长';
+    if (m < 60) return `${m} 分钟`;
+    const hours = m / 60;
+    return `${hours >= 100 ? Math.round(hours) : Math.round(hours * 10) / 10} 小时`;
+  }
+
+  function formatDateShort(tsMs) {
+    const ts = Number(tsMs) || 0;
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function formatRelativeTime(tsMs) {
+    const ts = Number(tsMs) || 0;
+    if (!ts) return '尚未同步';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 60) return '刚刚';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+    if (diffSec < 86400 * 30) return `${Math.floor(diffSec / 86400)} 天前`;
+    return formatDateShort(ts);
+  }
+
+  function showLibraryBanner(text, isError = false) {
+    const el = $('lib-sync-banner');
+    if (!el) return;
+    if (!text) {
+      el.classList.add('hidden');
+      el.textContent = '';
+      return;
+    }
+    el.textContent = text;
+    el.className = 'lib-banner' + (isError ? ' is-error' : '');
+  }
+
+  function applyLibrarySnapshot(snap) {
+    if (!snap) return;
+    state.library.loaded = true;
+    state.library.games = Array.isArray(snap.games) ? snap.games : [];
+    state.library.syncState = snap.syncState || {};
+    state.library.config = snap.config || null;
+    state.library.stats = snap.stats || null;
+    if (snap.stats) updateLibraryNavBadge(snap.stats.total);
+  }
+
+  function recomputeLocalLibraryStats() {
+    const visible = state.library.games.filter((g) => !g.hidden);
+    const byPlatform = { steam: 0, ps5: 0, ns: 0 };
+    const byStatus = { playing: 0, backlog: 0, completed: 0, platinum: 0, dropped: 0, wishlist: 0 };
+    let totalMinutes = 0;
+    let manual = 0;
+    visible.forEach((g) => {
+      if (byPlatform[g.platform] !== undefined) byPlatform[g.platform]++;
+      if (byStatus[g.status] !== undefined) byStatus[g.status]++;
+      totalMinutes += Number(g.playtimeMinutes) || 0;
+      if (g.source === 'manual') manual++;
+    });
+    state.library.stats = {
+      total: visible.length,
+      hidden: state.library.games.length - visible.length,
+      manual,
+      totalMinutes,
+      byPlatform,
+      byStatus,
+    };
+    updateLibraryNavBadge(visible.length);
+  }
+
+  async function loadLibrary() {
+    const res = await apiFetch('/api/library?includeHidden=1');
+    if (!res.ok) throw new Error('load_library_failed');
+    const snap = await res.json();
+    applyLibrarySnapshot(snap);
+    renderLibraryView();
+  }
+
+  async function openLibrary() {
+    state.currentGameId = null;
+    state.currentStageId = null;
+    stopPolling();
+    closeDrawer();
+    $('view-home').classList.add('hidden');
+    $('view-game').classList.add('hidden');
+    $('view-library').classList.remove('hidden');
+    $('btn-drawer').classList.add('hidden');
+    updateTopNav('library');
+    if (window.location.hash !== '#/library') {
+      window.location.hash = '#/library';
+    }
+    if (!state.library.loaded) {
+      $('lib-games-grid').innerHTML = '<div class="lib-empty"><p>正在加载多平台游戏库...</p></div>';
+    } else {
+      renderLibraryView();
+    }
+    try {
+      await loadLibrary();
+    } catch (_) {
+      showLibraryBanner('加载游戏库失败，请刷新重试。', true);
+    }
+  }
+
+  function renderLibraryStats() {
+    const el = $('lib-stats');
+    if (!el) return;
+    const stats = state.library.stats || { total: 0, manual: 0, totalMinutes: 0, byStatus: {} };
+    const totalHours = Math.round(((stats.totalMinutes || 0) / 60) * 10) / 10;
+    const playing = (stats.byStatus && stats.byStatus.playing) || 0;
+    const finished = ((stats.byStatus && stats.byStatus.completed) || 0) + ((stats.byStatus && stats.byStatus.platinum) || 0);
+    el.innerHTML = `
+      <div class="lib-stat-card">
+        <span class="lib-stat-label">库内游戏总数</span>
+        <div class="lib-stat-val">${stats.total || 0}<span class="lib-stat-sub">款（手动 ${stats.manual || 0}）</span></div>
+      </div>
+      <div class="lib-stat-card">
+        <span class="lib-stat-label">累计游玩时长</span>
+        <div class="lib-stat-val">${totalHours}<span class="lib-stat-sub">小时</span></div>
+      </div>
+      <div class="lib-stat-card">
+        <span class="lib-stat-label">正在游玩</span>
+        <div class="lib-stat-val">${playing}<span class="lib-stat-sub">款</span></div>
+      </div>
+      <div class="lib-stat-card">
+        <span class="lib-stat-label">通关 / 白金</span>
+        <div class="lib-stat-val">${finished}<span class="lib-stat-sub">款</span></div>
+      </div>
+    `;
+  }
+
+  function renderProvidersStrip() {
+    const strip = $('lib-providers-strip');
+    if (!strip) return;
+    const cfg = state.library.config || {};
+    const sState = state.library.syncState || {};
+    const stats = state.library.stats || { byPlatform: {} };
+    const globalAuto = !!(cfg.autoSync && cfg.autoSync.enabled);
+
+    const defs = [
+      { key: 'steam', name: 'Steam 官方 API', badge: 'Steam', allowManual: false },
+      { key: 'ps5', name: 'PS5 / PSN（支持补录）', badge: 'PS5', allowManual: true },
+      { key: 'ns', name: 'NS / Exophase（支持补录）', badge: 'NS', allowManual: true },
+    ];
+
+    strip.innerHTML = defs.map((d) => {
+      const pcfg = cfg[d.key] || {};
+      const pst = sState[d.key] || {};
+      const count = (stats.byPlatform && stats.byPlatform[d.key]) || 0;
+      const isSyncing = state.library.syncingProviders.has(d.key) || pst.status === 'syncing';
+      const configured = !!pcfg.configured;
+      const autoOn = globalAuto && !!pcfg.enabled && !!pcfg.autoSync && configured;
+
+      let metaClass = 'provider-meta';
+      let metaText = '尚未配置同步凭证，点击「设置」即可启用。';
+      if (isSyncing) {
+        metaText = '正在拉取最新游戏与游玩记录...';
+      } else if (pst.status === 'error' && pst.message) {
+        metaClass += ' is-error';
+        metaText = pst.message;
+      } else if (pst.lastSuccessAt) {
+        metaClass += ' is-ok';
+        metaText = `${pst.message || '同步完成'} · ${formatRelativeTime(pst.lastSuccessAt)}`;
+      } else if (configured) {
+        metaText = '已配置凭证，点击「同步」拉取游戏库。';
+      }
+
+      const tagHtml = autoOn
+        ? `<span class="provider-tag auto">自动同步 · 每${cfg.autoSync.intervalHours || 6}h</span>`
+        : `<span class="provider-tag">${configured ? '手动按需同步' : '未配置'}</span>`;
+
+      return `
+        <div class="provider-card">
+          <div class="provider-head">
+            <div class="provider-title-wrap">
+              <span class="provider-badge plat-${d.key}">${escapeHtml(d.badge)}</span>
+              <span class="provider-name">${escapeHtml(d.name)}</span>
+            </div>
+            <span class="provider-count">${count} 款</span>
+          </div>
+          <div class="${metaClass}">${escapeHtml(metaText)}</div>
+          <div class="provider-foot">
+            ${tagHtml}
+            <div class="provider-btns">
+              ${d.allowManual ? `<button type="button" class="mini-btn" data-quick-add="${d.key}">+ 补录</button>` : ''}
+              <button type="button" class="mini-btn" data-open-cfg="${d.key}">设置</button>
+              <button type="button" class="mini-btn mini-btn-primary" data-sync-one="${d.key}"${isSyncing ? ' disabled' : ''}>${isSyncing ? '同步中...' : '同步'}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    strip.querySelectorAll('[data-open-cfg]').forEach((btn) => {
+      btn.addEventListener('click', () => openLibrarySyncModal(btn.getAttribute('data-open-cfg')));
+    });
+    strip.querySelectorAll('[data-quick-add]').forEach((btn) => {
+      btn.addEventListener('click', () => openLibraryGameModal({ presetPlatform: btn.getAttribute('data-quick-add') }));
+    });
+    strip.querySelectorAll('[data-sync-one]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const prov = btn.getAttribute('data-sync-one');
+        const pcfg = (state.library.config || {})[prov] || {};
+        if (!pcfg.configured) {
+          openLibrarySyncModal(prov);
+          return;
+        }
+        triggerLibrarySync([prov]);
+      });
+    });
+  }
+
+  function renderLibraryPlatformTabs() {
+    const wrap = $('lib-platform-tabs');
+    if (!wrap) return;
+    const stats = state.library.stats || { total: 0, byPlatform: {} };
+    const tabs = [
+      { key: 'all', label: '全部平台', count: stats.total || 0 },
+      { key: 'steam', label: 'Steam', count: (stats.byPlatform && stats.byPlatform.steam) || 0 },
+      { key: 'ps5', label: 'PS5', count: (stats.byPlatform && stats.byPlatform.ps5) || 0 },
+      { key: 'ns', label: 'NS', count: (stats.byPlatform && stats.byPlatform.ns) || 0 },
+    ];
+    wrap.innerHTML = tabs.map((t) => `
+      <button
+        type="button"
+        role="tab"
+        aria-selected="${state.library.platformFilter === t.key ? 'true' : 'false'}"
+        class="filter-pill${state.library.platformFilter === t.key ? ' active' : ''}"
+        data-lib-plat="${t.key}"
+      >
+        <span>${escapeHtml(t.label)}</span>
+        <span class="filter-pill-count">${t.count}</span>
+      </button>
+    `).join('');
+    wrap.querySelectorAll('[data-lib-plat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.library.platformFilter = btn.getAttribute('data-lib-plat') || 'all';
+        renderLibraryPlatformTabs();
+        renderLibraryGrid();
+      });
+    });
+
+    const hiddenBtn = $('btn-lib-toggle-hidden');
+    if (hiddenBtn) {
+      const hiddenCount = (stats && stats.hidden) || 0;
+      hiddenBtn.textContent = state.library.showHidden ? `隐藏中 (${hiddenCount})` : `已隐藏 (${hiddenCount})`;
+      hiddenBtn.classList.toggle('active', state.library.showHidden);
+    }
+  }
+
+  function getFilteredLibraryGames() {
+    const lib = state.library;
+    const kw = (lib.search || '').trim().toLowerCase();
+    const list = lib.games.filter((g) => {
+      if (lib.showHidden) {
+        if (!g.hidden) return false;
+      } else if (g.hidden) {
+        return false;
+      }
+      if (lib.platformFilter !== 'all' && g.platform !== lib.platformFilter) return false;
+      if (lib.statusFilter !== 'all' && g.status !== lib.statusFilter) return false;
+      if (lib.sourceFilter === 'manual' && g.source !== 'manual') return false;
+      if (lib.sourceFilter === 'synced' && g.source === 'manual') return false;
+      if (lib.sourceFilter === 'physical' && g.ownership !== 'physical') return false;
+      if (lib.sourceFilter === 'guided' && !g.guideId) return false;
+      if (kw) {
+        const hay = `${g.title || ''} ${g.notes || ''} ${g.subPlatform || ''}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      if (lib.sort === 'playtime') {
+        return (b.playtimeMinutes || 0) - (a.playtimeMinutes || 0) || (b.lastPlayedAt || 0) - (a.lastPlayedAt || 0);
+      }
+      if (lib.sort === 'progress') {
+        return (b.trophyProgress ?? -1) - (a.trophyProgress ?? -1) || (b.playtimeMinutes || 0) - (a.playtimeMinutes || 0);
+      }
+      if (lib.sort === 'title') {
+        return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN');
+      }
+      if (lib.sort === 'updated') {
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      }
+      // default: recent
+      return (b.lastPlayedAt || 0) - (a.lastPlayedAt || 0) || (b.playtimeMinutes || 0) - (a.playtimeMinutes || 0) || (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+    return list;
+  }
+
+  function renderLibraryGrid() {
+    const grid = $('lib-games-grid');
+    if (!grid) return;
+    const items = getFilteredLibraryGames();
+
+    if (!items.length) {
+      const hasAny = state.library.games.some((g) => !g.hidden);
+      if (!hasAny && !state.library.showHidden) {
+        grid.innerHTML = `
+          <div class="lib-empty">
+            <h3>游戏库还是空的</h3>
+            <p>你可以先在「同步设置」里配置 Steam API Key、PS5 NPSSO 或 NS Exophase 账号自动拉取，也可以直接手动补录 PS5 实体盘与 NS 卡带。</p>
+            <div class="modal-actions" style="justify-content:center;">
+              <button type="button" class="primary-btn" id="btn-empty-settings">配置平台同步</button>
+              <button type="button" class="secondary-btn" id="btn-empty-add-ps5">+ 补录 PS5 游戏</button>
+              <button type="button" class="secondary-btn" id="btn-empty-add-ns">+ 补录 NS 游戏</button>
+            </div>
+          </div>
+        `;
+        if ($('btn-empty-settings')) $('btn-empty-settings').addEventListener('click', () => openLibrarySyncModal('steam'));
+        if ($('btn-empty-add-ps5')) $('btn-empty-add-ps5').addEventListener('click', () => openLibraryGameModal({ presetPlatform: 'ps5' }));
+        if ($('btn-empty-add-ns')) $('btn-empty-add-ns').addEventListener('click', () => openLibraryGameModal({ presetPlatform: 'ns' }));
+      } else {
+        grid.innerHTML = '<div class="lib-empty"><p>当前筛选条件下暂无匹配游戏。</p></div>';
+      }
+      return;
+    }
+
+    grid.innerHTML = '';
+    items.forEach((g) => {
+      const card = document.createElement('article');
+      card.className = 'lib-card' + (g.hidden ? ' is-hidden-item' : '');
+      const platMeta = LIB_PLATFORMS[g.platform] || { badge: g.platform.toUpperCase() };
+      const subLabel = g.subPlatform || platMeta.badge;
+      const ownLabel = LIB_OWNERSHIP_LABELS[g.ownership] || '';
+      const isManual = g.source === 'manual';
+      const fallbackText = (g.title || '').trim().slice(0, 12);
+
+      const coverHtml = g.coverUrl
+        ? `<img src="${escapeHtml(g.coverUrl)}" alt="${escapeHtml(g.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`
+        : `<span class="lib-cover-fallback">${escapeHtml(fallbackText)}</span>`;
+
+      let progressHtml = '';
+      if (g.trophyProgress !== null && g.trophyProgress !== undefined) {
+        const pct = Math.max(0, Math.min(100, Number(g.trophyProgress) || 0));
+        let detail = '';
+        if (g.trophies && typeof g.trophies === 'object') {
+          const t = g.trophies;
+          detail = `<span class="lib-trophy-pills">🏆${t.platinum || 0} 🥇${t.gold || 0} 🥈${t.silver || 0} 🥉${t.bronze || 0}</span>`;
+        } else if (g.achievementsTotal) {
+          detail = `<span>成就 ${g.achievementsEarned || 0}/${g.achievementsTotal}</span>`;
+        }
+        progressHtml = `
+          <div class="lib-trophy-row">
+            <div class="lib-trophy-head">
+              ${detail || '<span>奖杯 / 成就</span>'}
+              <strong>${pct}%</strong>
+            </div>
+            <div class="progress-track"><div class="progress-fill${pct === 100 ? ' done' : ''}" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      }
+
+      let guideHtml = '';
+      if (g.guideId) {
+        const linkedGuide = getGame(g.guideId);
+        if (linkedGuide) {
+          const curVer = isVersioned(linkedGuide) ? getCurrentVersionObj(linkedGuide) : null;
+          const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
+          guideHtml = `
+            <button type="button" class="lib-guide-link" data-open-guide="${escapeHtml(linkedGuide.id)}">
+              <span>📖 攻略：${escapeHtml(shortGameTitle(linkedGuide.meta.title))}</span>
+              <span>${comp.pct}% →</span>
+            </button>
+          `;
+        }
+      }
+
+      const lastPlayedText = g.lastPlayedAt ? `最近游玩 ${formatDateShort(g.lastPlayedAt)}` : (LIB_SOURCE_LABELS[g.source] || '');
+
+      card.innerHTML = `
+        <div class="lib-cover" data-plat="${escapeHtml(g.platform)}">
+          ${coverHtml}
+          <div class="lib-cover-top">
+            <div class="lib-chip-row">
+              <span class="provider-badge plat-${escapeHtml(g.platform)}">${escapeHtml(subLabel)}</span>
+              ${isManual ? '<span class="lib-chip lib-chip-manual">手动补录</span>' : ''}
+              ${ownLabel ? `<span class="lib-chip">${escapeHtml(ownLabel)}</span>` : ''}
+            </div>
+          </div>
+          <div class="lib-cover-bottom">
+            <span class="lib-playtime-badge">${escapeHtml(formatPlaytime(g.playtimeMinutes))}</span>
+          </div>
+        </div>
+        <div class="lib-card-body">
+          <h3 class="lib-card-title" title="${escapeHtml(g.title)}">${escapeHtml(g.title)}</h3>
+          <div class="lib-meta-line">
+            <span>${escapeHtml(lastPlayedText)}</span>
+            <span>${escapeHtml(LIB_SOURCE_LABELS[g.source] || '')}</span>
+          </div>
+          ${progressHtml}
+          ${g.notes ? `<p class="lib-notes">${escapeHtml(g.notes)}</p>` : ''}
+          ${guideHtml}
+          <div class="lib-card-foot">
+            <select class="lib-status-select" data-status-id="${escapeHtml(g.id)}" data-status="${escapeHtml(g.status)}" aria-label="修改游玩状态">
+              ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
+            </select>
+            <button type="button" class="mini-btn" data-edit-lib="${escapeHtml(g.id)}">编辑</button>
+          </div>
+        </div>
+      `;
+
+      // Graceful cover image fallback if external CDN fails
+      const img = card.querySelector('.lib-cover img');
+      if (img) {
+        img.addEventListener('error', () => {
+          const span = document.createElement('span');
+          span.className = 'lib-cover-fallback';
+          span.textContent = fallbackText;
+          img.replaceWith(span);
+        });
+      }
+
+      const guideBtn = card.querySelector('[data-open-guide]');
+      if (guideBtn) {
+        guideBtn.addEventListener('click', () => {
+          const gid = guideBtn.getAttribute('data-open-guide');
+          const target = getGame(gid);
+          if (target) openGame(target.id, getDefaultTargetStage(target));
+        });
+      }
+
+      const statusSel = card.querySelector('[data-status-id]');
+      if (statusSel) {
+        statusSel.addEventListener('change', async () => {
+          const nextStatus = statusSel.value;
+          statusSel.setAttribute('data-status', nextStatus);
+          const prevStatus = g.status;
+          g.status = nextStatus;
+          recomputeLocalLibraryStats();
+          renderLibraryStats();
+          try {
+            const res = await apiFetch(`/api/library/games/${encodeURIComponent(g.id)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: nextStatus }),
+            });
+            if (!res.ok) throw new Error('status_update_failed');
+            const data = await res.json();
+            if (data.game) Object.assign(g, data.game);
+          } catch (_) {
+            g.status = prevStatus;
+            statusSel.value = prevStatus;
+            statusSel.setAttribute('data-status', prevStatus);
+            recomputeLocalLibraryStats();
+            renderLibraryStats();
+            showLibraryBanner('状态保存失败，请检查网络连接。', true);
+          }
+        });
+      }
+
+      const editBtn = card.querySelector('[data-edit-lib]');
+      if (editBtn) {
+        editBtn.addEventListener('click', () => openLibraryGameModal({ game: g }));
+      }
+
+      grid.appendChild(card);
+    });
+  }
+
+  function renderLibraryView() {
+    renderLibraryStats();
+    renderProvidersStrip();
+    renderLibraryPlatformTabs();
+    renderLibraryGrid();
+  }
+
+  async function triggerLibrarySync(providers = null) {
+    const targets = providers && providers.length ? providers : ['steam', 'ps5', 'ns'];
+    targets.forEach((p) => state.library.syncingProviders.add(p));
+    const syncAllBtn = $('btn-lib-sync-all');
+    if (syncAllBtn) {
+      syncAllBtn.disabled = true;
+      syncAllBtn.textContent = '同步中...';
+    }
+    showLibraryBanner('正在连接平台拉取最新游戏库，请稍候...');
+    renderProvidersStrip();
+
+    try {
+      const res = await apiFetch('/api/library/sync', {
+        method: 'POST',
+        body: JSON.stringify(providers ? { providers } : {}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '同步请求失败');
+      if (data.snapshot) applyLibrarySnapshot(data.snapshot);
+      const results = data.results || {};
+      const entries = Object.entries(results);
+      if (!entries.length) {
+        showLibraryBanner('尚未启用任何已配置的平台同步，请先打开「同步设置」填写凭证。', true);
+      } else {
+        const msgs = entries.map(([p, r]) => {
+          const pname = (LIB_PLATFORMS[p] && LIB_PLATFORMS[p].badge) || p;
+          return r.ok ? `${pname}：${r.message}` : `${pname} 失败：${r.error}`;
+        });
+        const anyErr = entries.some(([, r]) => !r.ok);
+        showLibraryBanner(msgs.join(' ｜ '), anyErr);
+      }
+    } catch (err) {
+      showLibraryBanner(`同步失败：${err.message}`, true);
+    } finally {
+      targets.forEach((p) => state.library.syncingProviders.delete(p));
+      if (syncAllBtn) {
+        syncAllBtn.disabled = false;
+        syncAllBtn.textContent = '立即同步全部';
+      }
+      renderLibraryView();
+    }
+  }
+
+  // Manual Add / Edit Game Modal
+  function populateGuideSelect(selectedGuideId = '') {
+    const sel = $('lib-field-guide');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">不关联攻略</option>' + state.games.map((g) => (
+      `<option value="${escapeHtml(g.id)}"${g.id === selectedGuideId ? ' selected' : ''}>${escapeHtml(g.meta.title)}</option>`
+    )).join('');
+  }
+
+  function openLibraryGameModal({ presetPlatform = 'ps5', game = null } = {}) {
+    const isEdit = !!game;
+    const isManual = !game || game.source === 'manual';
+    const plat = game ? game.platform : (LIB_PLATFORMS[presetPlatform] ? presetPlatform : 'ps5');
+    const pMeta = LIB_PLATFORMS[plat] || LIB_PLATFORMS.ps5;
+
+    $('lib-game-modal-title').textContent = isEdit
+      ? (isManual ? '编辑手动补录游戏' : '编辑同步游戏信息')
+      : `手动补录 ${pMeta.badge} 游戏`;
+    $('lib-field-id').value = game ? game.id : '';
+    $('lib-field-source').value = game ? game.source : 'manual';
+    $('lib-field-platform').value = plat;
+    $('lib-field-platform').disabled = isEdit && !isManual;
+    $('lib-field-subplatform').value = game ? (game.subPlatform || '') : pMeta.defaultSub;
+    $('lib-field-title').value = game ? (game.title || '') : '';
+    $('lib-field-ownership').value = game ? (game.ownership || 'unknown') : pMeta.defaultOwnership;
+    $('lib-field-status').value = game ? (game.status || 'backlog') : 'backlog';
+    const hoursVal = game && game.playtimeMinutes ? String(Math.round((game.playtimeMinutes / 60) * 10) / 10) : '';
+    $('lib-field-hours').value = hoursVal;
+    $('lib-field-hours').dataset.initialHours = hoursVal;
+    $('lib-field-cover').value = game ? (game.coverUrl || '') : '';
+    $('lib-field-notes').value = game ? (game.notes || '') : '';
+    populateGuideSelect(game ? (game.guideId || '') : '');
+
+    const noteEl = $('lib-edit-source-note');
+    if (isEdit && !isManual) {
+      noteEl.textContent = `来源：${LIB_SOURCE_LABELS[game.source] || game.source}。你修改的中文名、拥有形式、状态、关联攻略和备注会自动锁定，后续平台同步不会被覆盖。`;
+      noteEl.classList.remove('hidden');
+    } else {
+      noteEl.classList.add('hidden');
+    }
+
+    const delBtn = $('btn-lib-game-delete');
+    const unhideBtn = $('btn-lib-game-unhide');
+    delBtn.classList.toggle('hidden', !isEdit);
+    if (isEdit) {
+      delBtn.textContent = isManual ? '删除此游戏' : (game.hidden ? '彻底删除' : '隐藏此游戏');
+    }
+    unhideBtn.classList.toggle('hidden', !(isEdit && !isManual && game.hidden));
+
+    const statusEl = $('lib-game-form-status');
+    statusEl.textContent = '';
+    statusEl.className = 'backup-status';
+    $('lib-game-modal').classList.remove('hidden');
+    setTimeout(() => $('lib-field-title').focus(), 20);
+  }
+
+  function closeLibraryGameModal() {
+    $('lib-game-modal').classList.add('hidden');
+  }
+
+  // Sync Settings Modal
+  function switchCfgTab(tabKey) {
+    state.library.activeCfgTab = tabKey;
+    document.querySelectorAll('[data-cfg-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-cfg-tab') === tabKey);
+    });
+    document.querySelectorAll('[data-cfg-pane]').forEach((pane) => {
+      pane.classList.toggle('hidden', pane.getAttribute('data-cfg-pane') !== tabKey);
+    });
+  }
+
+  function populateSyncModal(cfg) {
+    const c = cfg || {};
+    const au = c.autoSync || {};
+    const st = c.steam || {};
+    const ps = c.ps5 || {};
+    const ns = c.ns || {};
+
+    $('cfg-autosync-enabled').checked = au.enabled !== false;
+    $('cfg-autosync-interval').value = String(au.intervalHours || 6);
+
+    $('cfg-steam-enabled').checked = !!st.enabled;
+    $('cfg-steam-autosync').checked = st.autoSync !== false;
+    $('cfg-steam-achievements').checked = st.syncAchievements !== false;
+    $('cfg-steam-key').value = '';
+    $('cfg-steam-clear-key').checked = false;
+    $('cfg-steam-key-hint').textContent = st.hasApiKey ? `已保存 Key：${st.apiKeyMasked}（留空则保持不变）` : '尚未配置 Steam Web API Key';
+    $('cfg-steam-id').value = st.steamId || '';
+    $('cfg-steam-ach-limit').value = String(st.achievementLimit ?? 20);
+
+    $('cfg-ps5-enabled').checked = !!ps.enabled;
+    $('cfg-ps5-autosync').checked = ps.autoSync !== false;
+    $('cfg-ps5-ps4').checked = ps.includePs4 !== false;
+    $('cfg-ps5-npsso').value = '';
+    $('cfg-ps5-clear-npsso').checked = false;
+    $('cfg-ps5-npsso-hint').textContent = ps.hasNpsso ? `已保存 NPSSO：${ps.npssoMasked}（留空则保持不变）` : '尚未配置 PSN NPSSO';
+    if (ps.hasRefreshToken && ps.refreshTokenExpiresAt) {
+      const expMs = ps.refreshTokenExpiresAt * 1000;
+      const expired = expMs < Date.now();
+      $('cfg-ps5-token-info').textContent = expired
+        ? `Refresh Token 已于 ${formatDateShort(expMs)} 过期，请更新 NPSSO`
+        : `OAuth Refresh Token 有效至约 ${formatDateShort(expMs)}`;
+    } else {
+      $('cfg-ps5-token-info').textContent = '首次同步将自动把 NPSSO 换取为长期 Refresh Token';
+    }
+
+    $('cfg-ns-enabled').checked = !!ns.enabled;
+    $('cfg-ns-autosync').checked = !!ns.autoSync;
+    $('cfg-ns-username').value = ns.exophaseUsername || '';
+    $('cfg-ns-playerid').value = ns.exophasePlayerId || '';
+    $('cfg-ns-json-paste').value = '';
+  }
+
+  async function openLibrarySyncModal(tab = 'steam') {
+    const stEl = $('lib-sync-modal-status');
+    stEl.textContent = '';
+    stEl.className = 'backup-status';
+    switchCfgTab(tab || 'steam');
+    $('lib-sync-modal').classList.remove('hidden');
+    try {
+      const res = await apiFetch('/api/library/config');
+      if (res.ok) {
+        const data = await res.json();
+        state.library.config = data.config;
+        state.library.syncState = data.syncState || state.library.syncState;
+        populateSyncModal(data.config);
+      }
+    } catch (_) {
+      populateSyncModal(state.library.config);
+    }
+  }
+
+  function closeLibrarySyncModal() {
+    $('lib-sync-modal').classList.add('hidden');
+  }
+
+  function collectSyncConfigPayload() {
+    const steamPayload = {
+      enabled: $('cfg-steam-enabled').checked,
+      autoSync: $('cfg-steam-autosync').checked,
+      steamId: $('cfg-steam-id').value.trim(),
+      syncAchievements: $('cfg-steam-achievements').checked,
+      achievementLimit: Number($('cfg-steam-ach-limit').value) || 0,
+      clearApiKey: $('cfg-steam-clear-key').checked,
+    };
+    const newSteamKey = $('cfg-steam-key').value.trim();
+    if (newSteamKey) steamPayload.apiKey = newSteamKey;
+
+    const ps5Payload = {
+      enabled: $('cfg-ps5-enabled').checked,
+      autoSync: $('cfg-ps5-autosync').checked,
+      includePs4: $('cfg-ps5-ps4').checked,
+      clearNpsso: $('cfg-ps5-clear-npsso').checked,
+    };
+    const newNpsso = $('cfg-ps5-npsso').value.trim();
+    if (newNpsso) ps5Payload.npsso = newNpsso;
+
+    const nsPayload = {
+      enabled: $('cfg-ns-enabled').checked,
+      autoSync: $('cfg-ns-autosync').checked,
+      exophaseUsername: $('cfg-ns-username').value.trim(),
+      exophasePlayerId: $('cfg-ns-playerid').value.trim(),
+    };
+
+    return {
+      autoSync: {
+        enabled: $('cfg-autosync-enabled').checked,
+        intervalHours: Number($('cfg-autosync-interval').value) || 6,
+      },
+      steam: steamPayload,
+      ps5: ps5Payload,
+      ns: nsPayload,
+    };
+  }
+
+  async function saveSyncConfig(andSyncProvider = null) {
+    const stEl = $('lib-sync-modal-status');
+    stEl.className = 'backup-status';
+    stEl.textContent = andSyncProvider ? '正在保存配置并连接同步...' : '正在保存配置...';
+    const payload = collectSyncConfigPayload();
+    if (andSyncProvider && payload[andSyncProvider]) {
+      payload[andSyncProvider].enabled = true;
+    }
+    try {
+      const res = await apiFetch('/api/library/config', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '保存失败');
+      state.library.config = data.config;
+      state.library.syncState = data.syncState || state.library.syncState;
+      populateSyncModal(data.config);
+      renderProvidersStrip();
+
+      if (andSyncProvider) {
+        const sres = await apiFetch('/api/library/sync', {
+          method: 'POST',
+          body: JSON.stringify({ providers: [andSyncProvider] }),
+        });
+        const sdata = await sres.json();
+        if (!sres.ok) throw new Error(sdata.error || '同步失败');
+        if (sdata.snapshot) {
+          applyLibrarySnapshot(sdata.snapshot);
+          populateSyncModal(sdata.snapshot.config);
+          renderLibraryView();
+        }
+        const r = (sdata.results || {})[andSyncProvider];
+        if (r && r.ok) {
+          stEl.textContent = r.message;
+          showLibraryBanner(r.message, false);
+        } else {
+          stEl.className = 'backup-status is-error';
+          stEl.textContent = (r && r.error) || '同步失败';
+        }
+      } else {
+        stEl.textContent = '配置已安全保存。';
+      }
+    } catch (err) {
+      stEl.className = 'backup-status is-error';
+      stEl.textContent = `操作失败：${err.message}`;
+    }
+  }
+
+  function bindLibraryEvents() {
+    if ($('nav-guides')) {
+      $('nav-guides').addEventListener('click', () => {
+        window.location.hash = '';
+        renderHome();
+      });
+    }
+    if ($('nav-library')) {
+      $('nav-library').addEventListener('click', () => openLibrary());
+    }
+    if ($('btn-lib-sync-all')) {
+      $('btn-lib-sync-all').addEventListener('click', () => triggerLibrarySync(null));
+    }
+    if ($('btn-lib-add-ps5')) {
+      $('btn-lib-add-ps5').addEventListener('click', () => openLibraryGameModal({ presetPlatform: 'ps5' }));
+    }
+    if ($('btn-lib-add-ns')) {
+      $('btn-lib-add-ns').addEventListener('click', () => openLibraryGameModal({ presetPlatform: 'ns' }));
+    }
+    if ($('btn-lib-settings')) {
+      $('btn-lib-settings').addEventListener('click', () => openLibrarySyncModal('steam'));
+    }
+    if ($('lib-search')) {
+      $('lib-search').addEventListener('input', (e) => {
+        state.library.search = e.target.value;
+        renderLibraryGrid();
+      });
+    }
+    if ($('lib-status-filter')) {
+      $('lib-status-filter').addEventListener('change', (e) => {
+        state.library.statusFilter = e.target.value;
+        renderLibraryGrid();
+      });
+    }
+    if ($('lib-source-filter')) {
+      $('lib-source-filter').addEventListener('change', (e) => {
+        state.library.sourceFilter = e.target.value;
+        renderLibraryGrid();
+      });
+    }
+    if ($('lib-sort')) {
+      $('lib-sort').addEventListener('change', (e) => {
+        state.library.sort = e.target.value;
+        renderLibraryGrid();
+      });
+    }
+    if ($('btn-lib-toggle-hidden')) {
+      $('btn-lib-toggle-hidden').addEventListener('click', () => {
+        state.library.showHidden = !state.library.showHidden;
+        renderLibraryPlatformTabs();
+        renderLibraryGrid();
+      });
+    }
+
+    // Manual add/edit modal events
+    if ($('lib-field-platform')) {
+      $('lib-field-platform').addEventListener('change', (e) => {
+        if ($('lib-field-id').value) return;
+        const pMeta = LIB_PLATFORMS[e.target.value];
+        if (pMeta) {
+          $('lib-field-subplatform').value = pMeta.defaultSub;
+          $('lib-field-ownership').value = pMeta.defaultOwnership;
+        }
+      });
+    }
+    if ($('lib-game-modal-close')) $('lib-game-modal-close').addEventListener('click', closeLibraryGameModal);
+    if ($('btn-lib-game-cancel')) $('btn-lib-game-cancel').addEventListener('click', closeLibraryGameModal);
+    if ($('lib-game-modal')) {
+      $('lib-game-modal').addEventListener('click', (e) => {
+        if (e.target === $('lib-game-modal')) closeLibraryGameModal();
+      });
+    }
+    if ($('lib-game-form')) {
+      $('lib-game-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = $('lib-field-id').value.trim();
+        const hoursRaw = $('lib-field-hours').value.trim();
+        const initialHours = $('lib-field-hours').dataset.initialHours || '';
+        const payload = {
+          platform: $('lib-field-platform').value,
+          subPlatform: $('lib-field-subplatform').value.trim(),
+          title: $('lib-field-title').value.trim(),
+          ownership: $('lib-field-ownership').value,
+          status: $('lib-field-status').value,
+          guideId: $('lib-field-guide').value,
+          coverUrl: $('lib-field-cover').value.trim(),
+          notes: $('lib-field-notes').value.trim(),
+        };
+        if (!id || hoursRaw !== initialHours) {
+          payload.playtimeHours = hoursRaw === '' ? 0 : Number(hoursRaw);
+        }
+        const stEl = $('lib-game-form-status');
+        stEl.className = 'backup-status';
+        stEl.textContent = '正在保存...';
+        try {
+          const url = id ? `/api/library/games/${encodeURIComponent(id)}` : '/api/library/games';
+          const method = id ? 'PATCH' : 'POST';
+          const res = await apiFetch(url, { method, body: JSON.stringify(payload) });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || '保存失败');
+          if (id) {
+            const idx = state.library.games.findIndex((g) => g.id === id);
+            if (idx >= 0) state.library.games[idx] = data.game;
+          } else {
+            state.library.games.unshift(data.game);
+          }
+          recomputeLocalLibraryStats();
+          renderLibraryView();
+          closeLibraryGameModal();
+          showLibraryBanner(id ? `已更新「${data.game.title}」。` : `已手动补录「${data.game.title}」。`);
+        } catch (err) {
+          stEl.className = 'backup-status is-error';
+          stEl.textContent = `保存失败：${err.message}`;
+        }
+      });
+    }
+    if ($('btn-lib-game-delete')) {
+      $('btn-lib-game-delete').addEventListener('click', async () => {
+        const id = $('lib-field-id').value.trim();
+        const src = $('lib-field-source').value;
+        if (!id) return;
+        const target = state.library.games.find((g) => g.id === id);
+        const isManual = src === 'manual';
+        const isHard = isManual || (target && target.hidden);
+        const confirmMsg = isManual
+          ? '确认永久删除这条手动补录的游戏吗？'
+          : (target && target.hidden
+              ? '确认彻底删除这条记录吗？（下次同步若平台仍返回会再次出现）'
+              : '确认隐藏这款同步游戏吗？隐藏后下次同步也不会再显示，可在「已隐藏」列表中随时恢复。');
+        if (!window.confirm(confirmMsg)) return;
+        try {
+          const res = await apiFetch(`/api/library/games/${encodeURIComponent(id)}${isHard ? '?hard=1' : ''}`, {
+            method: 'DELETE',
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || '操作失败');
+          if (data.action === 'deleted') {
+            state.library.games = state.library.games.filter((g) => g.id !== id);
+          } else if (target) {
+            target.hidden = true;
+          }
+          recomputeLocalLibraryStats();
+          renderLibraryView();
+          closeLibraryGameModal();
+        } catch (err) {
+          const stEl = $('lib-game-form-status');
+          stEl.className = 'backup-status is-error';
+          stEl.textContent = `操作失败：${err.message}`;
+        }
+      });
+    }
+    if ($('btn-lib-game-unhide')) {
+      $('btn-lib-game-unhide').addEventListener('click', async () => {
+        const id = $('lib-field-id').value.trim();
+        if (!id) return;
+        try {
+          const res = await apiFetch(`/api/library/games/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ hidden: false }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || '操作失败');
+          const idx = state.library.games.findIndex((g) => g.id === id);
+          if (idx >= 0) state.library.games[idx] = data.game;
+          recomputeLocalLibraryStats();
+          renderLibraryView();
+          closeLibraryGameModal();
+        } catch (err) {
+          const stEl = $('lib-game-form-status');
+          stEl.className = 'backup-status is-error';
+          stEl.textContent = `恢复失败：${err.message}`;
+        }
+      });
+    }
+
+    // Sync settings modal events
+    document.querySelectorAll('[data-cfg-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchCfgTab(btn.getAttribute('data-cfg-tab')));
+    });
+    document.querySelectorAll('[data-save-sync]').forEach((btn) => {
+      btn.addEventListener('click', () => saveSyncConfig(btn.getAttribute('data-save-sync')));
+    });
+    if ($('btn-lib-cfg-save')) $('btn-lib-cfg-save').addEventListener('click', () => saveSyncConfig(null));
+    if ($('btn-lib-cfg-cancel')) $('btn-lib-cfg-cancel').addEventListener('click', closeLibrarySyncModal);
+    if ($('lib-sync-modal-close')) $('lib-sync-modal-close').addEventListener('click', closeLibrarySyncModal);
+    if ($('lib-sync-modal')) {
+      $('lib-sync-modal').addEventListener('click', (e) => {
+        if (e.target === $('lib-sync-modal')) closeLibrarySyncModal();
+      });
+    }
+    if ($('btn-import-exo-json')) {
+      $('btn-import-exo-json').addEventListener('click', async () => {
+        const rawText = $('cfg-ns-json-paste').value.trim();
+        const stEl = $('lib-sync-modal-status');
+        if (!rawText) {
+          stEl.className = 'backup-status is-error';
+          stEl.textContent = '请先粘贴 Exophase 接口返回的 JSON 内容。';
+          return;
+        }
+        stEl.className = 'backup-status';
+        stEl.textContent = '正在解析并导入 NS 游戏记录...';
+        try {
+          const res = await apiFetch('/api/library/import/exophase', {
+            method: 'POST',
+            body: JSON.stringify({ rawText }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || '导入失败');
+          if (data.snapshot) {
+            applyLibrarySnapshot(data.snapshot);
+            renderLibraryView();
+          }
+          $('cfg-ns-json-paste').value = '';
+          stEl.textContent = (data.result && data.result.message) || '导入成功。';
+          showLibraryBanner(stEl.textContent, false);
+        } catch (err) {
+          stEl.className = 'backup-status is-error';
+          stEl.textContent = `导入失败：${err.message}`;
+        }
+      });
+    }
+  }
+
   async function bootstrap() {
     initTheme();
+    bindLibraryEvents();
     const res = await apiFetch('/api/bootstrap');
     const data = await res.json();
     state.games = data.games || [];
+    state.librarySummary = data.librarySummary || null;
+    if (state.librarySummary && state.librarySummary.stats) {
+      updateLibraryNavBadge(state.librarySummary.stats.total);
+    }
 
+    if (window.location.hash === '#/library') {
+      await openLibrary();
+      return;
+    }
     const hashMatch = window.location.hash.match(/^#\/([a-z0-9_-]+)\/([a-zA-Z0-9_-]+)$/);
     if (hashMatch && getGame(hashMatch[1])) {
       await openGame(hashMatch[1], hashMatch[2]);
@@ -1237,7 +2275,8 @@
       const res = await apiFetch('/api/import', { method: 'POST', body: JSON.stringify(parsed) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || '导入失败');
-      $('backup-status').textContent = `已恢复 ${data.imported} 条进度，正在刷新...`;
+      const libCount = data.libraryImported ? `、${data.libraryImported} 款游戏库记录` : '';
+      $('backup-status').textContent = `已恢复 ${data.imported} 条进度${libCount}，正在刷新...`;
       setTimeout(() => window.location.reload(), 600);
     } catch (err) {
       $('backup-status').textContent = `导入失败：${err.message}`;
@@ -1258,6 +2297,41 @@
   window.addEventListener('online', () => {
     if (state.pendingUpdates.size > 0 && state.currentGameId) {
       flushUpdates(state.currentGameId);
+    }
+  });
+
+  window.addEventListener('hashchange', () => {
+    const h = window.location.hash;
+    if (h === '#/library') {
+      if ($('view-library') && $('view-library').classList.contains('hidden')) {
+        openLibrary();
+      }
+      return;
+    }
+    const hm = h.match(/^#\/([a-z0-9_-]+)\/([a-zA-Z0-9_-]+)$/);
+    if (hm && getGame(hm[1])) {
+      if (state.currentGameId !== hm[1] || state.currentStageId !== hm[2]) {
+        openGame(hm[1], hm[2]);
+      }
+      return;
+    }
+    if (!h || h === '#') {
+      if ($('view-home') && $('view-home').classList.contains('hidden')) {
+        renderHome();
+      }
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if ($('lightbox') && !$('lightbox').classList.contains('hidden')) {
+      $('lightbox').classList.add('hidden');
+    } else if ($('lib-game-modal') && !$('lib-game-modal').classList.contains('hidden')) {
+      closeLibraryGameModal();
+    } else if ($('lib-sync-modal') && !$('lib-sync-modal').classList.contains('hidden')) {
+      closeLibrarySyncModal();
+    } else if ($('backup-modal') && !$('backup-modal').classList.contains('hidden')) {
+      $('backup-modal').classList.add('hidden');
     }
   });
 

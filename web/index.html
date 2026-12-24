@@ -22,6 +22,17 @@
           </span>
           <span class="brand-title">Patrick 的冒险手札</span>
         </button>
+        <nav class="topbar-nav" aria-label="主导航">
+          <button id="nav-guides" class="nav-tab active" type="button">
+            <span class="nav-label-full">手札书架</span>
+            <span class="nav-label-short">手札</span>
+          </button>
+          <button id="nav-library" class="nav-tab" type="button">
+            <span class="nav-label-full">我的游戏库</span>
+            <span class="nav-label-short">游戏库</span>
+            <span id="nav-library-count" class="nav-tab-badge hidden">0</span>
+          </button>
+        </nav>
       </div>
       <div class="topbar-right">
         <span id="sync-pill" class="sync-pill" title="跨设备云端同步状态">已云端同步</span>
@@ -147,6 +158,295 @@
     <main class="reader-col">
       <article id="stage-article" class="stage-article"></article>
     </main>
+  </div>
+
+  <!-- 我的游戏库：Steam / PS5 自动同步 + NS (Exophase) + PS5/NS 手动补录 -->
+  <main id="view-library" class="container library-view hidden">
+    <section class="library-hero">
+      <div class="library-hero-main">
+        <div class="library-kicker">多平台游戏库 · 云端同步</div>
+        <h1>我的游戏库</h1>
+        <p class="library-desc">支持 Steam 与 PS5 后台定时自动同步、NS 通过 Exophase 中转同步，同时支持 PS5 实体盘与 NS 卡带/囤积游戏手动补录，并可一键关联本站 100% 全收集攻略。</p>
+        <div class="library-hero-actions">
+          <button id="btn-lib-sync-all" class="primary-btn" type="button">立即同步全部</button>
+          <button id="btn-lib-add-ps5" class="secondary-btn" type="button">+ 补录 PS5</button>
+          <button id="btn-lib-add-ns" class="secondary-btn" type="button">+ 补录 NS</button>
+          <button id="btn-lib-settings" class="secondary-btn" type="button">同步设置</button>
+        </div>
+      </div>
+      <div id="lib-stats" class="library-stats"></div>
+    </section>
+
+    <section id="lib-providers-strip" class="providers-strip" aria-label="各平台同步状态"></section>
+
+    <section class="library-toolbar">
+      <div id="lib-platform-tabs" class="shelf-filters" role="tablist" aria-label="按平台筛选"></div>
+      <div class="library-controls">
+        <input id="lib-search" class="lib-input lib-search" type="search" placeholder="搜索游戏名 / 备注..." aria-label="搜索游戏" />
+        <select id="lib-status-filter" class="lib-select" aria-label="按状态筛选">
+          <option value="all">全部状态</option>
+          <option value="playing">正在玩</option>
+          <option value="backlog">想玩 / 囤积</option>
+          <option value="completed">已通关</option>
+          <option value="platinum">100% / 白金</option>
+          <option value="dropped">搁置</option>
+          <option value="wishlist">愿望单</option>
+        </select>
+        <select id="lib-source-filter" class="lib-select" aria-label="按来源筛选">
+          <option value="all">全部来源</option>
+          <option value="synced">自动同步</option>
+          <option value="manual">手动补录</option>
+          <option value="physical">实体盘 / 卡带</option>
+          <option value="guided">已关联攻略</option>
+        </select>
+        <select id="lib-sort" class="lib-select" aria-label="排序方式">
+          <option value="recent">最近游玩</option>
+          <option value="playtime">游玩时长</option>
+          <option value="progress">奖杯 / 成就进度</option>
+          <option value="title">游戏名称</option>
+          <option value="updated">最近更新</option>
+        </select>
+        <button id="btn-lib-toggle-hidden" class="secondary-btn lib-hidden-btn" type="button" title="切换显示已隐藏的同步游戏">已隐藏 (0)</button>
+      </div>
+    </section>
+
+    <div id="lib-sync-banner" class="lib-banner hidden" role="status"></div>
+    <section id="lib-games-grid" class="lib-grid"></section>
+  </main>
+
+  <!-- 手动补录 / 编辑游戏弹窗 -->
+  <div id="lib-game-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lib-game-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <h3 id="lib-game-modal-title">手动补录游戏</h3>
+        <button id="lib-game-modal-close" class="icon-btn" type="button" aria-label="关闭弹窗">✕</button>
+      </div>
+      <form id="lib-game-form" class="lib-form">
+        <input id="lib-field-id" type="hidden" />
+        <input id="lib-field-source" type="hidden" value="manual" />
+        <div id="lib-edit-source-note" class="lib-form-note hidden"></div>
+
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>平台</span>
+            <select id="lib-field-platform" class="lib-select">
+              <option value="ps5">PS5 / PlayStation</option>
+              <option value="ns">NS / Nintendo Switch</option>
+              <option value="steam">Steam</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>机型 / 子平台</span>
+            <input id="lib-field-subplatform" class="lib-input" type="text" maxlength="40" placeholder="如 PS5 / PS4 / Switch 2 / Switch" list="lib-subplatform-list" />
+            <datalist id="lib-subplatform-list">
+              <option value="PS5"></option>
+              <option value="PS4"></option>
+              <option value="Switch 2"></option>
+              <option value="Switch"></option>
+              <option value="Steam"></option>
+            </datalist>
+          </label>
+        </div>
+
+        <label class="form-field">
+          <span>游戏名称 *</span>
+          <input id="lib-field-title" class="lib-input" type="text" maxlength="200" required placeholder="例如：塞尔达传说：旷野之息 / 战神：诸神黄昏" />
+        </label>
+
+        <div class="form-row-3">
+          <label class="form-field">
+            <span>拥有形式</span>
+            <select id="lib-field-ownership" class="lib-select">
+              <option value="physical">实体盘 / 卡带</option>
+              <option value="digital">数字版</option>
+              <option value="subscription">会员库</option>
+              <option value="unknown">未标注</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>游玩状态</span>
+            <select id="lib-field-status" class="lib-select">
+              <option value="backlog">想玩 / 囤积</option>
+              <option value="playing">正在玩</option>
+              <option value="completed">已通关</option>
+              <option value="platinum">100% / 白金</option>
+              <option value="dropped">搁置</option>
+              <option value="wishlist">愿望单</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>游玩时长（小时）</span>
+            <input id="lib-field-hours" class="lib-input" type="number" min="0" max="99999" step="0.5" placeholder="0" />
+          </label>
+        </div>
+
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>关联本站攻略（可选）</span>
+            <select id="lib-field-guide" class="lib-select">
+              <option value="">不关联攻略</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>封面图 URL（可选）</span>
+            <input id="lib-field-cover" class="lib-input" type="url" maxlength="1024" placeholder="https://..." />
+          </label>
+        </div>
+
+        <label class="form-field">
+          <span>备注（版本 / 借出 / DLC / 攻略计划等）</span>
+          <textarea id="lib-field-notes" class="lib-textarea" rows="3" maxlength="1000" placeholder="例如：日版卡带、含季票 DLC、准备二周目冲白金..."></textarea>
+        </label>
+
+        <div id="lib-game-form-status" class="backup-status"></div>
+
+        <div class="modal-actions modal-actions-split">
+          <div class="modal-actions">
+            <button id="btn-lib-game-delete" class="danger-btn hidden" type="button">删除</button>
+            <button id="btn-lib-game-unhide" class="secondary-btn hidden" type="button">恢复显示</button>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-lib-game-cancel" class="secondary-btn" type="button">取消</button>
+            <button id="btn-lib-game-save" class="primary-btn" type="submit">保存</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 多平台同步设置弹窗 -->
+  <div id="lib-sync-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lib-sync-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <h3 id="lib-sync-modal-title">平台同步设置</h3>
+        <button id="lib-sync-modal-close" class="icon-btn" type="button" aria-label="关闭设置">✕</button>
+      </div>
+      <p class="modal-desc">所有 API Key 与 NPSSO 仅保存在服务器私密数据目录（<code>0600</code>），绝不写入仓库或回传明文。留空密码框即保留已保存的凭证。</p>
+
+      <div class="sync-global-bar">
+        <label class="check-inline">
+          <input id="cfg-autosync-enabled" type="checkbox" checked />
+          <span>开启后台定时自动同步</span>
+        </label>
+        <label class="sync-interval-wrap">
+          <span>同步间隔</span>
+          <select id="cfg-autosync-interval" class="lib-select">
+            <option value="2">每 2 小时</option>
+            <option value="6">每 6 小时</option>
+            <option value="12">每 12 小时</option>
+            <option value="24">每 24 小时</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="sync-provider-tabs" role="tablist">
+        <button type="button" class="sync-ptab active" data-cfg-tab="steam">Steam（自动）</button>
+        <button type="button" class="sync-ptab" data-cfg-tab="ps5">PS5 / PSN（自动）</button>
+        <button type="button" class="sync-ptab" data-cfg-tab="ns">NS（Exophase 中转）</button>
+      </div>
+
+      <!-- Steam Config Pane -->
+      <section class="sync-pane" data-cfg-pane="steam">
+        <div class="sync-pane-checks">
+          <label class="check-inline"><input id="cfg-steam-enabled" type="checkbox" /><span>启用 Steam 同步</span></label>
+          <label class="check-inline"><input id="cfg-steam-autosync" type="checkbox" checked /><span>参与后台自动同步</span></label>
+          <label class="check-inline"><input id="cfg-steam-achievements" type="checkbox" checked /><span>同步最近游玩游戏成就</span></label>
+        </div>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>Steam Web API Key</span>
+            <input id="cfg-steam-key" class="lib-input" type="password" autocomplete="off" placeholder="输入新的 API Key（留空保持不变）" />
+            <small id="cfg-steam-key-hint" class="field-hint"></small>
+          </label>
+          <label class="form-field">
+            <span>SteamID64 或主页链接</span>
+            <input id="cfg-steam-id" class="lib-input" type="text" placeholder="如 76561198... 或 steamcommunity.com/id/xxx" />
+            <small class="field-hint">支持自动解析自定义主页名</small>
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>成就同步数量上限</span>
+            <input id="cfg-steam-ach-limit" class="lib-input" type="number" min="0" max="100" value="20" />
+            <small class="field-hint">按最近游玩排序拉取前 N 款游戏的成就</small>
+          </label>
+          <div class="form-field form-field-align-end">
+            <label class="check-inline"><input id="cfg-steam-clear-key" type="checkbox" /><span>清除已保存的 API Key</span></label>
+          </div>
+        </div>
+        <div class="sync-guide-box">
+          <strong>获取方式：</strong>在 <code>steamcommunity.com/dev/apikey</code> 免费注册 API Key，并将 Steam 隐私设置中的「游戏详情」设为公开。
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="primary-btn" data-save-sync="steam">保存并立即同步 Steam</button>
+        </div>
+      </section>
+
+      <!-- PS5 / PSN Config Pane -->
+      <section class="sync-pane hidden" data-cfg-pane="ps5">
+        <div class="sync-pane-checks">
+          <label class="check-inline"><input id="cfg-ps5-enabled" type="checkbox" /><span>启用 PS5 (PSN) 同步</span></label>
+          <label class="check-inline"><input id="cfg-ps5-autosync" type="checkbox" checked /><span>参与后台自动同步</span></label>
+          <label class="check-inline"><input id="cfg-ps5-ps4" type="checkbox" checked /><span>同时包含 PS4 游戏记录</span></label>
+        </div>
+        <label class="form-field">
+          <span>PSN 64 位 NPSSO Token</span>
+          <input id="cfg-ps5-npsso" class="lib-input" type="password" autocomplete="off" placeholder="输入新的 64 位 NPSSO（留空保持不变）" />
+          <small id="cfg-ps5-npsso-hint" class="field-hint"></small>
+        </label>
+        <div class="form-row-2">
+          <div id="cfg-ps5-token-info" class="field-hint"></div>
+          <div class="form-field-align-end">
+            <label class="check-inline"><input id="cfg-ps5-clear-npsso" type="checkbox" /><span>清除已保存的 PSN 凭证</span></label>
+          </div>
+        </div>
+        <div class="sync-guide-box">
+          <strong>获取方式：</strong>1) 浏览器登录 <code>playstation.com</code>；2) 同浏览器打开 <code>ca.account.sony.com/api/v1/ssocookie</code> 复制 <code>npsso</code> 的 64 位字符串。会自动换取约 60 天有效的 Refresh Token，过期后再换一次即可。未插盘实体游戏可用「+ 补录 PS5」录入。
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="primary-btn" data-save-sync="ps5">保存并立即同步 PS5</button>
+        </div>
+      </section>
+
+      <!-- NS / Exophase Config Pane -->
+      <section class="sync-pane hidden" data-cfg-pane="ns">
+        <div class="sync-pane-checks">
+          <label class="check-inline"><input id="cfg-ns-enabled" type="checkbox" /><span>启用 NS (Exophase) 同步</span></label>
+          <label class="check-inline"><input id="cfg-ns-autosync" type="checkbox" /><span>参与后台自动同步（建议按需手动同步）</span></label>
+        </div>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>Exophase 用户名或主页链接</span>
+            <input id="cfg-ns-username" class="lib-input" type="text" placeholder="如 Patrick 或 https://www.exophase.com/user/Patrick/" />
+          </label>
+          <label class="form-field">
+            <span>Exophase Player ID（可选）</span>
+            <input id="cfg-ns-playerid" class="lib-input" type="text" placeholder="纯数字 ID，留空将尝试自动解析" />
+          </label>
+        </div>
+        <div class="sync-guide-box">
+          <strong>使用说明：</strong>在 Switch / Switch 2 主机中将「游玩记录」设为所有人可见，并绑定公开的 Exophase 账号。实体卡带或未启动过的囤积游戏可随时点击「+ 补录 NS」手动录入。
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="primary-btn" data-save-sync="ns">保存并立即同步 NS</button>
+        </div>
+
+        <details class="exo-fallback-box">
+          <summary>应急兜底：从浏览器粘贴 Exophase JSON 导入</summary>
+          <p class="field-hint">若云端服务器 IP 触发 Exophase 人机校验，可在本机浏览器打开 <code>https://api.exophase.com/public/player/&lt;PlayerID&gt;/games?page=1&amp;environment=nintendo</code>，全选复制 JSON 粘贴到下方即可直接导入：</p>
+          <textarea id="cfg-ns-json-paste" class="lib-textarea" rows="4" placeholder='{"games": [...]}'></textarea>
+          <div class="modal-actions" style="margin-top:8px;">
+            <button id="btn-import-exo-json" type="button" class="secondary-btn">导入 Exophase JSON</button>
+          </div>
+        </details>
+      </section>
+
+      <div id="lib-sync-modal-status" class="backup-status"></div>
+      <div class="modal-actions modal-actions-end" style="margin-top:12px;">
+        <button id="btn-lib-cfg-cancel" class="secondary-btn" type="button">关闭</button>
+        <button id="btn-lib-cfg-save" class="primary-btn" type="button">保存全部设置</button>
+      </div>
+    </div>
   </div>
 
   <!-- 图片全屏缩放灯箱 -->

@@ -31,6 +31,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+try:
+    from library_sync import LibrarySyncManager, PLATFORMS as LIBRARY_PLATFORMS, SyncError, default_http_request
+except ImportError:
+    from server.library_sync import LibrarySyncManager, PLATFORMS as LIBRARY_PLATFORMS, SyncError, default_http_request
+
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("image/avif", ".avif")
 
@@ -40,7 +45,7 @@ SAFE_ITEM_RE = re.compile(r"^[a-zA-Z0-9_.:-]{1,96}$")
 
 SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days persistent login
 PBKDF2_ITERATIONS = 260_000
-MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB
+MAX_BODY_BYTES = 2 * 1024 * 1024  # 2 MiB
 
 RATE_LIMIT_WINDOW = 600  # 10 minutes
 RATE_LIMIT_MAX_FAILS = 10
@@ -530,6 +535,8 @@ class GuideApp:
         data_dir: Path,
         secure_cookie: bool = True,
         initial_passcode: str | None = None,
+        http_req=None,
+        start_library_scheduler: bool = False,
     ) -> None:
         self.root_dir = root_dir.resolve()
         self.web_dir = self.root_dir / "web"
@@ -539,9 +546,18 @@ class GuideApp:
         self.secrets = SecretStore(self.data_dir / "secrets.json")
         self.secrets.ensure_initialized(initial_passcode)
         self.db = ProgressDB(self.data_dir / "progress.db")
+        self.library = LibrarySyncManager(
+            data_dir=self.data_dir,
+            db_path=self.db.db_path,
+            http_req=http_req or default_http_request,
+            start_scheduler=start_library_scheduler,
+        )
         self.limiter = RateLimiter()
         self.secure_cookie = secure_cookie
         self.cookie_name = "__Host-guide_session" if secure_cookie else "guide_session"
+
+    def close(self) -> None:
+        self.library.stop_scheduler()
 
 
 def make_handler(app: GuideApp):
@@ -603,6 +619,10 @@ def make_handler(app: GuideApp):
         ) -> None:
             body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self._send_bytes(status, body, "application/json; charset=utf-8", extra_headers=extra_headers)
+
+        def _send_unauthorized(self) -> None:
+            self.close_connection = True
+            self._send_json(401, {"error": "unauthorized"}, extra_headers=[("Connection", "close")])
 
         def _send_redirect(self, location: str, extra_headers: list[tuple[str, str]] | None = None) -> None:
             self.send_response(303)
@@ -785,7 +805,33 @@ def make_handler(app: GuideApp):
                             "lastUpdated": p.get("lastUpdated", 0),
                         }
                     )
-                self._send_json(200, {"games": out_games, "serverTime": now_ms()})
+                lib_snap = app.library.get_library_snapshot(include_hidden=False)
+                self._send_json(
+                    200,
+                    {
+                        "games": out_games,
+                        "librarySummary": {
+                            "stats": lib_snap["stats"],
+                            "syncState": lib_snap["syncState"],
+                        },
+                        "serverTime": now_ms(),
+                    },
+                )
+                return
+
+            if path == "/api/library":
+                include_hidden = qs.get("includeHidden", ["1"])[0] != "0"
+                self._send_json(200, app.library.get_library_snapshot(include_hidden=include_hidden))
+                return
+
+            if path == "/api/library/config":
+                self._send_json(
+                    200,
+                    {
+                        "config": app.library.config_store.public_summary(),
+                        "syncState": app.library.db.get_sync_state(),
+                    },
+                )
                 return
 
             m_game = re.match(r"^/api/games/([a-z0-9_-]+)$", path)
@@ -857,7 +903,10 @@ def make_handler(app: GuideApp):
                 return
 
             if path == "/api/export":
-                self._send_json(200, app.db.export_all())
+                exported = app.db.export_all()
+                exported["version"] = 2
+                exported["libraryGames"] = app.library.db.export_games()
+                self._send_json(200, exported)
                 return
 
             self._send_json(404, {"error": "not_found"})
@@ -902,7 +951,7 @@ def make_handler(app: GuideApp):
                 return
 
             if not self._is_authenticated():
-                self._send_json(401, {"error": "unauthorized"})
+                self._send_unauthorized()
                 return
 
             m_prog = re.match(r"^/api/progress/([a-z0-9_-]+)$", path)
@@ -946,9 +995,148 @@ def make_handler(app: GuideApp):
                 except ValueError as e:
                     self._send_json(400, {"error": str(e)})
                     return
-                self._send_json(200, {"ok": True, "imported": count})
+                lib_imported = 0
+                if isinstance(body.get("libraryGames"), list):
+                    lib_imported = app.library.db.import_games(body["libraryGames"])
+                self._send_json(200, {"ok": True, "imported": count, "libraryImported": lib_imported})
                 return
 
+            if path == "/api/library/config":
+                body = self._read_json_body()
+                if not body:
+                    self._send_json(400, {"error": "invalid_json"})
+                    return
+                app.library.config_store.update(body)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "config": app.library.config_store.public_summary(),
+                        "syncState": app.library.db.get_sync_state(),
+                    },
+                )
+                return
+
+            if path == "/api/library/sync":
+                body = self._read_json_body() or {}
+                raw_providers = body.get("providers")
+                providers = None
+                if isinstance(raw_providers, list):
+                    providers = [p for p in raw_providers if isinstance(p, str) and p in LIBRARY_PLATFORMS]
+                    if not providers:
+                        self._send_json(400, {"error": "invalid_providers"})
+                        return
+                results = app.library.sync_providers(providers)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "results": results,
+                        "snapshot": app.library.get_library_snapshot(include_hidden=True),
+                    },
+                )
+                return
+
+            if path == "/api/library/import/exophase":
+                body = self._read_json_body()
+                if not body:
+                    self._send_json(400, {"error": "invalid_json"})
+                    return
+                payload = body.get("payload")
+                if payload is None and isinstance(body.get("rawText"), str):
+                    try:
+                        payload = json.loads(body["rawText"])
+                    except Exception:
+                        self._send_json(400, {"error": "粘贴内容不是合法的 JSON 格式。"})
+                        return
+                if payload is None:
+                    payload = body
+                try:
+                    result = app.library.import_exophase_json(payload)
+                except SyncError as e:
+                    self._send_json(400, {"error": str(e)})
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "result": result,
+                        "snapshot": app.library.get_library_snapshot(include_hidden=True),
+                    },
+                )
+                return
+
+            if path == "/api/library/games":
+                body = self._read_json_body()
+                if not body:
+                    self._send_json(400, {"error": "invalid_json"})
+                    return
+                guide_id = str(body.get("guideId") or "").strip()
+                if guide_id and not app.content.get_game(guide_id):
+                    self._send_json(400, {"error": "guide_not_found"})
+                    return
+                try:
+                    created = app.library.db.create_manual_game(body)
+                except ValueError as e:
+                    self._send_json(400, {"error": str(e)})
+                    return
+                self._send_json(201, {"ok": True, "game": created})
+                return
+
+            m_lib_game = re.match(r"^/api/library/games/([^/]+)$", path)
+            if m_lib_game:
+                self._handle_update_library_game(m_lib_game.group(1))
+                return
+
+            self._send_json(404, {"error": "not_found"})
+
+        def _handle_update_library_game(self, item_id: str) -> None:
+            body = self._read_json_body()
+            if not body:
+                self._send_json(400, {"error": "invalid_json"})
+                return
+            guide_id = body.get("guideId")
+            if isinstance(guide_id, str) and guide_id.strip() and not app.content.get_game(guide_id.strip()):
+                self._send_json(400, {"error": "guide_not_found"})
+                return
+            try:
+                updated = app.library.db.update_game(item_id, body)
+            except ValueError as e:
+                self._send_json(400, {"error": str(e)})
+                return
+            if not updated:
+                self._send_json(404, {"error": "library_game_not_found"})
+                return
+            self._send_json(200, {"ok": True, "game": updated})
+
+        def do_PATCH(self) -> None:
+            if not self._is_authenticated():
+                self._send_unauthorized()
+                return
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            m_lib_game = re.match(r"^/api/library/games/([^/]+)$", path)
+            if m_lib_game:
+                self._handle_update_library_game(m_lib_game.group(1))
+                return
+            self._send_json(404, {"error": "not_found"})
+
+        def do_DELETE(self) -> None:
+            if not self._is_authenticated():
+                self._send_unauthorized()
+                return
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            qs = parse_qs(parsed.query)
+            m_lib_game = re.match(r"^/api/library/games/([^/]+)$", path)
+            if m_lib_game:
+                hard = qs.get("hard", ["0"])[0] == "1"
+                ok, action = app.library.db.delete_game(m_lib_game.group(1), hard=hard)
+                if not ok:
+                    self._send_json(404, {"error": "library_game_not_found"})
+                    return
+                self._send_json(200, {"ok": True, "action": action})
+                return
             self._send_json(404, {"error": "not_found"})
 
     return GuideRequestHandler
@@ -987,6 +1175,7 @@ def main() -> None:
         data_dir=data_dir,
         secure_cookie=not args.insecure_cookie,
         initial_passcode=os.environ.get("GUIDE_PASSCODE"),
+        start_library_scheduler=True,
     )
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(app))
     print(f"Game Guides Hub listening on http://{args.host}:{args.port} (root={app.root_dir}, data={app.data_dir})", flush=True)
@@ -995,6 +1184,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        app.close()
         httpd.server_close()
 
 

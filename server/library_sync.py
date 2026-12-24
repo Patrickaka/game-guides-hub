@@ -1,0 +1,2134 @@
+#!/usr/bin/env python3
+"""
+Multi-platform Game Library & Sync engine for Game Guides Hub.
+Zero external dependencies (Python 3.13 standard library + SQLite).
+
+Supports:
+- Steam auto-sync via official Steam Web API (owned games, playtime, recent played, optional achievements).
+- PS5 / PSN auto-sync via NPSSO -> OAuth access/refresh token + gamelist/v2 + trophy/v1 merge.
+- Nintendo Switch / Switch 2 sync via Exophase public JSON relay (plus browser JSON paste fallback).
+- Manual entry & editing for PS5, NS/NS2, and Steam (preserving manual edits across future auto-syncs).
+- Background auto-sync scheduler with per-provider toggles and interval control.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import json
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+
+PLATFORMS = ("steam", "ps5", "ns")
+SOURCES = ("steam", "psn", "exophase", "manual")
+OWNERSHIPS = ("digital", "physical", "subscription", "unknown")
+STATUSES = ("playing", "backlog", "completed", "platinum", "dropped", "wishlist")
+
+SAFE_LIB_ID_RE = re.compile(r"^[a-zA-Z0-9_.:-]{1,128}$")
+SAFE_GUIDE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+ISO_DURATION_RE = re.compile(
+    r"^P(?:(?P<days>\d+)D)?(?:T(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+(?:\.\d+)?)S)?)?$"
+)
+
+PSN_CLIENT_ID = "09515159-7237-4370-9b40-3806e67c0891"
+PSN_BASIC_AUTH = "Basic MDk1MTUxNTktNzIzNy00MzcwLTliNDAtMzgwNmU2N2MwODkxOnVjUGprYTV0bnRCMktxc1A="
+PSN_REDIRECT_URI = "com.scee.psxandroid.scecompcall://redirect"
+PSN_SCOPE = "psn:mobile.v2.core psn:clientapp"
+PSN_AUTHORIZE_URL = "https://ca.account.sony.com/api/authz/v3/oauth/authorize"
+PSN_TOKEN_URL = "https://ca.account.sony.com/api/authz/v3/oauth/token"
+PSN_GAMELIST_URL = "https://m.np.playstation.com/api/gamelist/v2/users/me/titles"
+PSN_TROPHY_URL = "https://m.np.playstation.com/api/trophy/v1/users/me/trophyTitles"
+
+STEAM_API_BASE = "https://api.steampowered.com"
+EXOPHASE_PROFILE_BASE = "https://www.exophase.com/user"
+EXOPHASE_API_BASE = "https://api.exophase.com/public/player"
+
+DEFAULT_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def mask_secret(val: str) -> str:
+    s = (val or "").strip()
+    if not s:
+        return ""
+    if len(s) <= 8:
+        return "*" * len(s)
+    return f"{s[:4]}...{s[-4:]}"
+
+
+def sanitize_http_url(url: str | None) -> str:
+    if not isinstance(url, str):
+        return ""
+    cleaned = url.strip()
+    if not cleaned:
+        return ""
+    parsed = urllib.parse.urlparse(cleaned)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+    return cleaned[:1024]
+
+
+def normalize_title(title: str) -> str:
+    s = (title or "").lower()
+    s = re.sub(r"[™®©]", "", s)
+    s = re.sub(r"\b(ps5|ps4|playstation\s*5|playstation\s*4|nintendo\s*switch\s*2?|switch\s*2?)\b", " ", s)
+    s = re.sub(r"[^0-9a-z\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+", "", s)
+    return s
+
+
+def parse_iso8601_duration_minutes(duration: str | None) -> int:
+    if not isinstance(duration, str) or not duration.strip():
+        return 0
+    m = ISO_DURATION_RE.match(duration.strip())
+    if not m:
+        return 0
+    days = int(m.group("days") or 0)
+    hours = int(m.group("hours") or 0)
+    minutes = int(m.group("minutes") or 0)
+    seconds = float(m.group("seconds") or 0.0)
+    total_sec = days * 86400 + hours * 3600 + minutes * 60 + seconds
+    return int(round(total_sec / 60.0))
+
+
+def parse_timestamp_ms(val: Any) -> int:
+    if val is None or val == "":
+        return 0
+    if isinstance(val, (int, float)):
+        num = int(val)
+        if num <= 0:
+            return 0
+        # Heuristic: < 10^11 is Unix seconds; otherwise milliseconds
+        return num * 1000 if num < 100_000_000_000 else num
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return 0
+        if s.isdigit():
+            return parse_timestamp_ms(int(s))
+        try:
+            iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+            dt = datetime.fromisoformat(iso)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return int(dt.timestamp() * 1000)
+        except ValueError:
+            return 0
+    return 0
+
+
+def parse_exophase_playtime_minutes(entry: dict[str, Any]) -> int:
+    """Parse Exophase playtime from playtimeUnits, numeric playtime, or string durations."""
+    units = entry.get("playtimeUnits")
+    if isinstance(units, dict):
+        try:
+            h = float(units.get("hours") or 0)
+            m = float(units.get("minutes") or 0)
+            d = float(units.get("days") or 0)
+            total = int(round(d * 1440 + h * 60 + m))
+            if total > 0:
+                return total
+        except (TypeError, ValueError):
+            pass
+
+    for key in ("playtime_minutes", "minutes_played", "playtimeMinutes"):
+        if entry.get(key) is not None:
+            try:
+                v = int(round(float(entry[key])))
+                if v > 0:
+                    return v
+            except (TypeError, ValueError):
+                pass
+
+    for key in ("playtime", "hours_played", "playtimeHours"):
+        raw = entry.get(key)
+        if raw is None or raw == "":
+            continue
+        if isinstance(raw, (int, float)):
+            val = float(raw)
+            if val <= 0:
+                continue
+            # Exophase API `playtime` is typically decimal hours (e.g. 42.5)
+            return int(round(val * 60))
+        if isinstance(raw, str):
+            s = raw.strip().lower()
+            if not s or s in ("0", "0h", "0m", "n/a", "-"):
+                continue
+            hm = re.search(r"(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours|小时)", s)
+            mm = re.search(r"(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes|分钟)", s)
+            if hm or mm:
+                hours = float(hm.group(1)) if hm else 0.0
+                mins = float(mm.group(1)) if mm else 0.0
+                return int(round(hours * 60 + mins))
+            try:
+                return int(round(float(s) * 60))
+            except ValueError:
+                pass
+    return 0
+
+
+class SyncError(RuntimeError):
+    """User-facing platform sync error."""
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def default_http_request(
+    method: str,
+    url: str,
+    headers: dict[str, str] | None = None,
+    body: bytes | None = None,
+    timeout: float = 20.0,
+    follow_redirects: bool = True,
+) -> tuple[int, dict[str, str], bytes]:
+    req_headers = {"User-Agent": DEFAULT_UA}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, data=body, headers=req_headers, method=method.upper())
+    opener = (
+        urllib.request.build_opener()
+        if follow_redirects
+        else urllib.request.build_opener(_NoRedirectHandler())
+    )
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", resp.getcode())
+            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+            return int(status), resp_headers, resp.read()
+    except urllib.error.HTTPError as e:
+        resp_headers = {k.lower(): v for k, v in (e.headers.items() if e.headers else [])}
+        try:
+            data = e.read()
+        except Exception:
+            data = b""
+        return int(e.code), resp_headers, data
+    except urllib.error.URLError as e:
+        raise SyncError(f"网络请求失败：{e.reason}") from e
+    except TimeoutError as e:
+        raise SyncError("网络请求超时，请稍后重试。") from e
+
+
+HttpCallable = Callable[
+    [str, str, dict[str, str] | None, bytes | None, float, bool],
+    tuple[int, dict[str, str], bytes],
+]
+
+
+def default_library_config() -> dict[str, Any]:
+    return {
+        "steam": {
+            "enabled": False,
+            "auto_sync": True,
+            "api_key": "",
+            "steam_id": "",
+            "sync_achievements": True,
+            "achievement_limit": 20,
+        },
+        "ps5": {
+            "enabled": False,
+            "auto_sync": True,
+            "npsso": "",
+            "access_token": "",
+            "access_token_expires_at": 0,
+            "refresh_token": "",
+            "refresh_token_expires_at": 0,
+            "include_ps4": True,
+        },
+        "ns": {
+            "enabled": False,
+            "auto_sync": False,
+            "exophase_username": "",
+            "exophase_player_id": "",
+        },
+        "auto_sync": {
+            "enabled": True,
+            "interval_hours": 6,
+        },
+        "updated_at": 0,
+    }
+
+
+class LibraryConfigStore:
+    """Stores platform sync credentials in data_dir/library_config.json (0600, never in Git)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data: dict[str, Any] | None = None
+
+    def _merge_defaults(self, raw: dict[str, Any]) -> dict[str, Any]:
+        base = default_library_config()
+        if not isinstance(raw, dict):
+            return base
+        for section in ("steam", "ps5", "ns", "auto_sync"):
+            if isinstance(raw.get(section), dict):
+                base[section].update(raw[section])
+        if isinstance(raw.get("updated_at"), (int, float)):
+            base["updated_at"] = int(raw["updated_at"])
+        return base
+
+    def load(self) -> dict[str, Any]:
+        with self._lock:
+            if self._data is not None:
+                return json.loads(json.dumps(self._data))
+            if self.path.is_file():
+                try:
+                    raw = json.loads(self.path.read_text(encoding="utf-8"))
+                except Exception:
+                    raw = {}
+                self._data = self._merge_defaults(raw)
+            else:
+                self._data = default_library_config()
+            return json.loads(json.dumps(self._data))
+
+    def save(self, data: dict[str, Any]) -> dict[str, Any]:
+        merged = self._merge_defaults(data)
+        merged["updated_at"] = now_ms()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(self.path)
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
+        with self._lock:
+            self._data = merged
+            return json.loads(json.dumps(merged))
+
+    def update(self, patch: dict[str, Any]) -> dict[str, Any]:
+        cfg = self.load()
+
+        if isinstance(patch.get("steam"), dict):
+            sp = patch["steam"]
+            st = cfg["steam"]
+            if isinstance(sp.get("enabled"), bool):
+                st["enabled"] = sp["enabled"]
+            if isinstance(sp.get("autoSync"), bool):
+                st["auto_sync"] = sp["autoSync"]
+            elif isinstance(sp.get("auto_sync"), bool):
+                st["auto_sync"] = sp["auto_sync"]
+            if sp.get("clearApiKey"):
+                st["api_key"] = ""
+            elif isinstance(sp.get("apiKey"), str) and sp["apiKey"].strip():
+                st["api_key"] = sp["apiKey"].strip()
+            if isinstance(sp.get("steamId"), str):
+                st["steam_id"] = sp["steamId"].strip()
+            if isinstance(sp.get("syncAchievements"), bool):
+                st["sync_achievements"] = sp["syncAchievements"]
+            if isinstance(sp.get("achievementLimit"), (int, float)):
+                st["achievement_limit"] = max(0, min(100, int(sp["achievementLimit"])))
+            # Auto-enable if both credentials are populated and enabled wasn't explicitly set False
+            if "enabled" not in sp and st["api_key"] and st["steam_id"]:
+                st["enabled"] = True
+
+        if isinstance(patch.get("ps5"), dict):
+            pp = patch["ps5"]
+            ps = cfg["ps5"]
+            if isinstance(pp.get("enabled"), bool):
+                ps["enabled"] = pp["enabled"]
+            if isinstance(pp.get("autoSync"), bool):
+                ps["auto_sync"] = pp["autoSync"]
+            elif isinstance(pp.get("auto_sync"), bool):
+                ps["auto_sync"] = pp["auto_sync"]
+            if pp.get("clearNpsso"):
+                ps["npsso"] = ""
+                ps["access_token"] = ""
+                ps["access_token_expires_at"] = 0
+                ps["refresh_token"] = ""
+                ps["refresh_token_expires_at"] = 0
+            elif isinstance(pp.get("npsso"), str) and pp["npsso"].strip():
+                new_npsso = pp["npsso"].strip()
+                if new_npsso != ps.get("npsso"):
+                    ps["npsso"] = new_npsso
+                    # New NPSSO invalidates old OAuth tokens
+                    ps["access_token"] = ""
+                    ps["access_token_expires_at"] = 0
+                    ps["refresh_token"] = ""
+                    ps["refresh_token_expires_at"] = 0
+            if isinstance(pp.get("includePs4"), bool):
+                ps["include_ps4"] = pp["includePs4"]
+            if "enabled" not in pp and (ps["npsso"] or ps["refresh_token"]):
+                ps["enabled"] = True
+
+        if isinstance(patch.get("ns"), dict):
+            np_ = patch["ns"]
+            ns = cfg["ns"]
+            if isinstance(np_.get("enabled"), bool):
+                ns["enabled"] = np_.get("enabled")
+            if isinstance(np_.get("autoSync"), bool):
+                ns["auto_sync"] = np_["autoSync"]
+            elif isinstance(np_.get("auto_sync"), bool):
+                ns["auto_sync"] = np_["auto_sync"]
+            if isinstance(np_.get("exophaseUsername"), str):
+                uname = extract_exophase_username(np_["exophaseUsername"])
+                if uname != ns.get("exophase_username") and not np_.get("exophasePlayerId"):
+                    # Username changed: clear cached player_id so it re-resolves
+                    ns["exophase_player_id"] = ""
+                ns["exophase_username"] = uname
+            if isinstance(np_.get("exophasePlayerId"), str):
+                pid = re.sub(r"\D+", "", np_["exophasePlayerId"].strip())
+                ns["exophase_player_id"] = pid
+            if "enabled" not in np_ and (ns["exophase_username"] or ns["exophase_player_id"]):
+                ns["enabled"] = True
+
+        if isinstance(patch.get("autoSync"), dict):
+            ap = patch["autoSync"]
+            if isinstance(ap.get("enabled"), bool):
+                cfg["auto_sync"]["enabled"] = ap["enabled"]
+            if isinstance(ap.get("intervalHours"), (int, float)):
+                cfg["auto_sync"]["interval_hours"] = max(1, min(168, int(ap["intervalHours"])))
+
+        return self.save(cfg)
+
+    def public_summary(self) -> dict[str, Any]:
+        """Returns masked, client-safe view of config (never raw keys or tokens)."""
+        cfg = self.load()
+        st = cfg["steam"]
+        ps = cfg["ps5"]
+        ns = cfg["ns"]
+        au = cfg["auto_sync"]
+        return {
+            "steam": {
+                "enabled": bool(st.get("enabled")),
+                "autoSync": bool(st.get("auto_sync", True)),
+                "configured": bool(st.get("api_key") and st.get("steam_id")),
+                "hasApiKey": bool(st.get("api_key")),
+                "apiKeyMasked": mask_secret(st.get("api_key", "")),
+                "steamId": st.get("steam_id", ""),
+                "syncAchievements": bool(st.get("sync_achievements", True)),
+                "achievementLimit": int(st.get("achievement_limit", 20)),
+            },
+            "ps5": {
+                "enabled": bool(ps.get("enabled")),
+                "autoSync": bool(ps.get("auto_sync", True)),
+                "configured": bool(ps.get("npsso") or ps.get("refresh_token")),
+                "hasNpsso": bool(ps.get("npsso")),
+                "npssoMasked": mask_secret(ps.get("npsso", "")),
+                "hasRefreshToken": bool(ps.get("refresh_token")),
+                "refreshTokenExpiresAt": int(ps.get("refresh_token_expires_at") or 0),
+                "includePs4": bool(ps.get("include_ps4", True)),
+            },
+            "ns": {
+                "enabled": bool(ns.get("enabled")),
+                "autoSync": bool(ns.get("auto_sync", False)),
+                "configured": bool(ns.get("exophase_username") or ns.get("exophase_player_id")),
+                "exophaseUsername": ns.get("exophase_username", ""),
+                "exophasePlayerId": ns.get("exophase_player_id", ""),
+            },
+            "autoSync": {
+                "enabled": bool(au.get("enabled", True)),
+                "intervalHours": int(au.get("interval_hours", 6)),
+            },
+            "updatedAt": int(cfg.get("updated_at") or 0),
+        }
+
+
+def extract_exophase_username(raw: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    m = re.search(r"exophase\.com/(?:[a-z0-9_-]+/)?user/([^/?#]+)", s, re.IGNORECASE)
+    if m:
+        return urllib.parse.unquote(m.group(1)).strip()
+    return s.strip("/")
+
+
+def extract_steam_vanity(raw: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    m_id = re.search(r"steamcommunity\.com/profiles/(\d{17})", s, re.IGNORECASE)
+    if m_id:
+        return m_id.group(1)
+    m_vanity = re.search(r"steamcommunity\.com/id/([^/?#]+)", s, re.IGNORECASE)
+    if m_vanity:
+        return urllib.parse.unquote(m_vanity.group(1)).strip()
+    return s.strip("/")
+
+
+class LibraryDB:
+    """SQLite persistence for library_games & library_sync_state (shares progress.db)."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._init_schema()
+
+    @contextmanager
+    def _connect(self):
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _init_schema(self) -> None:
+        with self._lock, self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS library_games (
+                    id TEXT PRIMARY KEY,
+                    platform TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    external_id TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL,
+                    sub_platform TEXT NOT NULL DEFAULT '',
+                    ownership TEXT NOT NULL DEFAULT 'digital',
+                    status TEXT NOT NULL DEFAULT 'backlog',
+                    playtime_minutes INTEGER NOT NULL DEFAULT 0,
+                    last_played_at INTEGER NOT NULL DEFAULT 0,
+                    cover_url TEXT NOT NULL DEFAULT '',
+                    achievements_earned INTEGER,
+                    achievements_total INTEGER,
+                    trophy_progress INTEGER,
+                    trophies_json TEXT NOT NULL DEFAULT '',
+                    guide_id TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    manual_overrides TEXT NOT NULL DEFAULT '{}',
+                    hidden INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    synced_at INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_library_platform
+                    ON library_games (platform, hidden);
+                CREATE INDEX IF NOT EXISTS idx_library_source_ext
+                    ON library_games (source, external_id);
+                CREATE INDEX IF NOT EXISTS idx_library_last_played
+                    ON library_games (last_played_at DESC);
+
+                CREATE TABLE IF NOT EXISTS library_sync_state (
+                    provider TEXT PRIMARY KEY,
+                    last_sync_at INTEGER NOT NULL DEFAULT 0,
+                    last_success_at INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'idle',
+                    message TEXT NOT NULL DEFAULT '',
+                    synced_count INTEGER NOT NULL DEFAULT 0,
+                    added_count INTEGER NOT NULL DEFAULT 0,
+                    updated_count INTEGER NOT NULL DEFAULT 0
+                );
+                """
+            )
+            for provider in PLATFORMS:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO library_sync_state (provider)
+                    VALUES (?)
+                    """,
+                    (provider,),
+                )
+
+    def _row_to_dict(self, row: sqlite3.Row) -> dict[str, Any]:
+        trophies = None
+        if row["trophies_json"]:
+            try:
+                trophies = json.loads(row["trophies_json"])
+            except Exception:
+                trophies = None
+        overrides: dict[str, bool] = {}
+        if row["manual_overrides"]:
+            try:
+                parsed = json.loads(row["manual_overrides"])
+                if isinstance(parsed, dict):
+                    overrides = {str(k): bool(v) for k, v in parsed.items() if v}
+            except Exception:
+                overrides = {}
+        return {
+            "id": row["id"],
+            "platform": row["platform"],
+            "source": row["source"],
+            "externalId": row["external_id"],
+            "title": row["title"],
+            "subPlatform": row["sub_platform"],
+            "ownership": row["ownership"],
+            "status": row["status"],
+            "playtimeMinutes": int(row["playtime_minutes"] or 0),
+            "lastPlayedAt": int(row["last_played_at"] or 0),
+            "coverUrl": row["cover_url"] or "",
+            "achievementsEarned": row["achievements_earned"],
+            "achievementsTotal": row["achievements_total"],
+            "trophyProgress": row["trophy_progress"],
+            "trophies": trophies,
+            "guideId": row["guide_id"] or "",
+            "notes": row["notes"] or "",
+            "manualOverrides": overrides,
+            "hidden": bool(row["hidden"]),
+            "createdAt": int(row["created_at"] or 0),
+            "updatedAt": int(row["updated_at"] or 0),
+            "syncedAt": int(row["synced_at"] or 0),
+        }
+
+    def list_games(self, include_hidden: bool = True) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            sql = "SELECT * FROM library_games"
+            if not include_hidden:
+                sql += " WHERE hidden = 0"
+            sql += " ORDER BY last_played_at DESC, playtime_minutes DESC, updated_at DESC"
+            rows = conn.execute(sql).fetchall()
+            return [self._row_to_dict(r) for r in rows]
+
+    def get_game(self, item_id: str) -> dict[str, Any] | None:
+        if not isinstance(item_id, str) or not SAFE_LIB_ID_RE.match(item_id):
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM library_games WHERE id = ?", (item_id,)).fetchone()
+            return self._row_to_dict(row) if row else None
+
+    def get_sync_state(self) -> dict[str, dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM library_sync_state").fetchall()
+            out: dict[str, dict[str, Any]] = {}
+            for r in rows:
+                out[r["provider"]] = {
+                    "provider": r["provider"],
+                    "lastSyncAt": int(r["last_sync_at"] or 0),
+                    "lastSuccessAt": int(r["last_success_at"] or 0),
+                    "status": r["status"],
+                    "message": r["message"],
+                    "syncedCount": int(r["synced_count"] or 0),
+                    "addedCount": int(r["added_count"] or 0),
+                    "updatedCount": int(r["updated_count"] or 0),
+                }
+            for p in PLATFORMS:
+                out.setdefault(
+                    p,
+                    {
+                        "provider": p,
+                        "lastSyncAt": 0,
+                        "lastSuccessAt": 0,
+                        "status": "idle",
+                        "message": "",
+                        "syncedCount": 0,
+                        "addedCount": 0,
+                        "updatedCount": 0,
+                    },
+                )
+            return out
+
+    def set_sync_state(
+        self,
+        provider: str,
+        status: str,
+        message: str = "",
+        synced_count: int | None = None,
+        added_count: int | None = None,
+        updated_count: int | None = None,
+        mark_success: bool = False,
+    ) -> None:
+        ts = now_ms()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "SELECT * FROM library_sync_state WHERE provider = ?", (provider,)
+            ).fetchone()
+            last_success = ts if mark_success else (int(cur["last_success_at"]) if cur else 0)
+            sc = synced_count if synced_count is not None else (int(cur["synced_count"]) if cur else 0)
+            ac = added_count if added_count is not None else (int(cur["added_count"]) if cur else 0)
+            uc = updated_count if updated_count is not None else (int(cur["updated_count"]) if cur else 0)
+            conn.execute(
+                """
+                INSERT INTO library_sync_state (
+                    provider, last_sync_at, last_success_at, status, message,
+                    synced_count, added_count, updated_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(provider) DO UPDATE SET
+                    last_sync_at = excluded.last_sync_at,
+                    last_success_at = excluded.last_success_at,
+                    status = excluded.status,
+                    message = excluded.message,
+                    synced_count = excluded.synced_count,
+                    added_count = excluded.added_count,
+                    updated_count = excluded.updated_count
+                """,
+                (provider, ts, last_success, status, message[:500], sc, ac, uc),
+            )
+
+    def create_manual_game(self, payload: dict[str, Any]) -> dict[str, Any]:
+        platform = str(payload.get("platform") or "").strip().lower()
+        if platform not in PLATFORMS:
+            raise ValueError("platform must be one of steam, ps5, ns")
+        title = str(payload.get("title") or "").strip()
+        if not title or len(title) > 200:
+            raise ValueError("title is required (1-200 chars)")
+
+        default_sub = {"steam": "Steam", "ps5": "PS5", "ns": "Switch 2"}.get(platform, "")
+        sub_platform = str(payload.get("subPlatform") or default_sub).strip()[:40]
+        ownership = str(payload.get("ownership") or ("physical" if platform in ("ps5", "ns") else "digital")).strip().lower()
+        if ownership not in OWNERSHIPS:
+            ownership = "unknown"
+        status = str(payload.get("status") or "backlog").strip().lower()
+        if status not in STATUSES:
+            status = "backlog"
+
+        playtime_minutes = 0
+        if payload.get("playtimeMinutes") is not None:
+            try:
+                playtime_minutes = max(0, min(6_000_000, int(payload["playtimeMinutes"])))
+            except (TypeError, ValueError):
+                playtime_minutes = 0
+        elif payload.get("playtimeHours") is not None:
+            try:
+                playtime_minutes = max(0, min(6_000_000, int(round(float(payload["playtimeHours"]) * 60))))
+            except (TypeError, ValueError):
+                playtime_minutes = 0
+
+        last_played_at = parse_timestamp_ms(payload.get("lastPlayedAt"))
+        cover_url = sanitize_http_url(payload.get("coverUrl"))
+        guide_id = str(payload.get("guideId") or "").strip()
+        if guide_id and not SAFE_GUIDE_SLUG_RE.match(guide_id):
+            raise ValueError("invalid guideId")
+        notes = str(payload.get("notes") or "").strip()[:1000]
+
+        ts = now_ms()
+        item_id = f"manual:{platform}:{secrets.token_hex(6)}"
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO library_games (
+                    id, platform, source, external_id, title, sub_platform, ownership,
+                    status, playtime_minutes, last_played_at, cover_url,
+                    achievements_earned, achievements_total, trophy_progress, trophies_json,
+                    guide_id, notes, manual_overrides, hidden, created_at, updated_at, synced_at
+                ) VALUES (?, ?, 'manual', '', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, '', ?, ?, '{}', 0, ?, ?, 0)
+                """,
+                (
+                    item_id,
+                    platform,
+                    title,
+                    sub_platform,
+                    ownership,
+                    status,
+                    playtime_minutes,
+                    last_played_at,
+                    cover_url,
+                    guide_id,
+                    notes,
+                    ts,
+                    ts,
+                ),
+            )
+            row = conn.execute("SELECT * FROM library_games WHERE id = ?", (item_id,)).fetchone()
+            return self._row_to_dict(row)
+
+    def update_game(self, item_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+        if not isinstance(item_id, str) or not SAFE_LIB_ID_RE.match(item_id):
+            return None
+        ts = now_ms()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM library_games WHERE id = ?", (item_id,)).fetchone()
+            if not row:
+                return None
+
+            is_manual = row["source"] == "manual"
+            overrides: dict[str, bool] = {}
+            if row["manual_overrides"]:
+                try:
+                    parsed = json.loads(row["manual_overrides"])
+                    if isinstance(parsed, dict):
+                        overrides = {str(k): bool(v) for k, v in parsed.items() if v}
+                except Exception:
+                    overrides = {}
+
+            title = row["title"]
+            platform = row["platform"]
+            sub_platform = row["sub_platform"]
+            ownership = row["ownership"]
+            status = row["status"]
+            playtime_minutes = int(row["playtime_minutes"] or 0)
+            last_played_at = int(row["last_played_at"] or 0)
+            cover_url = row["cover_url"] or ""
+            guide_id = row["guide_id"] or ""
+            notes = row["notes"] or ""
+            hidden = int(row["hidden"] or 0)
+
+            if is_manual and isinstance(patch.get("platform"), str):
+                p = patch["platform"].strip().lower()
+                if p not in PLATFORMS:
+                    raise ValueError("invalid platform")
+                platform = p
+
+            if "title" in patch and isinstance(patch["title"], str):
+                new_title = patch["title"].strip()
+                if not new_title or len(new_title) > 200:
+                    raise ValueError("title must be 1-200 chars")
+                if new_title != title:
+                    title = new_title
+                    if not is_manual:
+                        overrides["title"] = True
+
+            if "subPlatform" in patch and isinstance(patch["subPlatform"], str):
+                new_sub = patch["subPlatform"].strip()[:40]
+                if new_sub != sub_platform:
+                    sub_platform = new_sub
+                    if not is_manual:
+                        overrides["sub_platform"] = True
+
+            if "ownership" in patch and isinstance(patch["ownership"], str):
+                ow = patch["ownership"].strip().lower()
+                if ow not in OWNERSHIPS:
+                    raise ValueError("invalid ownership")
+                if ow != ownership:
+                    ownership = ow
+                    if not is_manual:
+                        overrides["ownership"] = True
+
+            if "status" in patch and isinstance(patch["status"], str):
+                st = patch["status"].strip().lower()
+                if st not in STATUSES:
+                    raise ValueError("invalid status")
+                status = st
+                if not is_manual:
+                    overrides["status"] = True
+
+            if "playtimeMinutes" in patch and patch["playtimeMinutes"] is not None:
+                try:
+                    pm = max(0, min(6_000_000, int(patch["playtimeMinutes"])))
+                except (TypeError, ValueError) as e:
+                    raise ValueError("invalid playtimeMinutes") from e
+                if pm != playtime_minutes:
+                    playtime_minutes = pm
+                    if not is_manual:
+                        overrides["playtime_minutes"] = True
+            elif "playtimeHours" in patch and patch["playtimeHours"] is not None:
+                try:
+                    pm = max(0, min(6_000_000, int(round(float(patch["playtimeHours"]) * 60))))
+                except (TypeError, ValueError) as e:
+                    raise ValueError("invalid playtimeHours") from e
+                if pm != playtime_minutes:
+                    playtime_minutes = pm
+                    if not is_manual:
+                        overrides["playtime_minutes"] = True
+
+            if "lastPlayedAt" in patch:
+                lp = parse_timestamp_ms(patch["lastPlayedAt"])
+                if lp != last_played_at:
+                    last_played_at = lp
+                    if not is_manual:
+                        overrides["last_played_at"] = True
+
+            if "coverUrl" in patch and isinstance(patch["coverUrl"], str):
+                cu = sanitize_http_url(patch["coverUrl"])
+                if cu != cover_url:
+                    cover_url = cu
+                    if not is_manual:
+                        overrides["cover_url"] = True
+
+            if "guideId" in patch and isinstance(patch["guideId"], str):
+                gid = patch["guideId"].strip()
+                if gid and not SAFE_GUIDE_SLUG_RE.match(gid):
+                    raise ValueError("invalid guideId")
+                guide_id = gid
+
+            if "notes" in patch and isinstance(patch["notes"], str):
+                notes = patch["notes"].strip()[:1000]
+
+            if "hidden" in patch and isinstance(patch["hidden"], bool):
+                hidden = 1 if patch["hidden"] else 0
+
+            if patch.get("resetOverrides"):
+                overrides = {}
+
+            conn.execute(
+                """
+                UPDATE library_games SET
+                    platform = ?,
+                    title = ?,
+                    sub_platform = ?,
+                    ownership = ?,
+                    status = ?,
+                    playtime_minutes = ?,
+                    last_played_at = ?,
+                    cover_url = ?,
+                    guide_id = ?,
+                    notes = ?,
+                    manual_overrides = ?,
+                    hidden = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    platform,
+                    title,
+                    sub_platform,
+                    ownership,
+                    status,
+                    playtime_minutes,
+                    last_played_at,
+                    cover_url,
+                    guide_id,
+                    notes,
+                    json.dumps(overrides, ensure_ascii=False),
+                    hidden,
+                    ts,
+                    item_id,
+                ),
+            )
+            updated = conn.execute("SELECT * FROM library_games WHERE id = ?", (item_id,)).fetchone()
+            return self._row_to_dict(updated)
+
+    def delete_game(self, item_id: str, hard: bool = False) -> tuple[bool, str]:
+        """Deletes manual entries permanently; hides synced entries unless hard=True."""
+        if not isinstance(item_id, str) or not SAFE_LIB_ID_RE.match(item_id):
+            return False, "not_found"
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT source FROM library_games WHERE id = ?", (item_id,)).fetchone()
+            if not row:
+                return False, "not_found"
+            if row["source"] == "manual" or hard:
+                conn.execute("DELETE FROM library_games WHERE id = ?", (item_id,))
+                return True, "deleted"
+            conn.execute(
+                "UPDATE library_games SET hidden = 1, updated_at = ? WHERE id = ?",
+                (now_ms(), item_id),
+            )
+            return True, "hidden"
+
+    def upsert_synced_games(self, records: list[dict[str, Any]]) -> tuple[int, int]:
+        """Upserts synced games while strictly preserving user edits & manual overrides."""
+        ts = now_ms()
+        added = 0
+        updated = 0
+        recent_cutoff = ts - 30 * 24 * 3600 * 1000
+
+        with self._lock, self._connect() as conn:
+            for rec in records:
+                item_id = rec["id"]
+                existing = conn.execute(
+                    "SELECT * FROM library_games WHERE id = ?", (item_id,)
+                ).fetchone()
+
+                rec_title = str(rec.get("title") or "").strip()[:200]
+                if not rec_title:
+                    continue
+                rec_platform = rec["platform"]
+                rec_source = rec["source"]
+                rec_ext = str(rec.get("external_id") or "")
+                rec_sub = str(rec.get("sub_platform") or "")[:40]
+                rec_ownership = rec.get("ownership") or "digital"
+                rec_playtime = max(0, int(rec.get("playtime_minutes") or 0))
+                rec_last_played = max(0, int(rec.get("last_played_at") or 0))
+                rec_cover = sanitize_http_url(rec.get("cover_url"))
+                rec_ach_earned = rec.get("achievements_earned")
+                rec_ach_total = rec.get("achievements_total")
+                rec_trophy_prog = rec.get("trophy_progress")
+                rec_trophies_json = (
+                    json.dumps(rec["trophies"], ensure_ascii=False)
+                    if isinstance(rec.get("trophies"), dict)
+                    else ""
+                )
+
+                if existing is None:
+                    # Smart initial status inference for freshly synced titles
+                    init_status = "backlog"
+                    if rec_trophy_prog == 100 and (
+                        (isinstance(rec.get("trophies"), dict) and rec["trophies"].get("platinum", 0) > 0)
+                        or (rec_ach_total and rec_ach_total > 0 and rec_ach_earned == rec_ach_total)
+                    ):
+                        init_status = "platinum"
+                    elif rec_last_played >= recent_cutoff and rec_playtime >= 10:
+                        init_status = "playing"
+
+                    conn.execute(
+                        """
+                        INSERT INTO library_games (
+                            id, platform, source, external_id, title, sub_platform, ownership,
+                            status, playtime_minutes, last_played_at, cover_url,
+                            achievements_earned, achievements_total, trophy_progress, trophies_json,
+                            guide_id, notes, manual_overrides, hidden, created_at, updated_at, synced_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '{}', 0, ?, ?, ?)
+                        """,
+                        (
+                            item_id,
+                            rec_platform,
+                            rec_source,
+                            rec_ext,
+                            rec_title,
+                            rec_sub,
+                            rec_ownership,
+                            init_status,
+                            rec_playtime,
+                            rec_last_played,
+                            rec_cover,
+                            rec_ach_earned,
+                            rec_ach_total,
+                            rec_trophy_prog,
+                            rec_trophies_json,
+                            ts,
+                            ts,
+                            ts,
+                        ),
+                    )
+                    added += 1
+                    continue
+
+                overrides: dict[str, bool] = {}
+                if existing["manual_overrides"]:
+                    try:
+                        parsed = json.loads(existing["manual_overrides"])
+                        if isinstance(parsed, dict):
+                            overrides = parsed
+                    except Exception:
+                        overrides = {}
+
+                title = existing["title"] if overrides.get("title") else rec_title
+                sub_platform = (
+                    existing["sub_platform"]
+                    if overrides.get("sub_platform") or not rec_sub
+                    else rec_sub
+                )
+                ownership = existing["ownership"] if overrides.get("ownership") else (existing["ownership"] or rec_ownership)
+                playtime = (
+                    int(existing["playtime_minutes"] or 0)
+                    if overrides.get("playtime_minutes")
+                    else max(int(existing["playtime_minutes"] or 0), rec_playtime)
+                )
+                last_played = (
+                    int(existing["last_played_at"] or 0)
+                    if overrides.get("last_played_at")
+                    else max(int(existing["last_played_at"] or 0), rec_last_played)
+                )
+                cover = (
+                    existing["cover_url"]
+                    if overrides.get("cover_url") or not rec_cover
+                    else rec_cover
+                )
+                ach_earned = rec_ach_earned if rec_ach_earned is not None else existing["achievements_earned"]
+                ach_total = rec_ach_total if rec_ach_total is not None else existing["achievements_total"]
+                trophy_prog = rec_trophy_prog if rec_trophy_prog is not None else existing["trophy_progress"]
+                trophies_json = rec_trophies_json if rec_trophies_json else existing["trophies_json"]
+
+                conn.execute(
+                    """
+                    UPDATE library_games SET
+                        title = ?,
+                        sub_platform = ?,
+                        ownership = ?,
+                        playtime_minutes = ?,
+                        last_played_at = ?,
+                        cover_url = ?,
+                        achievements_earned = ?,
+                        achievements_total = ?,
+                        trophy_progress = ?,
+                        trophies_json = ?,
+                        updated_at = ?,
+                        synced_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        title,
+                        sub_platform,
+                        ownership,
+                        playtime,
+                        last_played,
+                        cover,
+                        ach_earned,
+                        ach_total,
+                        trophy_prog,
+                        trophies_json,
+                        ts,
+                        ts,
+                        item_id,
+                    ),
+                )
+                updated += 1
+        return added, updated
+
+    def export_games(self) -> list[dict[str, Any]]:
+        return self.list_games(include_hidden=True)
+
+    def import_games(self, items: list[dict[str, Any]]) -> int:
+        if not isinstance(items, list):
+            return 0
+        ts = now_ms()
+        count = 0
+        with self._lock, self._connect() as conn:
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                item_id = str(it.get("id") or "").strip()
+                platform = str(it.get("platform") or "").strip().lower()
+                source = str(it.get("source") or "manual").strip().lower()
+                title = str(it.get("title") or "").strip()[:200]
+                if not item_id or not SAFE_LIB_ID_RE.match(item_id):
+                    continue
+                if platform not in PLATFORMS or source not in SOURCES or not title:
+                    continue
+                ownership = str(it.get("ownership") or "digital").strip().lower()
+                if ownership not in OWNERSHIPS:
+                    ownership = "unknown"
+                status = str(it.get("status") or "backlog").strip().lower()
+                if status not in STATUSES:
+                    status = "backlog"
+                guide_id = str(it.get("guideId") or "").strip()
+                if guide_id and not SAFE_GUIDE_SLUG_RE.match(guide_id):
+                    guide_id = ""
+                trophies = it.get("trophies")
+                trophies_json = json.dumps(trophies, ensure_ascii=False) if isinstance(trophies, dict) else ""
+                overrides = it.get("manualOverrides")
+                overrides_json = json.dumps(overrides, ensure_ascii=False) if isinstance(overrides, dict) else "{}"
+                conn.execute(
+                    """
+                    INSERT INTO library_games (
+                        id, platform, source, external_id, title, sub_platform, ownership,
+                        status, playtime_minutes, last_played_at, cover_url,
+                        achievements_earned, achievements_total, trophy_progress, trophies_json,
+                        guide_id, notes, manual_overrides, hidden, created_at, updated_at, synced_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        title = excluded.title,
+                        sub_platform = excluded.sub_platform,
+                        ownership = excluded.ownership,
+                        status = excluded.status,
+                        playtime_minutes = excluded.playtime_minutes,
+                        last_played_at = excluded.last_played_at,
+                        cover_url = excluded.cover_url,
+                        achievements_earned = excluded.achievements_earned,
+                        achievements_total = excluded.achievements_total,
+                        trophy_progress = excluded.trophy_progress,
+                        trophies_json = excluded.trophies_json,
+                        guide_id = excluded.guide_id,
+                        notes = excluded.notes,
+                        manual_overrides = excluded.manual_overrides,
+                        hidden = excluded.hidden,
+                        updated_at = excluded.updated_at,
+                        synced_at = excluded.synced_at
+                    """,
+                    (
+                        item_id,
+                        platform,
+                        source,
+                        str(it.get("externalId") or ""),
+                        title,
+                        str(it.get("subPlatform") or "")[:40],
+                        ownership,
+                        status,
+                        max(0, int(it.get("playtimeMinutes") or 0)),
+                        max(0, int(it.get("lastPlayedAt") or 0)),
+                        sanitize_http_url(it.get("coverUrl")),
+                        it.get("achievementsEarned"),
+                        it.get("achievementsTotal"),
+                        it.get("trophyProgress"),
+                        trophies_json,
+                        guide_id,
+                        str(it.get("notes") or "")[:1000],
+                        overrides_json,
+                        1 if it.get("hidden") else 0,
+                        int(it.get("createdAt") or ts),
+                        int(it.get("updatedAt") or ts),
+                        int(it.get("syncedAt") or 0),
+                    ),
+                )
+                count += 1
+        return count
+
+
+class SteamSyncClient:
+    """Official Steam Web API sync client."""
+
+    def __init__(self, http_req: HttpCallable = default_http_request) -> None:
+        self.http_req = http_req
+
+    def _get_json(self, url: str) -> dict[str, Any]:
+        status, _, raw = self.http_req("GET", url, None, None, 20.0, True)
+        if status == 401 or status == 403:
+            raise SyncError("Steam Web API Key 无效或无权限，请检查 Key 配置。")
+        if status == 429:
+            raise SyncError("Steam API 请求过于频繁，请稍后再试。")
+        if status < 200 or status >= 300:
+            raise SyncError(f"Steam API 返回异常状态码 HTTP {status}。")
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception as e:
+            raise SyncError("Steam API 响应解析失败。") from e
+
+    def resolve_steam_id(self, api_key: str, raw_id: str) -> str:
+        candidate = extract_steam_vanity(raw_id)
+        if not candidate:
+            raise SyncError("请填写 SteamID64 或 Steam 自定义个人主页名。")
+        if re.fullmatch(r"\d{17}", candidate):
+            return candidate
+        qs = urllib.parse.urlencode({"key": api_key, "vanityurl": candidate})
+        data = self._get_json(f"{STEAM_API_BASE}/ISteamUser/ResolveVanityURL/v1/?{qs}")
+        resp = data.get("response") or {}
+        if resp.get("success") == 1 and resp.get("steamid"):
+            return str(resp["steamid"])
+        raise SyncError(
+            f"无法解析 Steam ID「{candidate}」，请直接填写 17 位数字 SteamID64。"
+        )
+
+    def fetch_games(
+        self,
+        api_key: str,
+        steam_id: str,
+        sync_achievements: bool = True,
+        achievement_limit: int = 20,
+    ) -> tuple[list[dict[str, Any]], str]:
+        resolved_id = self.resolve_steam_id(api_key, steam_id)
+        qs = urllib.parse.urlencode(
+            {
+                "key": api_key,
+                "steamid": resolved_id,
+                "include_appinfo": 1,
+                "include_played_free_games": 1,
+                "skip_unvetted_apps": 0,
+                "format": "json",
+            }
+        )
+        owned_data = self._get_json(f"{STEAM_API_BASE}/IPlayerService/GetOwnedGames/v1/?{qs}")
+        resp = owned_data.get("response") or {}
+        raw_games = resp.get("games")
+        if not isinstance(raw_games, list):
+            raise SyncError(
+                "未获取到 Steam 游戏列表，请确认 Steam 隐私设置中的「游戏详情」已设为公开。"
+            )
+
+        by_appid: dict[int, dict[str, Any]] = {}
+        for g in raw_games:
+            if not isinstance(g, dict) or not g.get("appid"):
+                continue
+            appid = int(g["appid"])
+            title = str(g.get("name") or f"Steam App {appid}").strip()
+            playtime_min = int(g.get("playtime_forever") or 0)
+            last_played = parse_timestamp_ms(g.get("rtime_last_played") or 0)
+            cover_url = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/header.jpg"
+            by_appid[appid] = {
+                "id": f"steam:{appid}",
+                "platform": "steam",
+                "source": "steam",
+                "external_id": str(appid),
+                "title": title,
+                "sub_platform": "Steam",
+                "ownership": "digital",
+                "playtime_minutes": playtime_min,
+                "last_played_at": last_played,
+                "cover_url": cover_url,
+                "achievements_earned": None,
+                "achievements_total": None,
+                "trophy_progress": None,
+                "trophies": None,
+            }
+
+        # Supplement with recently played games (catches free/family-shared games)
+        try:
+            rqs = urllib.parse.urlencode({"key": api_key, "steamid": resolved_id, "count": 50, "format": "json"})
+            recent_data = self._get_json(f"{STEAM_API_BASE}/IPlayerService/GetRecentlyPlayedGames/v1/?{rqs}")
+            for g in (recent_data.get("response") or {}).get("games") or []:
+                if not isinstance(g, dict) or not g.get("appid"):
+                    continue
+                appid = int(g["appid"])
+                if appid not in by_appid:
+                    by_appid[appid] = {
+                        "id": f"steam:{appid}",
+                        "platform": "steam",
+                        "source": "steam",
+                        "external_id": str(appid),
+                        "title": str(g.get("name") or f"Steam App {appid}").strip(),
+                        "sub_platform": "Steam",
+                        "ownership": "digital",
+                        "playtime_minutes": int(g.get("playtime_forever") or 0),
+                        "last_played_at": now_ms(),
+                        "cover_url": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/header.jpg",
+                        "achievements_earned": None,
+                        "achievements_total": None,
+                        "trophy_progress": None,
+                        "trophies": None,
+                    }
+        except SyncError:
+            pass
+
+        records = list(by_appid.values())
+
+        # Fetch achievement summaries for top N recently played / played titles
+        if sync_achievements and achievement_limit > 0 and records:
+            candidates = sorted(
+                [r for r in records if r["playtime_minutes"] > 0],
+                key=lambda x: (x["last_played_at"], x["playtime_minutes"]),
+                reverse=True,
+            )[:achievement_limit]
+            for rec in candidates:
+                appid = rec["external_id"]
+                aqs = urllib.parse.urlencode(
+                    {"key": api_key, "steamid": resolved_id, "appid": appid, "l": "schinese"}
+                )
+                url = f"{STEAM_API_BASE}/ISteamUserStats/GetPlayerAchievements/v1/?{aqs}"
+                status, _, raw = self.http_req("GET", url, None, None, 12.0, True)
+                if status != 200:
+                    continue
+                try:
+                    adata = json.loads(raw.decode("utf-8"))
+                    achs = (adata.get("playerstats") or {}).get("achievements")
+                    if isinstance(achs, list) and achs:
+                        total = len(achs)
+                        earned = sum(1 for a in achs if int(a.get("achieved") or 0) == 1)
+                        rec["achievements_earned"] = earned
+                        rec["achievements_total"] = total
+                        rec["trophy_progress"] = int(round((earned / total) * 100))
+                except Exception:
+                    continue
+
+        return records, resolved_id
+
+
+class PSNSyncClient:
+    """PS5 / PlayStation Network sync client using NPSSO -> OAuth + gamelist/v2 + trophy/v1."""
+
+    def __init__(self, http_req: HttpCallable = default_http_request) -> None:
+        self.http_req = http_req
+
+    def _exchange_refresh_token(self, refresh_token: str) -> dict[str, Any]:
+        form = urllib.parse.urlencode(
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "token_format": "jwt",
+                "scope": PSN_SCOPE,
+            }
+        ).encode("utf-8")
+        headers = {
+            "Authorization": PSN_BASIC_AUTH,
+            "Content-Type": "application/x-www-form-urlencoded",
+        }
+        status, _, raw = self.http_req("POST", PSN_TOKEN_URL, headers, form, 20.0, True)
+        if status != 200:
+            raise SyncError(f"PSN Refresh Token 刷新失败 (HTTP {status})。")
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except Exception as e:
+            raise SyncError("PSN Token 响应解析失败。") from e
+        if not data.get("access_token"):
+            raise SyncError("PSN Refresh Token 已失效。")
+        return data
+
+    def _exchange_npsso(self, npsso: str) -> dict[str, Any]:
+        qs = urllib.parse.urlencode(
+            {
+                "access_type": "offline",
+                "client_id": PSN_CLIENT_ID,
+                "response_type": "code",
+                "scope": PSN_SCOPE,
+                "redirect_uri": PSN_REDIRECT_URI,
+            }
+        )
+        auth_url = f"{PSN_AUTHORIZE_URL}?{qs}"
+        status, resp_headers, _ = self.http_req(
+            "GET",
+            auth_url,
+            {"Cookie": f"npsso={npsso}"},
+            None,
+            20.0,
+            False,
+        )
+        location = resp_headers.get("location", "")
+        if status not in (301, 302, 303, 307, 308) or not location:
+            raise SyncError(
+                "PSN NPSSO 鉴权失败，请确认 64 位 NPSSO 是否复制完整或已过期。"
+            )
+        parsed = urllib.parse.urlparse(location)
+        q = urllib.parse.parse_qs(parsed.query)
+        code = (q.get("code") or [""])[0]
+        if not code:
+            err = (q.get("error") or ["invalid_npsso"])[0]
+            raise SyncError(
+                f"PSN NPSSO 已过期或无效（{err}），请重新登录 playstation.com 并访问 ca.account.sony.com/api/v1/ssocookie 获取最新 NPSSO。"
+            )
+
+        form = urllib.parse.urlencode(
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": PSN_REDIRECT_URI,
+                "token_format": "jwt",
+            }
+        ).encode("utf-8")
+        headers = {
+            "Authorization": PSN_BASIC_AUTH,
+            "Content-Type": "application/x-www-form-urlencoded",
+        }
+        t_status, _, raw = self.http_req("POST", PSN_TOKEN_URL, headers, form, 20.0, True)
+        if t_status != 200:
+            raise SyncError(f"PSN 换取 Access Token 失败 (HTTP {t_status})。")
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except Exception as e:
+            raise SyncError("PSN Token 响应解析失败。") from e
+        if not data.get("access_token"):
+            raise SyncError("PSN 未返回有效 Access Token。")
+        return data
+
+    def ensure_access_token(self, ps5_cfg: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Returns valid access_token and updated token fields to persist."""
+        now_s = int(time.time())
+        updates: dict[str, Any] = {}
+
+        cached_at = ps5_cfg.get("access_token", "")
+        cached_at_exp = int(ps5_cfg.get("access_token_expires_at") or 0)
+        if cached_at and cached_at_exp > now_s + 60:
+            return cached_at, updates
+
+        refresh_tok = ps5_cfg.get("refresh_token", "")
+        refresh_exp = int(ps5_cfg.get("refresh_token_expires_at") or 0)
+        token_data: dict[str, Any] | None = None
+
+        if refresh_tok and (refresh_exp == 0 or refresh_exp > now_s + 60):
+            try:
+                token_data = self._exchange_refresh_token(refresh_tok)
+            except SyncError:
+                token_data = None
+
+        if token_data is None:
+            npsso = (ps5_cfg.get("npsso") or "").strip()
+            if not npsso:
+                raise SyncError("尚未配置 PSN NPSSO，请在同步设置中填写后重试。")
+            token_data = self._exchange_npsso(npsso)
+
+        access_token = str(token_data["access_token"])
+        expires_in = int(token_data.get("expires_in") or 3600)
+        updates["access_token"] = access_token
+        updates["access_token_expires_at"] = now_s + expires_in
+        if token_data.get("refresh_token"):
+            updates["refresh_token"] = str(token_data["refresh_token"])
+            rt_exp_in = int(token_data.get("refresh_token_expires_in") or 5184000)
+            updates["refresh_token_expires_at"] = now_s + rt_exp_in
+        return access_token, updates
+
+    def _authed_get_json(self, access_token: str, url: str) -> dict[str, Any]:
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            "Accept": "application/json",
+            "Accept-Language": "zh-Hans-CN,zh-CN;q=0.9,en;q=0.8",
+        }
+        status, _, raw = self.http_req("GET", url, headers, None, 20.0, True)
+        if status == 401:
+            raise SyncError("PSN 会话已失效，请重新同步或更新 NPSSO。")
+        if status == 429:
+            raise SyncError("PSN 接口触发限流，请稍后再试。")
+        if status < 200 or status >= 300:
+            raise SyncError(f"PSN 接口返回异常状态码 HTTP {status}。")
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception as e:
+            raise SyncError("PSN 接口响应解析失败。") from e
+
+    def fetch_games(self, ps5_cfg: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        access_token, token_updates = self.ensure_access_token(ps5_cfg)
+        include_ps4 = bool(ps5_cfg.get("include_ps4", True))
+        categories = "ps5_native_game,ps4_game" if include_ps4 else "ps5_native_game"
+
+        # 1. Fetch gamelist/v2 (exact playtime & last played), retrying once if cached token was revoked early
+        gamelist_items: list[dict[str, Any]] = []
+        offset: int | None = 0
+        pages = 0
+        retried_auth = False
+        while offset is not None and pages < 20:
+            qs = urllib.parse.urlencode({"categories": categories, "limit": 200, "offset": offset})
+            try:
+                data = self._authed_get_json(access_token, f"{PSN_GAMELIST_URL}?{qs}")
+            except SyncError as e:
+                if not retried_auth and not token_updates and "PSN 会话已失效" in str(e):
+                    retried_auth = True
+                    fresh_cfg = dict(ps5_cfg)
+                    fresh_cfg["access_token"] = ""
+                    fresh_cfg["access_token_expires_at"] = 0
+                    access_token, token_updates = self.ensure_access_token(fresh_cfg)
+                    data = self._authed_get_json(access_token, f"{PSN_GAMELIST_URL}?{qs}")
+                else:
+                    raise
+            titles = data.get("titles") or []
+            if isinstance(titles, list):
+                gamelist_items.extend([t for t in titles if isinstance(t, dict)])
+            next_offset = data.get("nextOffset")
+            offset = int(next_offset) if isinstance(next_offset, int) and next_offset > offset else None
+            pages += 1
+
+        # 2. Fetch trophyTitles (trophies & completion progress)
+        trophy_items: list[dict[str, Any]] = []
+        t_offset: int | None = 0
+        t_pages = 0
+        try:
+            while t_offset is not None and t_pages < 20:
+                qs = urllib.parse.urlencode({"limit": 800, "offset": t_offset})
+                tdata = self._authed_get_json(access_token, f"{PSN_TROPHY_URL}?{qs}")
+                ttitles = tdata.get("trophyTitles") or []
+                if isinstance(ttitles, list):
+                    trophy_items.extend([t for t in ttitles if isinstance(t, dict)])
+                next_off = tdata.get("nextOffset")
+                t_offset = int(next_off) if isinstance(next_off, int) and next_off > t_offset else None
+                t_pages += 1
+        except SyncError:
+            # Trophy endpoint failure shouldn't break gamelist sync
+            pass
+
+        # Index trophy titles by normalized name + platform
+        trophy_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+        trophy_by_norm: dict[str, list[dict[str, Any]]] = {}
+        used_np_ids: set[str] = set()
+
+        for tt in trophy_items:
+            tname = str(tt.get("trophyTitleName") or "").strip()
+            tplat = str(tt.get("trophyTitlePlatform") or "").upper()
+            norm = normalize_title(tname)
+            if not norm:
+                continue
+            for p_tag in ("PS5", "PS4", "PS3", "PSVITA"):
+                if p_tag in tplat:
+                    trophy_by_key.setdefault((norm, p_tag), tt)
+            trophy_by_norm.setdefault(norm, []).append(tt)
+
+        records: list[dict[str, Any]] = []
+        for g in gamelist_items:
+            title_id = str(g.get("titleId") or "").strip()
+            name = str(g.get("name") or "").strip()
+            if not title_id or not name:
+                continue
+            cat = str(g.get("category") or "").lower()
+            sub_plat = "PS5" if "ps5" in cat else ("PS4" if "ps4" in cat else "PlayStation")
+            playtime_min = parse_iso8601_duration_minutes(g.get("playDuration"))
+            last_played = parse_timestamp_ms(g.get("lastPlayedDateTime"))
+            cover = sanitize_http_url(g.get("imageUrl") or g.get("localizedImageUrl"))
+
+            norm = normalize_title(name)
+            matched_trophy = trophy_by_key.get((norm, sub_plat))
+            if matched_trophy is None and norm in trophy_by_norm:
+                candidates = [c for c in trophy_by_norm[norm] if c.get("npCommunicationId") not in used_np_ids]
+                matched_trophy = candidates[0] if candidates else trophy_by_norm[norm][0]
+
+            ach_earned = None
+            ach_total = None
+            trophy_prog = None
+            trophies_dict = None
+
+            if matched_trophy:
+                np_id = str(matched_trophy.get("npCommunicationId") or "")
+                if np_id:
+                    used_np_ids.add(np_id)
+                earned = matched_trophy.get("earnedTrophies") or {}
+                defined = matched_trophy.get("definedTrophies") or {}
+                if isinstance(earned, dict):
+                    trophies_dict = {
+                        "platinum": int(earned.get("platinum") or 0),
+                        "gold": int(earned.get("gold") or 0),
+                        "silver": int(earned.get("silver") or 0),
+                        "bronze": int(earned.get("bronze") or 0),
+                    }
+                    ach_earned = sum(trophies_dict.values())
+                if isinstance(defined, dict):
+                    ach_total = sum(
+                        int(defined.get(k) or 0) for k in ("platinum", "gold", "silver", "bronze")
+                    )
+                if matched_trophy.get("progress") is not None:
+                    trophy_prog = max(0, min(100, int(matched_trophy["progress"])))
+                if not cover:
+                    cover = sanitize_http_url(matched_trophy.get("trophyTitleIconUrl"))
+
+            records.append(
+                {
+                    "id": f"ps5:{title_id}",
+                    "platform": "ps5",
+                    "source": "psn",
+                    "external_id": title_id,
+                    "title": name,
+                    "sub_platform": sub_plat,
+                    "ownership": "digital",
+                    "playtime_minutes": playtime_min,
+                    "last_played_at": last_played,
+                    "cover_url": cover,
+                    "achievements_earned": ach_earned,
+                    "achievements_total": ach_total,
+                    "trophy_progress": trophy_prog,
+                    "trophies": trophies_dict,
+                }
+            )
+
+        # Include any unmatched trophy titles (e.g. PS4/PS5 games missing from gamelist)
+        for tt in trophy_items:
+            np_id = str(tt.get("npCommunicationId") or "").strip()
+            if not np_id or np_id in used_np_ids:
+                continue
+            tplat = str(tt.get("trophyTitlePlatform") or "").upper()
+            if not include_ps4 and "PS5" not in tplat:
+                continue
+            if "PS5" not in tplat and "PS4" not in tplat and not include_ps4:
+                continue
+            tname = str(tt.get("trophyTitleName") or "").strip()
+            if not tname:
+                continue
+            sub_plat = "PS5" if "PS5" in tplat else ("PS4" if "PS4" in tplat else (tplat or "PlayStation"))
+            earned = tt.get("earnedTrophies") or {}
+            defined = tt.get("definedTrophies") or {}
+            trophies_dict = None
+            ach_earned = None
+            ach_total = None
+            if isinstance(earned, dict):
+                trophies_dict = {
+                    "platinum": int(earned.get("platinum") or 0),
+                    "gold": int(earned.get("gold") or 0),
+                    "silver": int(earned.get("silver") or 0),
+                    "bronze": int(earned.get("bronze") or 0),
+                }
+                ach_earned = sum(trophies_dict.values())
+            if isinstance(defined, dict):
+                ach_total = sum(
+                    int(defined.get(k) or 0) for k in ("platinum", "gold", "silver", "bronze")
+                )
+            trophy_prog = (
+                max(0, min(100, int(tt["progress"]))) if tt.get("progress") is not None else None
+            )
+            records.append(
+                {
+                    "id": f"ps5:np:{np_id}",
+                    "platform": "ps5",
+                    "source": "psn",
+                    "external_id": np_id,
+                    "title": tname,
+                    "sub_platform": sub_plat,
+                    "ownership": "digital",
+                    "playtime_minutes": 0,
+                    "last_played_at": parse_timestamp_ms(tt.get("lastUpdatedDateTime")),
+                    "cover_url": sanitize_http_url(tt.get("trophyTitleIconUrl")),
+                    "achievements_earned": ach_earned,
+                    "achievements_total": ach_total,
+                    "trophy_progress": trophy_prog,
+                    "trophies": trophies_dict,
+                }
+            )
+
+        return records, token_updates
+
+
+class ExophaseSyncClient:
+    """Nintendo Switch / Switch 2 sync client via Exophase public profile relay."""
+
+    def __init__(self, http_req: HttpCallable = default_http_request) -> None:
+        self.http_req = http_req
+
+    def resolve_player_id(self, username: str) -> str:
+        uname = extract_exophase_username(username)
+        if not uname:
+            raise SyncError("请填写 Exophase 用户名或个人主页链接，或直接填写 Player ID。")
+        url = f"{EXOPHASE_PROFILE_BASE}/{urllib.parse.quote(uname)}/"
+        headers = {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        }
+        status, _, raw = self.http_req("GET", url, headers, None, 20.0, True)
+        if status in (403, 503):
+            raise SyncError(
+                "Exophase 网页对当前服务器 IP 开启了人机校验，无法自动解析 Player ID。"
+                "请直接填写数字 Player ID，或在下方使用「粘贴 Exophase JSON 导入」。"
+            )
+        if status == 404:
+            raise SyncError(f"未找到 Exophase 用户「{uname}」，请检查用户名是否正确且主页已设为公开。")
+        if status < 200 or status >= 300:
+            raise SyncError(f"访问 Exophase 主页失败 (HTTP {status})。")
+        html = raw.decode("utf-8", errors="ignore")
+        for pat in (
+            r"window\.playerProfileId\s*=\s*['\"]?(\d+)['\"]?",
+            r"playerProfileId['\"]?\s*[:=]\s*['\"]?(\d+)['\"]?",
+            r"/public/player/(\d+)/games",
+        ):
+            m = re.search(pat, html)
+            if m:
+                return m.group(1)
+        raise SyncError(
+            "未能从 Exophase 主页解析出 Player ID（请确认主页公开，或手动填写 Player ID）。"
+        )
+
+    @staticmethod
+    def _extract_games_and_pages(payload: Any) -> tuple[list[dict[str, Any]], int]:
+        items: list[dict[str, Any]] = []
+        total_pages = 1
+
+        def _parse_int_page(val: Any) -> int:
+            try:
+                return max(1, int(float(val)))
+            except (TypeError, ValueError):
+                return 1
+
+        if isinstance(payload, list):
+            items = [x for x in payload if isinstance(x, dict)]
+            return items, 1
+
+        if not isinstance(payload, dict):
+            return [], 1
+
+        for pk in ("totalPages", "total_pages", "pages", "numPages"):
+            if payload.get(pk) is not None:
+                total_pages = max(total_pages, _parse_int_page(payload[pk]))
+
+        if isinstance(payload.get("pagination"), dict):
+            pg = payload["pagination"]
+            for pk in ("totalPages", "total_pages", "pages"):
+                if pg.get(pk) is not None:
+                    total_pages = max(total_pages, _parse_int_page(pg[pk]))
+
+        games_node = payload.get("games")
+        if isinstance(games_node, list):
+            items = [x for x in games_node if isinstance(x, dict)]
+        elif isinstance(games_node, dict):
+            for pk in ("totalPages", "total_pages", "pages"):
+                if games_node.get(pk) is not None:
+                    total_pages = max(total_pages, _parse_int_page(games_node[pk]))
+            for lk in ("list", "games", "items", "data"):
+                if isinstance(games_node.get(lk), list):
+                    items = [x for x in games_node[lk] if isinstance(x, dict)]
+                    break
+        elif isinstance(payload.get("list"), list):
+            items = [x for x in payload["list"] if isinstance(x, dict)]
+        elif isinstance(payload.get("data"), list):
+            items = [x for x in payload["data"] if isinstance(x, dict)]
+
+        return items, total_pages
+
+    @staticmethod
+    def _is_nintendo_entry(entry: dict[str, Any], force_nintendo: bool = False) -> bool:
+        meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+        env_candidates: list[str] = []
+        for src in (entry, meta):
+            for key in ("environment", "service", "platform", "environment_slug", "console"):
+                val = src.get(key)
+                if isinstance(val, str):
+                    env_candidates.append(val.lower())
+                elif isinstance(val, dict):
+                    for subk in ("name", "slug", "id"):
+                        if isinstance(val.get(subk), str):
+                            env_candidates.append(val[subk].lower())
+            plats = src.get("platforms")
+            if isinstance(plats, list):
+                for p in plats:
+                    if isinstance(p, str):
+                        env_candidates.append(p.lower())
+                    elif isinstance(p, dict):
+                        for subk in ("name", "slug", "short_name"):
+                            if isinstance(p.get(subk), str):
+                                env_candidates.append(p[subk].lower())
+
+        if not env_candidates:
+            return force_nintendo
+        joined = " ".join(env_candidates)
+        return any(tok in joined for tok in ("nintendo", "switch", "ns2"))
+
+    @staticmethod
+    def _detect_ns_subplatform(entry: dict[str, Any]) -> str:
+        meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+        texts: list[str] = []
+        for src in (entry, meta):
+            for k in ("platform", "platforms", "title", "environment"):
+                v = src.get(k)
+                if isinstance(v, str):
+                    texts.append(v)
+                elif isinstance(v, list):
+                    for item in v:
+                        if isinstance(item, str):
+                            texts.append(item)
+                        elif isinstance(item, dict):
+                            texts.append(str(item.get("name") or item.get("slug") or ""))
+        joined = " ".join(texts).lower()
+        if "switch 2" in joined or "switch2" in joined or "ns2" in joined:
+            return "Switch 2"
+        return "Switch"
+
+    @staticmethod
+    def _extract_cover_url(entry: dict[str, Any]) -> str:
+        meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+        for src in (meta, entry):
+            imgs = src.get("images")
+            if isinstance(imgs, dict):
+                for size_key in ("l", "m", "o", "banner", "cover", "s"):
+                    u = sanitize_http_url(imgs.get(size_key))
+                    if u:
+                        return u
+            for key in ("cover_url", "cover", "boxart", "icon", "image", "imageUrl"):
+                u = sanitize_http_url(src.get(key))
+                if u:
+                    return u
+        return ""
+
+    def parse_payload(self, payload: Any, force_nintendo: bool = False) -> tuple[list[dict[str, Any]], int]:
+        raw_items, total_pages = self._extract_games_and_pages(payload)
+        records: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for entry in raw_items:
+            if not self._is_nintendo_entry(entry, force_nintendo=force_nintendo):
+                continue
+            meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+            title = str(
+                meta.get("title")
+                or entry.get("title")
+                or entry.get("name")
+                or (entry.get("game") or {}).get("title")
+                or ""
+            ).strip()
+            if not title:
+                continue
+
+            ext_raw = (
+                entry.get("master_id")
+                or meta.get("master_id")
+                or entry.get("game_id")
+                or entry.get("id")
+                or meta.get("id")
+                or meta.get("slug")
+                or entry.get("slug")
+            )
+            if ext_raw is not None and str(ext_raw).strip():
+                ext_id = re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(ext_raw).strip())[:64]
+            else:
+                ext_id = normalize_title(title)[:48] or secrets.token_hex(6)
+
+            lib_id = f"ns:exo:{ext_id}"
+            if lib_id in seen:
+                continue
+            seen.add(lib_id)
+
+            playtime_min = parse_exophase_playtime_minutes(entry)
+            if playtime_min == 0 and meta:
+                playtime_min = parse_exophase_playtime_minutes(meta)
+
+            last_played = 0
+            for lk in ("lastplayed", "last_played", "lastPlayed", "last_played_at", "timestamp"):
+                if entry.get(lk):
+                    last_played = parse_timestamp_ms(entry[lk])
+                    if last_played:
+                        break
+
+            records.append(
+                {
+                    "id": lib_id,
+                    "platform": "ns",
+                    "source": "exophase",
+                    "external_id": ext_id,
+                    "title": title,
+                    "sub_platform": self._detect_ns_subplatform(entry),
+                    "ownership": "unknown",
+                    "playtime_minutes": playtime_min,
+                    "last_played_at": last_played,
+                    "cover_url": self._extract_cover_url(entry),
+                    "achievements_earned": None,
+                    "achievements_total": None,
+                    "trophy_progress": None,
+                    "trophies": None,
+                }
+            )
+        return records, total_pages
+
+    def fetch_games(
+        self,
+        username: str = "",
+        player_id: str = "",
+    ) -> tuple[list[dict[str, Any]], str]:
+        pid = re.sub(r"\D+", "", (player_id or "").strip())
+        if not pid:
+            pid = self.resolve_player_id(username)
+
+        def _fetch_all_pages(env_param: str | None) -> list[dict[str, Any]]:
+            collected: list[dict[str, Any]] = []
+            seen_ids: set[str] = set()
+            page = 1
+            total_pages = 1
+            while page <= total_pages and page <= 30:
+                params: dict[str, Any] = {"page": page}
+                if env_param:
+                    params["environment"] = env_param
+                qs = urllib.parse.urlencode(params)
+                url = f"{EXOPHASE_API_BASE}/{pid}/games?{qs}"
+                headers = {
+                    "Accept": "application/json, text/plain, */*",
+                    "Origin": "https://www.exophase.com",
+                    "Referer": "https://www.exophase.com/",
+                }
+                status, _, raw = self.http_req("GET", url, headers, None, 20.0, True)
+                if status in (403, 503):
+                    raise SyncError(
+                        "Exophase 接口对当前服务器 IP 触发校验 (HTTP "
+                        f"{status})。你可以在本机浏览器打开 {url} 复制 JSON 后使用「粘贴 Exophase JSON 导入」。"
+                    )
+                if status == 404:
+                    raise SyncError(f"Exophase Player ID ({pid}) 不存在或未公开游戏记录。")
+                if status < 200 or status >= 300:
+                    raise SyncError(f"Exophase 接口返回异常状态码 HTTP {status}。")
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                except Exception as e:
+                    raise SyncError("Exophase 返回了非 JSON 内容（可能触发了站点校验）。") from e
+
+                page_records, tp = self.parse_payload(payload, force_nintendo=bool(env_param))
+                total_pages = max(total_pages, min(30, tp))
+                for r in page_records:
+                    if r["id"] not in seen_ids:
+                        seen_ids.add(r["id"])
+                        collected.append(r)
+                if not page_records and page >= tp:
+                    break
+                page += 1
+            return collected
+
+        records = _fetch_all_pages("nintendo")
+        if not records:
+            # Fallback without environment query filter (in case Exophase uses unfiltered list)
+            records = _fetch_all_pages(None)
+        return records, pid
+
+
+class LibrarySyncManager:
+    """Coordinates config, DB, platform sync clients, and background auto-sync."""
+
+    def __init__(
+        self,
+        data_dir: Path,
+        db_path: Path | None = None,
+        http_req: HttpCallable = default_http_request,
+        start_scheduler: bool = True,
+    ) -> None:
+        self.data_dir = data_dir.resolve()
+        self.config_store = LibraryConfigStore(self.data_dir / "library_config.json")
+        self.db = LibraryDB(db_path or (self.data_dir / "progress.db"))
+        self.steam = SteamSyncClient(http_req=http_req)
+        self.ps5 = PSNSyncClient(http_req=http_req)
+        self.exophase = ExophaseSyncClient(http_req=http_req)
+        self._provider_locks = {p: threading.Lock() for p in PLATFORMS}
+        self._stop_event = threading.Event()
+        self._scheduler_thread: threading.Thread | None = None
+        if start_scheduler:
+            self.start_scheduler()
+
+    def start_scheduler(self) -> None:
+        if self._scheduler_thread and self._scheduler_thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._scheduler_thread = threading.Thread(
+            target=self._scheduler_loop,
+            name="library-auto-sync",
+            daemon=True,
+        )
+        self._scheduler_thread.start()
+
+    def stop_scheduler(self) -> None:
+        self._stop_event.set()
+        if self._scheduler_thread and self._scheduler_thread.is_alive():
+            self._scheduler_thread.join(timeout=2.0)
+
+    def _scheduler_loop(self) -> None:
+        # Small initial delay after server boot
+        if self._stop_event.wait(15.0):
+            return
+        while not self._stop_event.is_set():
+            try:
+                self.run_due_auto_syncs()
+            except Exception as e:
+                sys.stderr.write(f"[library-sync] scheduler tick error: {e}\n")
+            if self._stop_event.wait(60.0):
+                break
+
+    def run_due_auto_syncs(self) -> dict[str, Any]:
+        cfg = self.config_store.load()
+        auto_cfg = cfg.get("auto_sync") or {}
+        if not auto_cfg.get("enabled", True):
+            return {}
+        interval_ms = max(1, int(auto_cfg.get("interval_hours", 6))) * 3600 * 1000
+        states = self.db.get_sync_state()
+        now = now_ms()
+        results: dict[str, Any] = {}
+
+        for provider in PLATFORMS:
+            pcfg = cfg.get(provider) or {}
+            if not pcfg.get("enabled") or not pcfg.get("auto_sync"):
+                continue
+            if not self._is_provider_configured(provider, pcfg):
+                continue
+            last_attempt = int((states.get(provider) or {}).get("lastSyncAt") or 0)
+            if last_attempt > 0 and (now - last_attempt) < interval_ms:
+                continue
+            results[provider] = self.sync_provider(provider)
+        return results
+
+    @staticmethod
+    def _is_provider_configured(provider: str, pcfg: dict[str, Any]) -> bool:
+        if provider == "steam":
+            return bool(pcfg.get("api_key") and pcfg.get("steam_id"))
+        if provider == "ps5":
+            return bool(pcfg.get("npsso") or pcfg.get("refresh_token"))
+        if provider == "ns":
+            return bool(pcfg.get("exophase_username") or pcfg.get("exophase_player_id"))
+        return False
+
+    def sync_provider(self, provider: str) -> dict[str, Any]:
+        if provider not in PLATFORMS:
+            raise ValueError(f"Unsupported provider: {provider}")
+        lock = self._provider_locks[provider]
+        if not lock.acquire(blocking=False):
+            return {
+                "provider": provider,
+                "ok": False,
+                "error": "该平台正在同步中，请稍候。",
+            }
+        try:
+            cfg = self.config_store.load()
+            pcfg = cfg.get(provider) or {}
+            if not self._is_provider_configured(provider, pcfg):
+                msg = "尚未配置同步凭证，请先在同步设置中填写。"
+                self.db.set_sync_state(provider, "error", msg)
+                return {"provider": provider, "ok": False, "error": msg}
+
+            self.db.set_sync_state(provider, "syncing", "正在同步...")
+
+            if provider == "steam":
+                records, resolved_id = self.steam.fetch_games(
+                    api_key=pcfg["api_key"],
+                    steam_id=pcfg["steam_id"],
+                    sync_achievements=bool(pcfg.get("sync_achievements", True)),
+                    achievement_limit=int(pcfg.get("achievement_limit", 20)),
+                )
+                if resolved_id and resolved_id != pcfg.get("steam_id"):
+                    cfg["steam"]["steam_id"] = resolved_id
+                    self.config_store.save(cfg)
+            elif provider == "ps5":
+                records, token_updates = self.ps5.fetch_games(pcfg)
+                if token_updates:
+                    cfg["ps5"].update(token_updates)
+                    self.config_store.save(cfg)
+            elif provider == "ns":
+                records, resolved_pid = self.exophase.fetch_games(
+                    username=pcfg.get("exophase_username", ""),
+                    player_id=pcfg.get("exophase_player_id", ""),
+                )
+                if resolved_pid and resolved_pid != pcfg.get("exophase_player_id"):
+                    cfg["ns"]["exophase_player_id"] = resolved_pid
+                    self.config_store.save(cfg)
+            else:
+                records = []
+
+            added, updated = self.db.upsert_synced_games(records)
+            total = len(records)
+            msg = f"同步成功：共 {total} 款（新增 {added}，更新 {updated}）"
+            self.db.set_sync_state(
+                provider,
+                "ok",
+                msg,
+                synced_count=total,
+                added_count=added,
+                updated_count=updated,
+                mark_success=True,
+            )
+            return {
+                "provider": provider,
+                "ok": True,
+                "synced": total,
+                "added": added,
+                "updated": updated,
+                "message": msg,
+            }
+        except SyncError as e:
+            err = str(e)
+            self.db.set_sync_state(provider, "error", err)
+            return {"provider": provider, "ok": False, "error": err}
+        except Exception as e:
+            err = f"同步异常：{type(e).__name__}"
+            sys.stderr.write(f"[library-sync] unexpected error syncing {provider}: {e}\n")
+            self.db.set_sync_state(provider, "error", err)
+            return {"provider": provider, "ok": False, "error": err}
+        finally:
+            lock.release()
+
+    def sync_providers(self, providers: list[str] | None = None) -> dict[str, Any]:
+        cfg = self.config_store.load()
+        targets: list[str]
+        if providers:
+            targets = [p for p in providers if p in PLATFORMS]
+        else:
+            targets = [
+                p
+                for p in PLATFORMS
+                if (cfg.get(p) or {}).get("enabled")
+                and self._is_provider_configured(p, cfg.get(p) or {})
+            ]
+        results: dict[str, Any] = {}
+        for p in targets:
+            results[p] = self.sync_provider(p)
+        return results
+
+    def import_exophase_json(self, payload: Any) -> dict[str, Any]:
+        records, _ = self.exophase.parse_payload(payload, force_nintendo=True)
+        if not records:
+            raise SyncError("未在提交的 JSON 中识别到 Nintendo Switch 游戏记录。")
+        added, updated = self.db.upsert_synced_games(records)
+        total = len(records)
+        msg = f"JSON 导入成功：共 {total} 款（新增 {added}，更新 {updated}）"
+        self.db.set_sync_state(
+            "ns",
+            "ok",
+            msg,
+            synced_count=total,
+            added_count=added,
+            updated_count=updated,
+            mark_success=True,
+        )
+        return {
+            "provider": "ns",
+            "ok": True,
+            "synced": total,
+            "added": added,
+            "updated": updated,
+            "message": msg,
+        }
+
+    def get_library_snapshot(self, include_hidden: bool = True) -> dict[str, Any]:
+        games = self.db.list_games(include_hidden=include_hidden)
+        visible = [g for g in games if not g["hidden"]]
+        by_platform = {p: 0 for p in PLATFORMS}
+        by_status = {s: 0 for s in STATUSES}
+        total_minutes = 0
+        manual_count = 0
+        for g in visible:
+            by_platform[g["platform"]] = by_platform.get(g["platform"], 0) + 1
+            by_status[g["status"]] = by_status.get(g["status"], 0) + 1
+            total_minutes += int(g.get("playtimeMinutes") or 0)
+            if g["source"] == "manual":
+                manual_count += 1
+        return {
+            "games": games,
+            "syncState": self.db.get_sync_state(),
+            "config": self.config_store.public_summary(),
+            "stats": {
+                "total": len(visible),
+                "hidden": len(games) - len(visible),
+                "manual": manual_count,
+                "totalMinutes": total_minutes,
+                "byPlatform": by_platform,
+                "byStatus": by_status,
+            },
+            "serverTime": now_ms(),
+        }
