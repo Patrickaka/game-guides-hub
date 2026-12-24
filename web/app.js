@@ -4,6 +4,8 @@
     currentGameId: null,
     currentStageId: null,
     currentStageData: null,
+    homeFilter: 'all',
+    ambientResetTimer: null,
     pendingUpdates: new Map(),
     flushTimer: null,
     pollTimer: null,
@@ -346,6 +348,290 @@
     return out.join('\n');
   }
 
+  function getDefaultTargetStage(game) {
+    const versioned = isVersioned(game);
+    const curVer = versioned ? getCurrentVersionObj(game) : null;
+    if (game.lastStage && game.publishedStages.some((s) => s.id === game.lastStage)) {
+      return game.lastStage;
+    }
+    if (versioned && curVer) {
+      const firstCur = (game.meta.stagePlan || []).find(
+        (e) => e.version === curVer.id && game.publishedStages.some((s) => s.id === e.id)
+      );
+      return firstCur ? firstCur.id : (game.publishedStages[0] ? game.publishedStages[0].id : null);
+    }
+    return game.publishedStages[0] ? game.publishedStages[0].id : null;
+  }
+
+  function getGameCoverUrl(game) {
+    if (game.cover && game.cover.file) {
+      return mapAssetUrl(game.id, game.cover);
+    }
+    for (const st of game.publishedStages || []) {
+      if (st.maps && st.maps[0] && st.maps[0].file) {
+        return mapAssetUrl(game.id, st.maps[0]);
+      }
+    }
+    return '';
+  }
+
+  function countGameMaps(game) {
+    return (game.publishedStages || []).reduce((sum, st) => sum + ((st.maps && st.maps.length) || 0), 0);
+  }
+
+  function shortGameTitle(title) {
+    const m = String(title || '').match(/《([^》]+)》/);
+    return m ? m[1] : String(title || '');
+  }
+
+  function setHomeAmbient(theme, coverUrl) {
+    const backdrop = $('home-backdrop');
+    const wash = $('backdrop-cover-wash');
+    if (!backdrop) return;
+    if (state.ambientResetTimer) {
+      clearTimeout(state.ambientResetTimer);
+      state.ambientResetTimer = null;
+    }
+    backdrop.setAttribute('data-ambient-theme', theme || 'default');
+    if (wash) {
+      if (coverUrl) {
+        wash.style.backgroundImage = `url("${coverUrl.replace(/"/g, '%22')}")`;
+        wash.classList.add('active');
+      } else {
+        wash.classList.remove('active');
+      }
+    }
+  }
+
+  function scheduleHomeAmbientReset() {
+    if (state.ambientResetTimer) clearTimeout(state.ambientResetTimer);
+    state.ambientResetTimer = setTimeout(() => {
+      setHomeAmbient('default', '');
+    }, 180);
+  }
+
+  function renderHomeHeroMeta() {
+    const games = state.games || [];
+    let totalStages = 0;
+    let totalDone = 0;
+    let totalItems = 0;
+    games.forEach((g) => {
+      totalStages += (g.publishedStages || []).length;
+      const curVer = isVersioned(g) ? getCurrentVersionObj(g) : null;
+      const c = computeGameCompletion(g, curVer ? curVer.id : null);
+      totalDone += c.done;
+      totalItems += c.total;
+    });
+    const totalPct = totalItems ? Math.round((totalDone / totalItems) * 100) : 0;
+
+    const statsEl = $('home-stats');
+    if (statsEl) {
+      statsEl.innerHTML = `
+        <div class="hero-stat">
+          <span class="hero-stat-label">收录手札</span>
+          <div class="hero-stat-val">${games.length}<span class="hero-stat-sub">部作品</span></div>
+        </div>
+        <div class="hero-stat">
+          <span class="hero-stat-label">已上线篇目</span>
+          <div class="hero-stat-val">${totalStages}<span class="hero-stat-sub">篇攻略</span></div>
+        </div>
+        <div class="hero-stat">
+          <span class="hero-stat-label">累计收集打卡</span>
+          <div class="hero-stat-val">${totalPct}%<span class="hero-stat-sub">${totalDone}/${totalItems}</span></div>
+        </div>
+      `;
+    }
+
+    const actionsEl = $('home-hero-actions');
+    if (actionsEl && games.length) {
+      const recent = games
+        .slice()
+        .sort((a, b) => (b.lastUpdated || 0) - (a.lastUpdated || 0))[0];
+      const hasProgress = recent && ((recent.lastUpdated || 0) > 0 || recent.lastStage);
+      const targetGame = hasProgress ? recent : games[0];
+      const targetStageId = getDefaultTargetStage(targetGame);
+      const targetStageObj = (targetGame.publishedStages || []).find((s) => s.id === targetStageId);
+      const shortName = shortGameTitle(targetGame.meta.title);
+      const ctaText = hasProgress ? `继续阅读 · ${shortName}` : `翻开手札 · ${shortName}`;
+      const noteText = targetStageObj
+        ? (isVersioned(targetGame)
+            ? `定位：${targetStageObj.title}`
+            : `定位：第 ${targetStageObj.id} 阶段 · ${targetStageObj.title}`)
+        : '点击立即进入攻略阅读';
+
+      actionsEl.innerHTML = `
+        <button id="btn-hero-resume" type="button" class="hero-cta">
+          <span>${escapeHtml(ctaText)}</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+        </button>
+        <span class="hero-cta-note">${escapeHtml(noteText)}</span>
+      `;
+      const resumeBtn = $('btn-hero-resume');
+      if (resumeBtn) {
+        resumeBtn.addEventListener('click', () => openGame(targetGame.id, targetStageId));
+      }
+    }
+  }
+
+  function renderHomeFilters() {
+    const wrap = $('shelf-filters');
+    if (!wrap) return;
+    const allCount = state.games.length;
+    const storyCount = state.games.filter((g) => !isVersioned(g)).length;
+    const verCount = state.games.filter((g) => isVersioned(g)).length;
+    const tabs = [
+      { key: 'all', label: '全部手札', count: allCount },
+      { key: 'story', label: '全收集流程', count: storyCount },
+      { key: 'versioned', label: '版本专题', count: verCount },
+    ];
+    wrap.innerHTML = tabs.map((t) => `
+      <button
+        type="button"
+        role="tab"
+        aria-selected="${state.homeFilter === t.key ? 'true' : 'false'}"
+        class="filter-pill${state.homeFilter === t.key ? ' active' : ''}"
+        data-filter="${t.key}"
+      >
+        <span>${escapeHtml(t.label)}</span>
+        <span class="filter-pill-count">${t.count}</span>
+      </button>
+    `).join('');
+    wrap.querySelectorAll('[data-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-filter') || 'all';
+        if (next === state.homeFilter) return;
+        state.homeFilter = next;
+        setHomeAmbient('default', '');
+        renderHomeFilters();
+        renderHomeCards();
+      });
+    });
+  }
+
+  function renderHomeCards() {
+    const grid = $('games-grid');
+    grid.innerHTML = '';
+
+    const filtered = state.games.filter((g) => {
+      if (state.homeFilter === 'story') return !isVersioned(g);
+      if (state.homeFilter === 'versioned') return isVersioned(g);
+      return true;
+    });
+
+    if (!filtered.length) {
+      grid.innerHTML = '<div class="shelf-empty">当前分类下暂无收录手札，可切换「全部手札」查看。</div>';
+      return;
+    }
+
+    filtered.forEach((game, idx) => {
+      const versioned = isVersioned(game);
+      const curVer = versioned ? getCurrentVersionObj(game) : null;
+      const curVerId = curVer ? curVer.id : null;
+      const comp = computeGameCompletion(game, curVerId);
+      const metrics = computeMetrics(game, curVerId).slice(0, 6);
+      const coverUrl = getGameCoverUrl(game);
+      const mapsCount = countGameMaps(game);
+      const cardTheme = game.meta.theme || (versioned ? 'rose' : 'emerald');
+
+      const card = document.createElement('article');
+      card.className = 'game-card';
+      card.setAttribute('data-card-theme', cardTheme);
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', `打开 ${game.meta.title}`);
+      card.style.animationDelay = `${Math.min(idx * 70, 280)}ms`;
+
+      let topLeftChip = `<span class="cover-chip">✦ ${escapeHtml(game.meta.version || '全收集')} 全收集流程</span>`;
+      let bottomMeta = `已绘 ${mapsCount} 张水彩路线图`;
+      let progressLeftText = `已上线 ${game.publishedStages.length} / ${(game.meta.stagePlan || []).length} 阶段`;
+      let footLeftText = game.lastStage ? `继续第 ${game.lastStage} 阶段` : '从第 01 阶段开始';
+      let enterLabel = game.lastStage ? '继续阅读' : '翻开手札';
+
+      if (versioned && curVer) {
+        const curPlan = (game.meta.stagePlan || []).filter((e) => e.version === curVer.id);
+        const curPubCount = curPlan.filter((e) => game.publishedStages.some((s) => s.id === e.id)).length;
+        const archivedCount = (game.meta.versions || []).filter((v) => v.status === 'archived').length;
+        topLeftChip = `<span class="cover-chip cover-chip-live">${escapeHtml(curVer.label)} · 进行中</span>`;
+        bottomMeta = curVer.period
+          ? `${curVer.period} · ${mapsCount} 张概览图`
+          : `已绘 ${mapsCount} 张手账概览图`;
+        progressLeftText = `${curVer.label} · 已上线 ${curPubCount} 篇专题${archivedCount ? `（+${archivedCount} 归档版本）` : ''}`;
+        const lastPub = game.lastStage ? game.publishedStages.find((s) => s.id === game.lastStage) : null;
+        footLeftText = lastPub ? `继续：${lastPub.title}` : `进入 ${curVer.label} 专题`;
+        enterLabel = lastPub ? '继续阅读' : '进入专题';
+      }
+
+      const kpiClass = metrics.length === 4 || metrics.length === 2 ? 'kpi-strip kpi-cols-2' : 'kpi-strip';
+      const coverImgHtml = coverUrl
+        ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(game.meta.title)} 封面插画" width="1344" height="756" decoding="async" />`
+        : '';
+
+      card.innerHTML = `
+        <div class="game-cover">
+          ${coverImgHtml}
+          <div class="cover-top-bar">
+            ${topLeftChip}
+            ${game.meta.platform ? `<span class="cover-chip cover-chip-muted">${escapeHtml(game.meta.platform)}</span>` : ''}
+          </div>
+          <div class="cover-bottom-bar">
+            <span class="cover-meta-text">${escapeHtml(bottomMeta)}</span>
+            <span class="cover-pct-badge${comp.pct === 100 && comp.total > 0 ? ' done' : ''}">${comp.pct}%</span>
+          </div>
+        </div>
+        <div class="game-card-body">
+          <div class="game-card-head">
+            <h3>${escapeHtml(game.meta.title)}</h3>
+            <p class="game-card-sub">${escapeHtml(game.meta.subtitle || '')}</p>
+          </div>
+          <div>
+            <div class="card-progress-meta">
+              <span>${escapeHtml(progressLeftText)}</span>
+              <strong>${comp.done} / ${comp.total} 项</strong>
+            </div>
+            <div class="progress-track"><div class="progress-fill${comp.pct === 100 && comp.total > 0 ? ' done' : ''}" style="width:${comp.pct}%"></div></div>
+          </div>
+          <div class="${kpiClass}">
+            ${metrics.map((m) => `
+              <div class="kpi-mini">
+                <span class="kpi-mini-label">${escapeHtml(m.label)}</span>
+                <span class="kpi-mini-val">${m.current}${m.total ? `<span class="kpi-mini-den">/${m.total}</span>` : ''}${m.unit ? `<span class="kpi-mini-den">${escapeHtml(m.unit)}</span>` : ''}</span>
+              </div>
+            `).join('')}
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-foot-label">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+              <span>${escapeHtml(footLeftText)}</span>
+            </span>
+            <span class="card-enter-pill">${escapeHtml(enterLabel)} →</span>
+          </div>
+        </div>
+      `;
+
+      const handleOpen = () => {
+        openGame(game.id, getDefaultTargetStage(game));
+      };
+      card.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'touch') return;
+        setHomeAmbient(cardTheme, coverUrl);
+      });
+      card.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'touch') return;
+        scheduleHomeAmbientReset();
+      });
+      card.addEventListener('focus', () => setHomeAmbient(cardTheme, coverUrl));
+      card.addEventListener('blur', scheduleHomeAmbientReset);
+      card.addEventListener('click', handleOpen);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleOpen();
+        }
+      });
+      grid.appendChild(card);
+    });
+  }
+
   // Render Home Shelf
   function renderHome() {
     state.currentGameId = null;
@@ -354,77 +640,10 @@
     $('view-home').classList.remove('hidden');
     $('view-game').classList.add('hidden');
     $('btn-drawer').classList.add('hidden');
-
-    const grid = $('games-grid');
-    grid.innerHTML = '';
-
-    state.games.forEach((game) => {
-      const versioned = isVersioned(game);
-      const curVer = versioned ? getCurrentVersionObj(game) : null;
-      const curVerId = curVer ? curVer.id : null;
-      const comp = computeGameCompletion(game, curVerId);
-      const metrics = computeMetrics(game, curVerId).slice(0, 6);
-      const card = document.createElement('div');
-      card.className = 'game-card';
-
-      let progressLeftText = `已上线 ${game.publishedStages.length} / ${(game.meta.stagePlan || []).length} 阶段`;
-      let badgeHtml = `<span class="game-badge">${escapeHtml(game.meta.platform || '')}</span>`;
-      let footLeftText = game.lastStage ? `继续第 ${escapeHtml(game.lastStage)} 阶段` : '开始阅读攻略';
-
-      if (versioned && curVer) {
-        const curPlan = (game.meta.stagePlan || []).filter((e) => e.version === curVer.id);
-        const curPubCount = curPlan.filter((e) => game.publishedStages.some((s) => s.id === e.id)).length;
-        const archivedCount = (game.meta.versions || []).filter((v) => v.status === 'archived').length;
-        progressLeftText = `${curVer.label} · 已上线 ${curPubCount} 篇专题${archivedCount ? `（+${archivedCount} 归档版本）` : ''}`;
-        badgeHtml = `<div class="game-badges"><span class="game-badge version-live">${escapeHtml(curVer.label)}</span><span class="game-badge">${escapeHtml(game.meta.platform || '')}</span></div>`;
-        const lastPub = game.lastStage ? game.publishedStages.find((s) => s.id === game.lastStage) : null;
-        footLeftText = lastPub ? `继续：${lastPub.title}` : `进入 ${curVer.label} 专题`;
-      }
-
-      card.innerHTML = `
-        <div class="game-card-head">
-          <div>
-            <h2>${escapeHtml(game.meta.title)}</h2>
-            <p class="game-card-sub">${escapeHtml(game.meta.subtitle || '')}</p>
-          </div>
-          ${badgeHtml}
-        </div>
-        <div>
-          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;color:var(--muted);">
-            <span>${escapeHtml(progressLeftText)}</span>
-            <strong style="color:var(--text)">${comp.done} / ${comp.total} 项 (${comp.pct}%)</strong>
-          </div>
-          <div class="progress-track"><div class="progress-fill${comp.pct === 100 && comp.total > 0 ? ' done' : ''}" style="width:${comp.pct}%"></div></div>
-        </div>
-        <div class="kpi-strip">
-          ${metrics.map((m) => `
-            <div class="kpi-mini">
-              <span class="kpi-mini-label">${escapeHtml(m.label)}</span>
-              <span class="kpi-mini-val">${m.current}${m.total ? '/' + m.total : ''}${escapeHtml(m.unit || '')}</span>
-            </div>
-          `).join('')}
-        </div>
-        <div class="game-card-foot">
-          <span class="game-card-foot-label">${escapeHtml(footLeftText)}</span>
-          <span>进入 →</span>
-        </div>
-      `;
-      card.addEventListener('click', () => {
-        let targetStage = null;
-        if (game.lastStage && game.publishedStages.some((s) => s.id === game.lastStage)) {
-          targetStage = game.lastStage;
-        } else if (versioned && curVer) {
-          const firstCur = (game.meta.stagePlan || []).find(
-            (e) => e.version === curVer.id && game.publishedStages.some((s) => s.id === e.id)
-          );
-          targetStage = firstCur ? firstCur.id : (game.publishedStages[0] ? game.publishedStages[0].id : null);
-        } else {
-          targetStage = game.publishedStages[0] ? game.publishedStages[0].id : null;
-        }
-        openGame(game.id, targetStage);
-      });
-      grid.appendChild(card);
-    });
+    setHomeAmbient('default', '');
+    renderHomeHeroMeta();
+    renderHomeFilters();
+    renderHomeCards();
   }
 
   function renderSidebar() {
@@ -848,7 +1067,7 @@
   }
 
   function scheduleFlush(gameId) {
-    setSyncPill('syncing', '↻ 同步中...');
+    setSyncPill('syncing', '同步中...');
     if (state.flushTimer) clearTimeout(state.flushTimer);
     state.flushTimer = setTimeout(() => flushUpdates(gameId), 220);
   }
@@ -867,10 +1086,10 @@
       const data = await res.json();
       game.lastUpdated = data.lastUpdated;
       game.lastStage = state.currentStageId;
-      setSyncPill('', '☁ 已云端同步');
+      setSyncPill('', '已云端同步');
     } catch (_) {
       batch.forEach(({ id, checked }) => state.pendingUpdates.set(id, checked));
-      setSyncPill('error', '⚠ 离线待同步');
+      setSyncPill('error', '离线待同步');
     }
   }
 
@@ -889,9 +1108,9 @@
         syncDomCheckboxes(game);
         renderSidebar();
       }
-      setSyncPill('', '☁ 已云端同步');
+      setSyncPill('', '已云端同步');
     } catch (_) {
-      setSyncPill('error', '⚠ 网络离线');
+      setSyncPill('error', '网络离线');
     }
   }
 
@@ -1001,10 +1220,13 @@
     }
   });
 
-  $('btn-backup').addEventListener('click', () => {
+  const openBackupModal = () => {
     $('backup-status').textContent = '';
     $('backup-modal').classList.remove('hidden');
-  });
+  };
+  $('btn-backup').addEventListener('click', openBackupModal);
+  const btnFooterBackup = $('btn-footer-backup');
+  if (btnFooterBackup) btnFooterBackup.addEventListener('click', openBackupModal);
   $('backup-close').addEventListener('click', () => $('backup-modal').classList.add('hidden'));
   $('btn-do-export').addEventListener('click', async () => {
     const res = await apiFetch('/api/export');

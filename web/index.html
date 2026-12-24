@@ -10,28 +10,146 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-left">
-        <button id="btn-drawer" class="icon-btn mobile-only hidden" type="button" aria-label="展开阶段目录">☰</button>
+        <button id="btn-drawer" class="icon-btn mobile-only hidden" type="button" aria-label="展开阶段目录">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+        </button>
         <button id="btn-home" class="brand" type="button">
-          <span class="brand-icon">✦</span>
-          <span class="brand-title">Patrick 的冒险手札</span>
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 1.8l2.35 7.05L21.4 11.2l-7.05 2.35L12 20.6l-2.35-7.05L2.6 11.2l7.05-2.35L12 1.8z"/>
+              <circle cx="18.6" cy="5.2" r="1.4" opacity=".75"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-title">Patrick 的冒险手札</span>
+            <span class="brand-sub">ADVENTURE CHRONICLE</span>
+          </span>
         </button>
       </div>
       <div class="topbar-right">
-        <span id="sync-pill" class="sync-pill" title="跨设备云端同步状态">☁ 已同步</span>
-        <button id="btn-theme" class="icon-btn" type="button" title="切换亮/暗主题">◐</button>
-        <button id="btn-backup" class="icon-btn" type="button" title="导出/导入进度备份">⤓</button>
-        <button id="btn-logout" class="icon-btn" type="button" title="退出登录">⎋</button>
+        <span id="sync-pill" class="sync-pill" title="跨设备云端同步状态">已云端同步</span>
+        <button id="btn-theme" class="icon-btn" type="button" title="切换亮/暗主题" aria-label="切换亮/暗主题">
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button id="btn-backup" class="icon-btn" type="button" title="导出/导入进度备份" aria-label="导出或导入进度备份">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+        <button id="btn-logout" class="icon-btn" type="button" title="退出登录" aria-label="退出登录">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
       </div>
     </div>
   </header>
 
-  <!-- 首页：多游戏书架视图 -->
+  <!-- 首页：多游戏画册书架视图 -->
   <main id="view-home" class="container home-view">
-    <section class="hero">
-      <h1>Patrick 的冒险手札</h1>
-      <p>单向零回头路流程、配套复古手绘路线图与跨设备云端实时同步进度。</p>
+    <div id="home-backdrop" class="home-backdrop" data-ambient-theme="default" aria-hidden="true">
+      <div class="backdrop-ambient">
+        <div class="ambient-orb ambient-orb-a"></div>
+        <div class="ambient-orb ambient-orb-b"></div>
+      </div>
+      <div id="backdrop-cover-wash" class="backdrop-cover-wash"></div>
+      <div class="backdrop-grid"></div>
+      <div class="backdrop-grain"></div>
+      <svg class="backdrop-engraving engraving-left" viewBox="0 0 520 520" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="240" cy="240" r="218" stroke-width="0.9" stroke-dasharray="3 7" opacity="0.72"/>
+          <circle cx="240" cy="240" r="186" stroke-width="1.05" opacity="0.85"/>
+          <circle cx="240" cy="240" r="176" stroke-width="0.65" opacity="0.55"/>
+          <circle cx="240" cy="240" r="124" stroke-width="0.8" stroke-dasharray="1.5 6" opacity="0.75"/>
+          <circle cx="240" cy="240" r="56" stroke-width="0.9" opacity="0.8"/>
+          <circle cx="240" cy="240" r="16" stroke-width="1" opacity="0.9"/>
+          <!-- Cardinal & diagonal compass rays -->
+          <path d="M240 24 L240 456 M24 240 L456 240" stroke-width="0.7" opacity="0.45"/>
+          <path d="M88 88 L392 392 M392 88 L88 392" stroke-width="0.6" stroke-dasharray="4 6" opacity="0.4"/>
+          <!-- 8-point antique compass rose -->
+          <path d="M240 84 L254 218 L396 240 L254 262 L240 396 L226 262 L84 240 L226 218 Z" stroke-width="1.05" opacity="0.9"/>
+          <path d="M240 132 L248 228 L348 240 L248 252 L240 348 L232 252 L132 240 L232 228 Z" stroke-width="0.75" opacity="0.5"/>
+          <path d="M168 168 L230 226 M312 168 L250 226 M312 312 L250 254 M168 312 L230 254" stroke-width="0.9" opacity="0.7"/>
+          <!-- Degree tick marks on outer astrolabe ring -->
+          <path d="M240 54 V64 M240 416 V426 M54 240 H64 M416 240 H426 M333 79 L328 88 M147 401 L152 392 M401 147 L392 152 M79 333 L88 328 M333 401 L328 392 M147 79 L152 88 M401 333 L392 328 M79 147 L88 152" stroke-width="1.1" opacity="0.85"/>
+          <!-- Sweeping cartographic meridian arcs & star nodes -->
+          <path d="M14 432 Q196 368 338 226 T506 32" stroke-width="0.8" stroke-dasharray="5 7" opacity="0.58"/>
+          <path d="M358 118 L362 128 L372 132 L362 136 L358 146 L354 136 L344 132 L354 128 Z" stroke-width="0.9" opacity="0.9"/>
+          <path d="M114 342 L117 349 L124 352 L117 355 L114 362 L111 355 L104 352 L111 349 Z" stroke-width="0.85" opacity="0.8"/>
+          <circle cx="428" cy="112" r="2.5" fill="currentColor" opacity="0.65"/>
+          <circle cx="96" cy="158" r="2" fill="currentColor" opacity="0.55"/>
+          <circle cx="384" cy="364" r="2" fill="currentColor" opacity="0.55"/>
+        </g>
+      </svg>
+      <svg class="backdrop-engraving engraving-right" viewBox="0 0 560 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="310" cy="310" r="236" stroke-width="0.9" opacity="0.68"/>
+          <circle cx="310" cy="310" r="224" stroke-width="0.65" stroke-dasharray="2 7" opacity="0.6"/>
+          <circle cx="310" cy="310" r="164" stroke-width="0.9" opacity="0.8"/>
+          <circle cx="310" cy="310" r="98" stroke-width="0.75" stroke-dasharray="4 6" opacity="0.65"/>
+          <!-- Orbital arcs & celestial constellation path -->
+          <ellipse cx="310" cy="310" rx="236" ry="96" transform="rotate(-28 310 310)" stroke-width="0.85" opacity="0.62"/>
+          <ellipse cx="310" cy="310" rx="236" ry="96" transform="rotate(34 310 310)" stroke-width="0.7" stroke-dasharray="3 7" opacity="0.5"/>
+          <path d="M84 378 L166 304 L242 332 L322 238 L420 264 L488 182" stroke-width="0.95" stroke-dasharray="2 5" opacity="0.85"/>
+          <circle cx="84" cy="378" r="3" fill="currentColor" opacity="0.72"/>
+          <circle cx="166" cy="304" r="3.5" fill="currentColor" opacity="0.85"/>
+          <circle cx="242" cy="332" r="2.5" fill="currentColor" opacity="0.7"/>
+          <circle cx="322" cy="238" r="4" fill="currentColor" opacity="0.9"/>
+          <circle cx="420" cy="264" r="3" fill="currentColor" opacity="0.75"/>
+          <circle cx="488" cy="182" r="3.5" fill="currentColor" opacity="0.85"/>
+          <!-- Decorative star flares -->
+          <path d="M322 220 L326 234 L340 238 L326 242 L322 256 L318 242 L304 238 L318 234 Z" stroke-width="0.95" opacity="0.95"/>
+          <path d="M166 292 L169 301 L178 304 L169 307 L166 316 L163 307 L154 304 L163 301 Z" stroke-width="0.85" opacity="0.8"/>
+          <path d="M446 132 L449 140 L457 143 L449 146 L446 154 L443 146 L435 143 L443 140 Z" stroke-width="0.85" opacity="0.75"/>
+          <path d="M126 176 L128 182 L134 184 L128 186 L126 192 L124 186 L118 184 L124 182 Z" stroke-width="0.75" opacity="0.65"/>
+        </g>
+      </svg>
+    </div>
+
+    <section class="home-hero">
+      <div class="hero-content">
+        <div class="hero-eyebrow">
+          <span class="hero-eyebrow-dot" aria-hidden="true"></span>
+          <span>PRIVATE CHRONICLE · 云端实时同步</span>
+        </div>
+        <h1>Patrick 的冒险手札</h1>
+        <p class="hero-desc">收录单机 100% 全收集流程与长线版本防遗漏专题，配套定制水彩路线图，手机与电脑实时云端同步进度。</p>
+        <div id="home-hero-actions" class="hero-actions"></div>
+        <div id="home-stats" class="hero-stats"></div>
+      </div>
+      <div class="hero-visual">
+        <img
+          class="hero-art-img"
+          src="/static/home-hero.webp"
+          alt="Patrick 的冒险手札水彩书桌画卷"
+          width="1344"
+          height="756"
+          decoding="async"
+          fetchpriority="high"
+        />
+        <div class="hero-visual-frame" aria-hidden="true"></div>
+        <div class="hero-visual-badge">
+          <span aria-hidden="true">✦</span>
+          <span>水彩手绘插画 · 全站私有同步</span>
+        </div>
+      </div>
     </section>
-    <div id="games-grid" class="games-grid"></div>
+
+    <section class="shelf-section">
+      <div class="shelf-head">
+        <div class="shelf-head-left">
+          <h2>手札书架</h2>
+          <p class="shelf-sub">一游一风定制路线图，进度按游戏与版本独立存档</p>
+        </div>
+        <div id="shelf-filters" class="shelf-filters" role="tablist" aria-label="按手札类型筛选"></div>
+      </div>
+      <div id="games-grid" class="games-grid"></div>
+    </section>
+
+    <footer class="home-footer">
+      <div class="home-footer-left">
+        <span class="home-footer-mark" aria-hidden="true">✦</span>
+        <span>Patrick 的冒险手札 · 私有加密访问 · SQLite 跨设备实时同步</span>
+      </div>
+      <button id="btn-footer-backup" class="text-btn home-footer-btn" type="button">导出 / 恢复进度备份</button>
+    </footer>
   </main>
 
   <!-- 游戏详情：左侧目录 + 主攻略阅读 + 实时联动总检查 -->

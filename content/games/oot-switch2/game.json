@@ -3,6 +3,8 @@
   "subtitle": "V4 100% 全收集分段攻略 · 单向零回头路版",
   "platform": "Switch 2",
   "version": "V4",
+  "cover": "cover.webp",
+  "theme": "emerald",
   "metrics": [
     { "key": "spiders", "label": "黄金骷髅蜘蛛", "total": 100, "base": 0 },
     { "key": "heartPieces", "label": "心之碎片", "total": 36, "base": 0 },

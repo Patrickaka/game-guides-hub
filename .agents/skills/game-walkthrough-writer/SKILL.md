@@ -56,9 +56,10 @@ description: >-
 除非用户明确要求纯文字，否则每个阶段/专题按实际场景、迷宫楼层与标注密度灵活规划配套风格化攻略插画图（**不限 2 张，通常 1～4 张**；当本阶段跨越多个独立区域、多层迷宫或查漏补缺跨图动线时，优先按区域/楼层拆分为多张 16:9 横图，以单图留白舒适、中文字清晰不拥挤为第一原则）。完整画风预设、出图、精校与压缩步骤见 [map-illustration-pipeline.md](./references/map-illustration-pipeline.md)：
 
 1. **按游戏气质定制画风，同游戏内严格锁风**：
-   - **一游一风**：不再把所有游戏强行固定为复古羊皮纸水彩。开启新游戏（或切换画风）出第 1 张图前，先依据游戏美术风格与题材拟定专属配图画风（如《塞尔达》用复古羊皮纸手绘水彩冒险地图，《无限暖暖》用欧式梦幻时尚手账/高定绘本风，科幻/赛博用暗色战术 HUD 机能风，国风/武侠用宣纸水墨堪舆图等），并写入该游戏的 `references/<game>-progress.md` 或 `references/<game>-versions.md`。
-   - **同游锁定**：一款游戏的第 1 张定调图确定后，后续所有阶段/版本无论在 Google Flow 还是内置生图，均优先附带**同游戏同画风已有成品图**作为参考（`--ref`），仅继承画风、边框、卡片与字色体系，绝不复制参考图地形与具体内容。
-   - **骨架统一**：不论画风如何变化，均保留 16:9 横图、顶部清晰标题区、编号推进动线/分块、简短清晰的中文标注与角落要点框。
+   - **一游一风**：不再把所有游戏强行固定为复古羊皮纸水彩。开启新游戏（或切换画风）出第 1 张图前，先依据游戏美术风格与题材拟定专属配图画风（如《塞尔达》用复古羊皮纸手绘水彩冒险地图，《无限暖暖》用欧式梦幻时尚手账/高定绘本风，科幻/赛博用暗色战术 HUD 机能风，国风/武侠用宣纸水墨堪舆图等），并同步选定首页卡片主题色系 `theme`（内置 `emerald` / `rose` / `cobalt` / `amber` / `crimson` / `violet` 六套亮暗双适配色系），一并写入该游戏的 `references/<game>-progress.md` 或 `references/<game>-versions.md`。
+   - **新游戏自动配套无字封面图（`assets/cover.webp`）**：首次新增一款游戏时，除本阶段/本专题的路线图外，须自动通过本机 `gflow image t2i`（`--model nano3 --aspect 16:9`）再串行生成 **1 张全出血、无任何文字/边框/罗盘/地图标注的场景主视觉封面**，同样按 `1344×756` WebP（`quality=86, method=6`）导出至 `content/games/<game-slug>/assets/cover.webp`，并在 `game.json` 写入 `"cover": "cover.webp"` 与 `"theme": "<preset>"`。生成封面时**切勿把带文字和花纹边框的路线图作为 `--ref`**，避免杂字与边框污染封面（详见 [map-illustration-pipeline.md](./references/map-illustration-pipeline.md) 第 5 节）。
+   - **同游锁定**：一款游戏的第 1 张路线图/概览图定调后，后续所有阶段/版本无论在 Google Flow 还是内置生图，均优先附带**同游戏同画风已有成品路线图**作为参考（`--ref`），仅继承画风、边框、卡片与字色体系，绝不复制参考图地形与具体内容。
+   - **骨架统一**：不论画风如何变化，路线图/概览图均保留 16:9 横图、顶部清晰标题区、编号推进动线/分块、简短清晰的中文标注与角落要点框；封面图则固定为纯净无字场景主视觉，留出四角供首页角标叠加。
 2. **默认出图方式：本机 `gflow-cli` 自动调用 Google Flow（`nano3` 16:9，不消耗 Antigravity 生图配额）**：
    - **默认优先使用本机 `gflow-cli`**，不自动调用内置生图工具。编写完新阶段攻略正文与交互总检查清单后，先检查 `gflow` 登录态有效，再按 [map-illustration-pipeline.md](./references/map-illustration-pipeline.md) 逐张串行调用 `gflow image t2i`（新游戏首张定调图或更换画风的首图）或 `gflow image i2i`（同游戏续图，直接传入同游戏同画风成品图作为 `--ref` 锁风格），默认参数为 `--model nano3 --aspect 16:9`（原生 `2720×1530` 2K 原图，走用户个人 Flow 每日图片配额，实测扣 `0` AI 抵用金）。
    - 拿到 `gflow` 返回的原图后，自动完成 **统一尺寸规范化（`1344×756`）→ 2 倍局部逐字巡检 → Pillow 中文精校（仅存在错字/粘连时，按该图实际底色与字色自适应修补）→ WebP 导出**，并直接在对话中呈现成品图供确认上线。
@@ -79,7 +80,7 @@ description: >-
 - [ ] **零回头路**：本阶段所有顺路支线、联动任务、敌人图鉴是否都已融合在主流程对应步骤中？
 - [ ] **版面清爽**：攻略正文仅写本阶段实际可收集项，未夹带「暂时无法完成的收集」列表或表格？
 - [ ] **版本与官中译名准确**：已主动联网核实当前版本差异及所有官方中文专有名词，正文、清单、路线图与进度档案四处完全一致？
-- [ ] **图文一致**：配套风格化攻略图已目视验收，贴合该游戏画风、无明显错别字，且不混入非本阶段收集品？
+- [ ] **图文一致**：配套风格化攻略图已目视验收，贴合该游戏画风、无明显错别字，且不混入非本阶段收集品？若为**首次新增游戏**，是否已同步产出无字 16:9 首页封面 `assets/cover.webp` 并选定匹配的 `theme` 色系？
 - [ ] **账目严密**：阶段概览增量、交互清单项数、上一阶段基线 + 本阶段新增 = 当前累计，全部精确吻合且总分母不变？
 - [ ] **可交互验证**：总检查已通过 `<agent-embed>` 嵌入，组件紧凑（任意标签页高度 `< 450px`）、支持暗亮主题、勾选实时联动累计进度且支持本地保存？
 - [ ] **进度留档**：若本游戏在 `references/` 下维护了进度档案，交付完新阶段后提醒或同步更新累计基线。
@@ -90,11 +91,11 @@ description: >-
 
 1. **先审核、后发布**：先在对话中输出完整攻略、路线图与交互总检查；**仅在用户明确认可（如“没问题，放到网站上”）后才写入仓库并推送**。
 2. **写入结构化内容（与进度解耦）**：
-   - 新游戏：创建 `content/games/<game-slug>/game.json`（定义全局 `metrics` 与 `stagePlan`）、`stages/` 与 `assets/`。
+   - 新游戏：创建 `content/games/<game-slug>/game.json`（定义 `"cover": "cover.webp"`、`"theme": "<emerald|rose|cobalt|amber|crimson|violet>"`、全局 `metrics` 与 `stagePlan`）、`stages/` 与 `assets/`，并将无字 16:9 首页封面 `cover.webp` 放入 `assets/`（若首稿暂未出封面，首页前端会自动回退取首篇已上线攻略的第 1 张路线图兜底，但正式上线优先配齐专属 `cover.webp`）。
    - 新阶段：创建 `content/games/<game-slug>/stages/<NN>.json`（含 `overview`、`maps`、`markdown` 与 `checklist`，在正文对应步骤嵌入 `[[check:<item_id>]]` 实现正文与总检查双向联动，并为影响全局指标的条目标注 `metric`），同时将 `stage<NN>-map<1|2|3|...>.webp` 放入 `assets/`（替换旧图时清理废弃 `.svg`/`.jpg`）。
    - **稳定 ID 原则**：修订已有阶段时，严禁随意改动已有检查项的 `id`，确保线上 SQLite 已勾选的进度永不丢失。
    - **译名修订四处联动**：修正既有译名时，同步更新 `stages/*.json`（正文与清单文案，保持 `id` 不变）、对应 `assets/*.webp`（图上文字）及 `references/<game>-progress.md`（译名表），最后用 `rg --hidden` 确认全仓库无旧译名残留。
 3. **校验并通过 GitHub CI 自动部署上线**：
-   - 本地/云端无需安装第三方依赖，直接运行 3 项校验：`node --check web/app.js`、`python3 tests/check_content.py`、`python3 tests/test_server.py`。若增删或重命名路线图文件，**务必同步检查 `tests/test_server.py` 中的资产与缓存断言**。
+   - 本地/云端无需安装第三方依赖，直接运行 3 项校验：`node --check web/app.js`、`python3 tests/check_content.py`、`python3 tests/test_server.py`。若新增游戏、新增封面 `cover.webp` 或增删/重命名路线图文件，**务必同步补充或检查 `tests/test_server.py` 中的资产与缓存断言**。
    - 确认提交不含任何服务器 IP、私有域名、SSH 密钥或登录口令；同步更新本技能 `references/` 下对应游戏的进度档案。
    - 推送前先同步远端以防多端并发提交冲突：`git fetch origin && git rebase origin/main`，**rebase 后重跑上述 3 项校验**，再执行 `git push origin main`（含大图片时可加 `-c http.postBuffer=52428800`）。推送后可用 `gh run list` / `gh run watch --exit-status` 确认 CI 与自动部署成功。

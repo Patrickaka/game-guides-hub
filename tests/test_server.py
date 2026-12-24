@@ -106,6 +106,8 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(len(game["publishedStages"][0]["maps"]), 2)
         self.assertEqual(len(game["publishedStages"][3]["maps"]), 3)
         self.assertTrue(game["publishedStages"][0]["maps"][0].get("hash"))
+        self.assertEqual(game["cover"]["file"], "cover.webp")
+        self.assertTrue(game["cover"].get("hash"))
 
         nikki = games_by_id["infinity-nikki"]
         self.assertEqual(nikki["meta"].get("mode"), "versioned")
@@ -113,16 +115,42 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual([s["id"] for s in nikki["publishedStages"]], ["v30-01", "v30-02", "v30-03"])
         self.assertTrue(all(s.get("version") == "3.0" for s in nikki["publishedStages"]))
         self.assertEqual(len(nikki["allChecklist"]), 38)  # 14 + 18 + 6
+        self.assertEqual(nikki["cover"]["file"], "cover.webp")
+        self.assertTrue(nikki["cover"].get("hash"))
         for stage_meta in nikki["publishedStages"]:
             self.assertEqual(len(stage_meta["maps"]), 1)
             self.assertTrue(stage_meta["maps"][0].get("hash"))
 
-        # 5b. Authenticated index.html injects versioned hashes on static CSS/JS & supports 304
+        # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero & supports 304
         st, _, raw = self.request("GET", "/", cookie=cookie_a)
         self.assertEqual(st, 200)
         html_text = raw.decode("utf-8")
         self.assertIn("/static/styles.css?v=", html_text)
         self.assertIn("/static/app.js?v=", html_text)
+        self.assertIn("/static/home-hero.webp?v=", html_text)
+        hero_match = html_text.split("/static/home-hero.webp?v=", 1)[1].split('"', 1)[0]
+        st, headers, raw = self.request("GET", f"/static/home-hero.webp?v={hero_match}", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        self.assertEqual(raw[:4], b"RIFF")
+        self.assertEqual(raw[8:12], b"WEBP")
+        st, _, raw = self.request("GET", f"/static/home-hero.webp?v={hero_match}", cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        self.assertEqual(raw, b"")
+
+        # 5c. Game cover WebP assets get immutable cache & 304
+        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki)):
+            curl = f"/content/{gid}/assets/{gobj['cover']['file']}?v={gobj['cover']['hash']}"
+            st, headers, raw = self.request("GET", curl, cookie=cookie_a)
+            self.assertEqual(st, 200)
+            self.assertIn("image/webp", headers.get("Content-Type", ""))
+            self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+            self.assertEqual(raw[:4], b"RIFF")
+            self.assertEqual(raw[8:12], b"WEBP")
+            st, _, raw = self.request("GET", curl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+            self.assertEqual(st, 304)
+            self.assertEqual(raw, b"")
         st, headers, _ = self.request("GET", "/static/app.js", cookie=cookie_a)
         self.assertEqual(st, 200)
         self.assertEqual(headers.get("Cache-Control"), "private, no-cache")

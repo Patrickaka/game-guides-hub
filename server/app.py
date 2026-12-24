@@ -467,10 +467,17 @@ class ContentRepository:
                             "maps": stage_maps,
                         }
                     )
+            cover_info = None
+            cover_file = meta.get("cover")
+            if isinstance(cover_file, str) and cover_file:
+                ch = self.asset_hash(entry.name, cover_file)
+                if ch:
+                    cover_info = {"file": cover_file, "hash": ch}
             result.append(
                 {
                     "id": entry.name,
                     "meta": meta,
+                    "cover": cover_info,
                     "publishedStages": published_stages,
                     "allChecklist": [
                         {
@@ -686,7 +693,7 @@ def make_handler(app: GuideApp):
 
         def _send_index_html(self) -> None:
             html = (app.web_dir / "index.html").read_text(encoding="utf-8")
-            for asset in ("styles.css", "app.js"):
+            for asset in ("styles.css", "app.js", "home-hero.webp"):
                 p = app.web_dir / asset
                 if p.is_file():
                     h, _ = app.fingerprints.get(p)
@@ -770,6 +777,7 @@ def make_handler(app: GuideApp):
                         {
                             "id": gid,
                             "meta": g["meta"],
+                            "cover": g.get("cover"),
                             "publishedStages": g["publishedStages"],
                             "allChecklist": g["allChecklist"],
                             "checked": p.get("checked", {}),
@@ -793,6 +801,7 @@ def make_handler(app: GuideApp):
                     {
                         "id": gid,
                         "meta": g["meta"],
+                        "cover": g.get("cover"),
                         "publishedStages": g["publishedStages"],
                         "allChecklist": g["allChecklist"],
                         "checked": checked,

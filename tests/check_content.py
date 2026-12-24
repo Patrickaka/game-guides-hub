@@ -28,6 +28,11 @@ def main() -> None:
     for gdir in game_dirs:
         meta = json.loads((gdir / "game.json").read_text(encoding="utf-8"))
         assert meta.get("title"), f"{gdir.name}: missing title"
+        cover_file = meta.get("cover")
+        if cover_file:
+            cover_path = gdir / "assets" / cover_file
+            if not cover_path.is_file():
+                raise SystemExit(f"{gdir.name}/game.json: missing cover asset {cover_file}")
         seen_ids: set[str] = set()
         for sf in sorted((gdir / "stages").glob("*.json")):
             stage = json.loads(sf.read_text(encoding="utf-8"))
