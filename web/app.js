@@ -1286,6 +1286,9 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     }
+    if (window.GuideAI && window.GuideAI.mountGuideTools) {
+      window.GuideAI.mountGuideTools(article, game, stage);
+    }
   }
 
   function syncDomCheckboxes(game) {
@@ -2030,7 +2033,9 @@
       if (lib.sourceFilter === 'synced' && g.source === 'manual') return false;
       if (lib.sourceFilter === 'physical' && g.ownership !== 'physical') return false;
       if (lib.sourceFilter === 'guided' && !g.guideId) return false;
-      if (kw) {
+      const semIds = window.GuideAI && window.GuideAI.getSemanticFilterIds ? window.GuideAI.getSemanticFilterIds() : null;
+      if (semIds && !semIds.has(g.id)) return false;
+      if (kw && !semIds) {
         const hay = `${g.title || ''} ${g.altTitle || ''} ${g.notes || ''} ${g.subPlatform || ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
@@ -3062,6 +3067,7 @@
       if (lib.detailFilter === 'locked' && item.earned) return false;
       if (isPsn && lib.detailGrade !== 'all' && item.type !== lib.detailGrade) return false;
       if (groups.length > 1 && lib.detailGroup !== 'all' && item.groupId !== lib.detailGroup) return false;
+      if (window.GuideAI && window.GuideAI.matchesPlanCatFilter && !window.GuideAI.matchesPlanCatFilter(item.id)) return false;
       if (kw) {
         const hay = `${item.name || ''} ${item.description || ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
@@ -3130,6 +3136,7 @@
                       </div>
                       <span class="award-status-tag${item.earned ? ' done' : ''}">${item.earned ? '已解锁' : '未解锁'}</span>
                     </div>
+                    ${window.GuideAI ? window.GuideAI.renderAwardRiskBadges(item.id) : ''}
                     ${descHtml}
                     <div class="award-foot-row">
                       ${rarityLabel ? `
@@ -3139,10 +3146,12 @@
                         </div>
                       ` : '<span></span>'}
                       <div class="dossier-head-actions">
+                        ${window.GuideAI ? window.GuideAI.renderAwardCardAiButtons(item, isHiddenMasked) : ''}
                         ${!item.earned && !isHiddenMasked ? `<a class="award-lookup-btn" href="${escapeHtml(lookupUrl)}" target="_blank" rel="noopener noreferrer" title="用 Google AI 模式查询该${noun}解锁解法">${SEARCH_MINI_SVG}<span>查解法</span></a><a class="award-lookup-btn award-gemini-btn" href="${escapeHtml(geminiUrl)}" data-gemini-prompt="${escapeHtml(lookupPrompt)}" target="_blank" rel="noopener noreferrer" title="打开 Gemini 自动提问（桌面端配油猴脚本自动填入发送，未安装时已复制提示词）">${SPARKLE_ICON_SVG}<span>问 Gemini</span></a>` : ''}
                         ${item.earned && item.earnedAt ? `<span class="award-date">${escapeHtml(formatDateTimeShort(item.earnedAt))}</span>` : ''}
                       </div>
                     </div>
+                    ${window.GuideAI ? window.GuideAI.renderAwardCardDrawer(item) : ''}
                   </div>
                 </article>
               `;
@@ -3169,10 +3178,12 @@
           <div class="awards-sub">${escapeHtml(updatedNote)}${awards.error ? ` ｜ ${escapeHtml(awards.error)}` : ''}${awards.translateError ? ` ｜ 翻译提示：${escapeHtml(awards.translateError)}` : ''}</div>
         </div>
         <div class="dossier-head-actions">
+          ${window.GuideAI && allItems.length ? window.GuideAI.renderPlanHeaderButton(g.id) : ''}
           ${awTranslatePill}
           ${breakdownHtml}
         </div>
       </div>
+      ${window.GuideAI ? window.GuideAI.renderPlanShowcase() : ''}
       ${allItems.length ? `
         <div class="awards-toolbar">
           <div class="shelf-filters" role="tablist">
@@ -3330,6 +3341,9 @@
         }
       });
     });
+    if (window.GuideAI && window.GuideAI.bindAwardsPanel) {
+      window.GuideAI.bindAwardsPanel(panel, g.id);
+    }
   }
 
   async function openLibraryDetail(itemId, forceRefresh = false, forceTranslateAwards = false) {
@@ -3385,6 +3399,9 @@
     // Load dossier (PowerPyx + Steam Store + screenshots) in parallel without blocking awards
     if (!forceTranslateAwards) {
       loadLibraryDetailDossier(itemId, forceRefresh, false);
+    }
+    if (window.GuideAI && window.GuideAI.loadAwardsAiCache) {
+      window.GuideAI.loadAwardsAiCache(itemId);
     }
 
     try {
@@ -4136,8 +4153,9 @@
       items.push({ url: clean, key: cacheKey, label: clean });
     };
     add('/', '/');
-    const cssLink = document.querySelector('link[rel="stylesheet"]');
-    if (cssLink) add(cssLink.getAttribute('href'));
+    document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => add(lnk.getAttribute('href')));
+    const aiScript = document.querySelector('script[src*="/static/ai.js"]');
+    if (aiScript) add(aiScript.getAttribute('src'));
     const jsScript = document.querySelector('script[src*="/static/app.js"]');
     if (jsScript) add(jsScript.getAttribute('src'));
     const heroImg = document.querySelector('.hero-art-img');
@@ -4630,10 +4648,25 @@
       closeLibrarySyncModal();
     } else if ($('offline-modal') && !$('offline-modal').classList.contains('hidden')) {
       closeOfflineModal();
+    } else if ($('ai-rec-modal') && !$('ai-rec-modal').classList.contains('hidden')) {
+      $('ai-rec-modal').classList.add('hidden');
+    } else if ($('ai-report-modal') && !$('ai-report-modal').classList.contains('hidden')) {
+      $('ai-report-modal').classList.add('hidden');
     } else if ($('backup-modal') && !$('backup-modal').classList.contains('hidden')) {
       $('backup-modal').classList.add('hidden');
     }
   });
+
+  if (window.GuideAI && window.GuideAI.init) {
+    window.GuideAI.init({
+      apiFetch,
+      escapeHtml,
+      openLibrarySettings: (tab) => openLibrarySyncModal(tab || 'ai'),
+      openLibraryDetail: (gid) => openLibraryDetail(gid),
+      rerenderLibrary: () => renderLibraryGrid(),
+      rerenderAwards: () => renderLibraryDetailAwards(),
+    });
+  }
 
   bootstrap().catch(() => {});
 })();

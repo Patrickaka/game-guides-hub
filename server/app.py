@@ -32,8 +32,12 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 try:
+    from ai_assistant import AIAssistantService
+    from gemini_client import GeminiClient
     from library_sync import LibrarySyncManager, PLATFORMS as LIBRARY_PLATFORMS, SyncError, default_http_request
 except ImportError:
+    from server.ai_assistant import AIAssistantService
+    from server.gemini_client import GeminiClient
     from server.library_sync import LibrarySyncManager, PLATFORMS as LIBRARY_PLATFORMS, SyncError, default_http_request
 
 mimetypes.add_type("image/webp", ".webp")
@@ -47,6 +51,7 @@ SAFE_ITEM_RE = re.compile(r"^[a-zA-Z0-9_.:-]{1,96}$")
 SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days persistent login
 PBKDF2_ITERATIONS = 260_000
 MAX_BODY_BYTES = 2 * 1024 * 1024  # 2 MiB
+MAX_AI_BODY_BYTES = 6 * 1024 * 1024  # 6 MiB (for multimodal screenshot Q&A)
 
 RATE_LIMIT_WINDOW = 600  # 10 minutes
 RATE_LIMIT_MAX_FAILS = 10
@@ -547,14 +552,27 @@ class GuideApp:
         self.secrets = SecretStore(self.data_dir / "secrets.json")
         self.secrets.ensure_initialized(initial_passcode)
         self.db = ProgressDB(self.data_dir / "progress.db")
+        shared_http = http_req or default_http_request
         self.library = LibrarySyncManager(
             data_dir=self.data_dir,
             db_path=self.db.db_path,
-            http_req=http_req or default_http_request,
+            http_req=shared_http,
             start_scheduler=start_library_scheduler,
             guides_provider=self.content.list_games,
         )
+        self.ai = AIAssistantService(
+            db_path=self.db.db_path,
+            client=GeminiClient(http_req=shared_http),
+        )
         self.limiter = RateLimiter()
+        self.secure_cookie = secure_cookie
+        self.cookie_name = "__Host-guide_session" if secure_cookie else "guide_session"
+
+    def get_ai_config(self) -> dict[str, Any]:
+        return (self.library.config_store.load().get("ai_match") or {})
+
+    def is_ai_configured(self) -> bool:
+        return self.ai.client.is_configured(self.get_ai_config())
         self.secure_cookie = secure_cookie
         self.cookie_name = "__Host-guide_session" if secure_cookie else "guide_session"
 
@@ -636,12 +654,12 @@ def make_handler(app: GuideApp):
                     self.send_header(k, v)
             self.end_headers()
 
-        def _read_json_body(self) -> dict[str, Any] | None:
+        def _read_json_body(self, max_bytes: int = MAX_BODY_BYTES) -> dict[str, Any] | None:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 return None
-            if length <= 0 or length > MAX_BODY_BYTES:
+            if length <= 0 or length > max_bytes:
                 return None
             raw = self.rfile.read(length)
             try:
@@ -731,7 +749,7 @@ def make_handler(app: GuideApp):
 
         def _send_index_html(self) -> None:
             html = (app.web_dir / "index.html").read_text(encoding="utf-8")
-            for asset in ("styles.css", "app.js", "home-hero.webp", "icon-180.png"):
+            for asset in ("styles.css", "ai.css", "app.js", "ai.js", "home-hero.webp", "icon-180.png"):
                 p = app.web_dir / asset
                 if p.is_file():
                     h, _ = app.fingerprints.get(p)
@@ -906,7 +924,40 @@ def make_handler(app: GuideApp):
                             "stats": lib_snap["stats"],
                             "syncState": lib_snap["syncState"],
                         },
+                        "aiConfigured": app.is_ai_configured(),
                         "serverTime": now_ms(),
+                    },
+                )
+                return
+
+            if path == "/api/ai/status":
+                ai_cfg = app.get_ai_config()
+                self._send_json(
+                    200,
+                    {
+                        "configured": app.ai.client.is_configured(ai_cfg),
+                        "provider": str(ai_cfg.get("provider") or "gemini").strip().lower(),
+                    },
+                )
+                return
+
+            if path == "/api/ai/awards/cache":
+                game_id = str(qs.get("gameId", [""])[0] or "").strip()
+                if not game_id:
+                    self._send_json(400, {"error": "missing_game_id"})
+                    return
+                plan = app.ai.cache.get("award_plan", game_id)
+                prefix = f"{game_id}:"
+                raw_lookups = app.ai.cache.list_prefix("award_lookup", prefix)
+                lookups = {k[len(prefix):]: v for k, v in raw_lookups.items()}
+                raw_hints = app.ai.cache.list_prefix("award_hint", prefix)
+                cached_hint_ids = [k[len(prefix):] for k in raw_hints.keys()]
+                self._send_json(
+                    200,
+                    {
+                        "plan": plan,
+                        "lookups": lookups,
+                        "cachedHintIds": cached_hint_ids,
                     },
                 )
                 return
@@ -1252,7 +1303,183 @@ def make_handler(app: GuideApp):
                 self._handle_update_library_game(m_lib_game.group(1))
                 return
 
+            if path.startswith("/api/ai/"):
+                self._handle_ai_post(path)
+                return
+
             self._send_json(404, {"error": "not_found"})
+
+        def _handle_ai_post(self, path: str) -> None:
+            max_bytes = MAX_AI_BODY_BYTES if path == "/api/ai/guide/ask" else MAX_BODY_BYTES
+            body = self._read_json_body(max_bytes=max_bytes)
+            if body is None:
+                self._send_json(400, {"error": "请求内容无效或图片过大（单张不超过 3MB）。"})
+                return
+            ai_cfg = app.get_ai_config()
+
+            try:
+                if path == "/api/ai/guide/ask":
+                    game_id = str(body.get("gameId") or "").strip()
+                    stage_id = str(body.get("stageId") or "").strip()
+                    game = app.content.get_game(game_id)
+                    stage = app.content.get_stage(game_id, stage_id) if game else None
+                    if not game or not stage:
+                        self._send_json(404, {"error": "未找到对应攻略或阶段。"})
+                        return
+                    checked, _ = app.db.get_game_progress(game_id)
+                    res = app.ai.guide_ask(
+                        game,
+                        stage,
+                        checked,
+                        str(body.get("question") or ""),
+                        ai_cfg,
+                        images=body.get("images"),
+                        use_search=bool(body.get("useSearch", False)),
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/guide/tts":
+                    game_id = str(body.get("gameId") or "").strip()
+                    stage_id = str(body.get("stageId") or "").strip()
+                    game = app.content.get_game(game_id)
+                    stage = app.content.get_stage(game_id, stage_id) if game else None
+                    if not game or not stage:
+                        self._send_json(404, {"error": "未找到对应攻略或阶段。"})
+                        return
+                    checked, _ = app.db.get_game_progress(game_id)
+                    res = app.ai.guide_tts(game, stage, checked, ai_cfg)
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/guide/audit-maps":
+                    game_id = str(body.get("gameId") or "").strip()
+                    stage_id = str(body.get("stageId") or "").strip()
+                    game = app.content.get_game(game_id)
+                    stage = app.content.get_stage(game_id, stage_id) if game else None
+                    if not game or not stage:
+                        self._send_json(404, {"error": "未找到对应攻略或阶段。"})
+                        return
+                    game_dir = app.content.content_dir / "games" / game_id
+                    res = app.ai.audit_stage_maps(game, game_dir, stage, ai_cfg)
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/guide/draft-version":
+                    game_id = str(body.get("gameId") or "").strip()
+                    game = app.content.get_game(game_id)
+                    if not game:
+                        self._send_json(404, {"error": "未找到对应攻略。"})
+                        return
+                    res = app.ai.draft_version_notes(
+                        game,
+                        ai_cfg,
+                        version_hint=str(body.get("versionHint") or ""),
+                        force=bool(body.get("force", False)),
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/awards/lookup":
+                    game_id = str(body.get("gameId") or "").strip()
+                    award_id = str(body.get("awardId") or "").strip()
+                    game = app.library.db.get_game(game_id)
+                    awards_payload = app.library.db.get_cached_awards(game_id)
+                    if not game or not awards_payload:
+                        self._send_json(404, {"error": "未找到该游戏的奖杯/成就缓存，请先打开详情页加载。"})
+                        return
+                    award = next((x for x in (awards_payload.get("items") or []) if str(x.get("id")) == award_id), None)
+                    if not award:
+                        self._send_json(404, {"error": "未找到指定奖杯/成就。"})
+                        return
+                    res = app.ai.award_lookup(game, award, ai_cfg, force=bool(body.get("force", False)))
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/awards/hint":
+                    game_id = str(body.get("gameId") or "").strip()
+                    award_id = str(body.get("awardId") or "").strip()
+                    try:
+                        level = int(body.get("level") or 1)
+                    except (TypeError, ValueError):
+                        level = 1
+                    game = app.library.db.get_game(game_id)
+                    awards_payload = app.library.db.get_cached_awards(game_id)
+                    if not game or not awards_payload:
+                        self._send_json(404, {"error": "未找到该游戏的奖杯/成就缓存。"})
+                        return
+                    award = next((x for x in (awards_payload.get("items") or []) if str(x.get("id")) == award_id), None)
+                    if not award:
+                        self._send_json(404, {"error": "未找到指定奖杯/成就。"})
+                        return
+                    res = app.ai.award_hint(game, award, level, ai_cfg, force=bool(body.get("force", False)))
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/awards/plan":
+                    game_id = str(body.get("gameId") or "").strip()
+                    game = app.library.db.get_game(game_id)
+                    awards_payload = app.library.db.get_cached_awards(game_id)
+                    if not game or not awards_payload:
+                        self._send_json(404, {"error": "未找到该游戏的奖杯/成就缓存。"})
+                        return
+                    dossier = app.library.db.get_cached_dossier(game_id)
+                    res = app.ai.award_plan(
+                        game,
+                        awards_payload,
+                        ai_cfg,
+                        dossier=dossier,
+                        force=bool(body.get("force", False)),
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/library/recommend":
+                    games = app.library.db.list_games(include_hidden=False)
+                    dossiers = app.library.db.list_all_cached_dossiers()
+                    res = app.ai.recommend_tonight(
+                        games,
+                        dossiers,
+                        str(body.get("scenario") or "quick45"),
+                        ai_cfg,
+                        custom_query=str(body.get("query") or ""),
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/library/semantic-filter":
+                    games = app.library.db.list_games(include_hidden=False)
+                    dossiers = app.library.db.list_all_cached_dossiers()
+                    res = app.ai.semantic_filter(
+                        games,
+                        dossiers,
+                        str(body.get("query") or ""),
+                        ai_cfg,
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                if path == "/api/ai/library/report":
+                    games = app.library.db.list_games(include_hidden=False)
+                    awards_map = app.library.db.list_all_cached_awards()
+                    res = app.ai.play_report(
+                        games,
+                        awards_map,
+                        ai_cfg,
+                        period=str(body.get("period") or "month"),
+                        force=bool(body.get("force", False)),
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                    return
+
+                self._send_json(404, {"error": "not_found"})
+            except SyncError as e:
+                self._send_json(400, {"error": str(e)})
+                return
+            except Exception as e:
+                sys.stderr.write(f"[ai-assistant] error handling {path}: {e}\n")
+                self._send_json(500, {"error": "AI 服务暂时不可用，请稍后重试。"})
+                return
 
         def _handle_update_library_game(self, item_id: str) -> None:
             body = self._read_json_body()

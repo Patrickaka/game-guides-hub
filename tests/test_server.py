@@ -1654,5 +1654,354 @@ class TestPowerPyxRoadmapNoTruncation(unittest.TestCase):
         self.assertTrue(out["powerpyx"]["relatedGuides"][8]["title"].endswith("R9"))
 
 
+class TestGeminiAssistantSuite(unittest.TestCase):
+    def setUp(self) -> None:
+        import time as _time
+        self._time = _time
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.tmpdir.name)
+        self.calls: list[dict] = []
+        self.tts_should_fail = False
+
+        def fake_http(method, url, headers, body, timeout, verify_tls):
+            payload = json.loads(body.decode("utf-8"))
+            self.calls.append({"url": url, "payload": payload})
+            model = str(payload.get("model") or "")
+            raw_input = payload.get("input")
+            prompt_text = raw_input if isinstance(raw_input, str) else json.dumps(raw_input, ensure_ascii=False)
+
+            if "tts" in model:
+                if self.tts_should_fail:
+                    return 503, {"content-type": "application/json"}, json.dumps({"error": {"message": "tts down"}}).encode("utf-8")
+                import base64 as _b64
+                resp = {
+                    "steps": [
+                        {
+                            "type": "model_output",
+                            "content": [
+                                {"type": "audio", "mime_type": "audio/wav", "data": _b64.b64encode(b"RIFFfakewav").decode("ascii")}
+                            ],
+                        }
+                    ]
+                }
+                return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+            cites = [
+                {"type": "url_citation", "url": "https://www.powerpyx.com/demo/", "title": "powerpyx.com", "start_index": 0, "end_index": 5},
+                {"type": "url_citation", "url": "javascript:alert(1)", "title": "bad", "start_index": 0, "end_index": 3},
+            ]
+            if "贴身游戏伴游助手" in prompt_text:
+                out = {"answer": "先回传送点向东走。", "suggestedIds": ["p5r_01_01", "fake_nonexistent"]}
+            elif "3 级渐进式防剧透提示" in prompt_text:
+                out = {"level1": "前期第一章区域", "level2": "在夜晚与特定 NPC 对话", "level3": "最终在秘密房间触发隐藏剧情"}
+            elif "补杯体检与剩余路线规划" in prompt_text:
+                out = {
+                    "summary": "建议优先清易错过。",
+                    "estimatedRemainingHours": "6-8 小时",
+                    "tags": {
+                        "t2": {"categories": ["missable", "bogus"], "note": "第三章前必做"},
+                        "fake_id": {"categories": ["online"], "note": "should be dropped"},
+                    },
+                    "roadmap": [
+                        {"phase": "第一阶段", "advice": "先注意防错过", "awardIds": ["t2", "fake_id"]}
+                    ],
+                }
+            elif "准确的解锁方法" in prompt_text or "准确解锁方法" in prompt_text:
+                out = {
+                    "missable": True,
+                    "missableNote": "最终章前完成",
+                    "difficulty": "中等",
+                    "estimatedTime": "15 分钟",
+                    "prerequisites": ["完成序章"],
+                    "steps": ["步骤 A", "步骤 B"],
+                    "tips": "注意手动存档",
+                }
+            elif "私人游戏策展人" in prompt_text:
+                out = {
+                    "headline": "今晚轻松收个尾",
+                    "picks": [
+                        {"gameId": "ps5:PPSA00001_00", "reason": "进度已到 50%", "nextAction": "继续打 1 个奖杯", "estimatedSession": "40 分钟"},
+                        {"gameId": "fake:999", "reason": "幻觉游戏应被过滤", "nextAction": "无", "estimatedSession": "0"},
+                    ],
+                }
+            elif "自然语言筛选要求" in prompt_text:
+                out = {"summary": "筛选出 PS5 作品", "gameIds": ["ps5:PPSA00001_00", "fake:888"]}
+            elif "游玩战报数据" in prompt_text:
+                out = {"title": "稳健收杯月", "comment": "战绩不错！", "topGoals": ["目标1", "目标2"]}
+            elif "路线图质检编辑" in prompt_text:
+                out = {"score": 92, "summary": "标号清晰完整。", "issues": [{"mapFile": "stage01-map1.webp", "severity": "ok", "summary": "无跳号", "suggestion": "保持"}]}
+            elif "长线游戏" in prompt_text:
+                out = {"versionLabel": "3.1", "title": "3.1 草稿", "markdown": "兑换码 [[copy:TEST31]] 【待复核】", "checklistDraft": [{"id": "IN_V31_01", "label": "限时活动任务", "area": "主活动"}]}
+            else:
+                out = {"ok": True}
+
+            resp = {
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {"type": "text", "text": json.dumps(out, ensure_ascii=False), "annotations": cites}
+                        ],
+                    }
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+        self.app = GuideApp(
+            root_dir=ROOT,
+            data_dir=self.data_dir,
+            secure_cookie=False,
+            initial_passcode="test-ai-2026",
+            http_req=fake_http,
+        )
+        # Seed AI config + two PS5 games with underscore IDs to verify prefix isolation
+        self.app.library.config_store.save({
+            "ai_match": {"enabled": True, "provider": "gemini", "model": "gemini-helium", "api_key": "fake-gemini-key"}
+        })
+        self.app.library.db.import_games([
+            {
+                "id": "ps5:PPSA00001_00",
+                "platform": "ps5",
+                "source": "psn",
+                "externalId": "PPSA00001_00",
+                "title": "测试大作",
+                "altTitle": "Test Opus",
+                "status": "playing",
+                "playtimeMinutes": 600,
+                "achievementsUnlocked": 1,
+                "achievementsTotal": 2,
+                "lastPlayedAt": int(self._time.time() * 1000) - 86400 * 1000,
+            },
+            {
+                "id": "ps5:PPSA00001A00",
+                "platform": "ps5",
+                "source": "psn",
+                "externalId": "PPSA00001A00",
+                "title": "下划线碰撞测试",
+                "status": "backlog",
+                "playtimeMinutes": 120,
+                "achievementsUnlocked": 0,
+                "achievementsTotal": 1,
+            },
+        ])
+        now_iso = self._time.strftime("%Y-%m-%dT%H:%M:%SZ", self._time.gmtime())
+        self.app.library.db.save_cached_awards(
+            "ps5:PPSA00001_00",
+            "psn",
+            {
+                "supported": True,
+                "kind": "psn",
+                "items": [
+                    {"id": "t1", "name": "首胜", "description": "赢得第一场", "earned": True, "earnedAt": now_iso, "rarityPct": 3.2, "type": "silver"},
+                    {"id": "t2", "name": "隐藏终章", "origName": "Secret Finale", "description": "触发隐藏结局", "earned": False, "hidden": True, "rarityPct": 8.4, "type": "gold"},
+                ],
+            },
+        )
+        self.app.library.db.save_cached_awards(
+            "ps5:PPSA00001A00",
+            "psn",
+            {
+                "supported": True,
+                "kind": "psn",
+                "items": [{"id": "x1", "name": "他库奖杯", "description": "不应串库", "earned": False, "type": "bronze"}],
+            },
+        )
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.app.close()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmpdir.cleanup()
+
+    def request(self, method: str, path: str, body=None, cookie: str | None = None, extra_headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        headers = {}
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if cookie:
+            headers["Cookie"] = cookie
+        if extra_headers:
+            headers.update(extra_headers)
+        conn.request(method, path, body=payload, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        resp_headers = dict(resp.getheaders())
+        conn.close()
+        return resp.status, resp_headers, raw
+
+    def login_cookie(self) -> str:
+        st, hdr, _ = self.request("POST", "/api/login", {"passcode": "test-ai-2026"})
+        self.assertEqual(st, 200)
+        return hdr["Set-Cookie"].split(";", 1)[0]
+
+    def test_all_ai_endpoints_and_static_assets(self) -> None:
+        import base64 as _b64
+        import re as _re
+
+        # 1. Auth gate on all new AI endpoints
+        for m, p in (
+            ("GET", "/api/ai/status"),
+            ("GET", "/api/ai/awards/cache?gameId=ps5:PPSA00001_00"),
+            ("POST", "/api/ai/guide/ask"),
+            ("POST", "/api/ai/guide/tts"),
+            ("POST", "/api/ai/guide/audit-maps"),
+            ("POST", "/api/ai/guide/draft-version"),
+            ("POST", "/api/ai/awards/lookup"),
+            ("POST", "/api/ai/awards/hint"),
+            ("POST", "/api/ai/awards/plan"),
+            ("POST", "/api/ai/library/recommend"),
+            ("POST", "/api/ai/library/semantic-filter"),
+            ("POST", "/api/ai/library/report"),
+        ):
+            st, hdr, _ = self.request(m, p, {} if m == "POST" else None)
+            self.assertEqual(st, 401, f"{m} {p} should require auth")
+            self.assertEqual(hdr.get("Cache-Control"), "no-store")
+
+        cookie = self.login_cookie()
+
+        # 2. Index injects hashed ai.css & ai.js with 1-year private immutable caching
+        st, _, html_raw = self.request("GET", "/", cookie=cookie)
+        self.assertEqual(st, 200)
+        html = html_raw.decode("utf-8")
+        for asset in ("ai.css", "ai.js"):
+            m = _re.search(rf'/static/{_re.escape(asset)}\?v=([a-f0-9]+)', html)
+            self.assertIsNotNone(m, f"missing hash for {asset}")
+            st_a, hdr_a, _ = self.request("GET", f"/static/{asset}?v={m.group(1)}", cookie=cookie)
+            self.assertEqual(st_a, 200)
+            self.assertEqual(hdr_a.get("Cache-Control"), "private, max-age=31536000, immutable")
+
+        # 3. Guide Ask (multimodal + real checklist + source sanitizing)
+        tiny_png = _b64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode("ascii")
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {
+                "gameId": "p5r",
+                "stageId": "01",
+                "question": "卡关了",
+                "images": [{"mimeType": "image/png", "dataB64": tiny_png}],
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        ask_data = json.loads(raw)
+        self.assertIn("先回传送点", ask_data["answer"])
+        self.assertNotIn("fake_nonexistent", ask_data["suggestedIds"])
+        self.assertEqual(len(ask_data["sources"]), 1)
+        self.assertEqual(ask_data["sources"][0]["url"], "https://www.powerpyx.com/demo/")
+
+        # Reject oversized image (>3MB decoded)
+        big_b64 = _b64.b64encode(b"x" * (3 * 1024 * 1024 + 32)).decode("ascii")
+        st_big, _, _ = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "p5r", "stageId": "01", "images": [{"mimeType": "image/png", "dataB64": big_b64}]},
+            cookie=cookie,
+        )
+        self.assertEqual(st_big, 400)
+
+        # 4. TTS succeeds via Gemini, then gracefully falls back when upstream fails
+        st, _, raw = self.request("POST", "/api/ai/guide/tts", {"gameId": "p5r", "stageId": "01"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        tts_ok = json.loads(raw)
+        self.assertEqual(tts_ok["mode"], "gemini_tts")
+        self.assertEqual(tts_ok["mimeType"], "audio/wav")
+        self.assertTrue(tts_ok["audioB64"])
+
+        self.tts_should_fail = True
+        st, _, raw = self.request("POST", "/api/ai/guide/tts", {"gameId": "p5r", "stageId": "01"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        tts_fb = json.loads(raw)
+        self.assertEqual(tts_fb["mode"], "browser_tts")
+        self.assertTrue(tts_fb["script"])
+
+        # 5. Award lookup + cache hit (no extra API call)
+        calls_before = len(self.calls)
+        st, _, raw = self.request("POST", "/api/ai/awards/lookup", {"gameId": "ps5:PPSA00001_00", "awardId": "t2"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        lk1 = json.loads(raw)
+        self.assertFalse(lk1["cached"])
+        self.assertTrue(lk1["missable"])
+        self.assertEqual(len(self.calls), calls_before + 1)
+        st, _, raw = self.request("POST", "/api/ai/awards/lookup", {"gameId": "ps5:PPSA00001_00", "awardId": "t2"}, cookie=cookie)
+        lk2 = json.loads(raw)
+        self.assertTrue(lk2["cached"])
+        self.assertEqual(len(self.calls), calls_before + 1)
+
+        # 6. Progressive hidden award hint never leaks level2/3 early
+        st, _, raw = self.request("POST", "/api/ai/awards/hint", {"gameId": "ps5:PPSA00001_00", "awardId": "t2", "level": 1}, cookie=cookie)
+        self.assertEqual(st, 200)
+        h1 = json.loads(raw)
+        self.assertIn("level1", h1["hints"])
+        self.assertNotIn("level2", h1["hints"])
+        self.assertNotIn("level3", h1["hints"])
+        self.assertNotIn("隐藏剧情", raw.decode("utf-8"))
+        calls_after_h1 = len(self.calls)
+        st, _, raw = self.request("POST", "/api/ai/awards/hint", {"gameId": "ps5:PPSA00001_00", "awardId": "t2", "level": 3}, cookie=cookie)
+        h3 = json.loads(raw)
+        self.assertTrue(h3["cached"])
+        self.assertIn("level3", h3["hints"])
+        self.assertEqual(len(self.calls), calls_after_h1)
+
+        # 7. Award plan filters hallucinated IDs & invalid categories
+        st, _, raw = self.request("POST", "/api/ai/awards/plan", {"gameId": "ps5:PPSA00001_00"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        pl = json.loads(raw)
+        self.assertIn("t2", pl["tags"])
+        self.assertNotIn("fake_id", pl["tags"])
+        self.assertEqual(pl["tags"]["t2"]["categories"], ["missable"])
+
+        # 8. Cache prefix isolation: PPSA00001_00 must NOT leak into PPSA00001A00
+        self.app.ai.cache.set("award_lookup", "ps5:PPSA00001A00:x1", {"awardId": "x1", "steps": ["other"]})
+        st, _, raw = self.request("GET", "/api/ai/awards/cache?gameId=ps5:PPSA00001_00", cookie=cookie)
+        self.assertEqual(st, 200)
+        cc = json.loads(raw)
+        self.assertIn("t2", cc["lookups"])
+        self.assertNotIn("x1", cc["lookups"])
+        self.assertIn("t2", cc["cachedHintIds"])
+        self.assertNotIn("x1", cc["cachedHintIds"])
+
+        # 9. Recommend & semantic filter drop hallucinated game IDs
+        st, _, raw = self.request("POST", "/api/ai/library/recommend", {"scenario": "quick45"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        rec = json.loads(raw)
+        self.assertEqual([p["gameId"] for p in rec["picks"]], ["ps5:PPSA00001_00"])
+
+        st, _, raw = self.request("POST", "/api/ai/library/semantic-filter", {"query": "PS5 正在玩"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        sf = json.loads(raw)
+        self.assertEqual(sf["gameIds"], ["ps5:PPSA00001_00"])
+
+        # 10. Play report computes exact Python stats
+        st, _, raw = self.request("POST", "/api/ai/library/report", {"period": "month"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        rep = json.loads(raw)
+        self.assertEqual(rep["stats"]["totalGames"], 2)
+        self.assertEqual(rep["stats"]["totalHours"], 12.0)
+        self.assertEqual(rep["stats"]["unlockedCount"], 1)
+        self.assertEqual(rep["stats"]["rarestAwards"][0]["rarityPct"], 3.2)
+        self.assertEqual(rep["ai"]["title"], "稳健收杯月")
+
+        # 11. Map visual audit & versioned draft
+        st, _, raw = self.request("POST", "/api/ai/guide/audit-maps", {"gameId": "p5r", "stageId": "01"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        aud = json.loads(raw)
+        self.assertEqual(aud["score"], 92)
+        self.assertTrue(len(aud["mapsChecked"]) >= 1)
+
+        st, _, raw = self.request("POST", "/api/ai/guide/draft-version", {"gameId": "infinity-nikki", "versionHint": "3.1"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        dr = json.loads(raw)
+        self.assertEqual(dr["versionLabel"], "3.1")
+        self.assertEqual(dr["checklistDraft"][0]["id"], "in_v31_01")
+        self.assertIn("待复核", dr["disclaimer"] + dr["markdown"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

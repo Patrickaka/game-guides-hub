@@ -34,6 +34,11 @@ except ImportError:
     )
 
 
+try:
+    from gemini_client import GeminiClient
+except ImportError:
+    from server.gemini_client import GeminiClient
+
 POWERPYX_WP_API = "https://www.powerpyx.com/wp-json/wp/v2/posts"
 DOSSIER_CACHE_TTL_MS = 7 * 24 * 3600 * 1000  # 7 days
 POWERPYX_PARSER_VERSION = 2
@@ -465,102 +470,14 @@ class AITranslator:
         api_key = (ai_cfg.get("api_key") or "").strip()
         if not api_key:
             raise SyncError("尚未配置 AI API Key，请前往「同步设置 → AI 助手」填写后使用自动翻译。")
-
-        provider = (ai_cfg.get("provider") or "gemini").strip().lower()
-        model = (ai_cfg.get("model") or ("gemini-3.8-flash" if provider == "gemini" else "gpt-4o-mini")).strip()
-        base_url = (ai_cfg.get("base_url") or "").strip().rstrip("/")
-
-        text_out = ""
-        if provider == "gemini":
-            endpoint = f"{base_url}/v1beta/interactions" if base_url else "https://generativelanguage.googleapis.com/v1beta/interactions"
-            req_body = {
-                "model": model,
-                "input": prompt,
-                "response_format": {
-                    "type": "text",
-                    "mime_type": "application/json",
-                },
-            }
-            headers = {
-                "Content-Type": "application/json",
-                "x-goog-api-key": api_key,
-                "Api-Revision": "2026-05-20",
-            }
-            status, _, raw = self.http_req(
-                "POST", endpoint, headers, json.dumps(req_body).encode("utf-8"), timeout, True
-            )
-            if status in (401, 403):
-                raise SyncError("Gemini API Key 无效或无权限。")
-            if status < 200 or status >= 300:
-                raise SyncError(f"Gemini AI 翻译返回异常 HTTP {status}。")
-            data = json.loads(raw.decode("utf-8"))
-            for node_key in ("outputs", "steps"):
-                arr = data.get(node_key)
-                if not isinstance(arr, list):
-                    continue
-                for item in arr:
-                    if not isinstance(item, dict):
-                        continue
-                    if isinstance(item.get("text"), str) and item["text"].strip():
-                        text_out = item["text"]
-                    content = item.get("content")
-                    if isinstance(content, list):
-                        for part in content:
-                            if isinstance(part, dict) and isinstance(part.get("text"), str):
-                                text_out = part["text"]
-            if not text_out and isinstance(data.get("candidates"), list):
-                try:
-                    text_out = data["candidates"][0]["content"]["parts"][0]["text"]
-                except Exception:
-                    pass
-        else:
-            if base_url:
-                endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
-            else:
-                endpoint = "https://api.openai.com/v1/chat/completions"
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            }
-            req_body: dict[str, Any] = {
-                "model": model,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": "You are a professional Chinese video game translator. Output strict JSON only."},
-                    {"role": "user", "content": prompt},
-                ],
-            }
-            status, _, raw = self.http_req(
-                "POST", endpoint, headers, json.dumps(req_body).encode("utf-8"), timeout, True
-            )
-            # Retry once without response_format if the model/relay rejects json_object mode
-            if status == 400:
-                fallback_body = {
-                    "model": model,
-                    "messages": req_body["messages"],
-                }
-                status, _, raw = self.http_req(
-                    "POST", endpoint, headers, json.dumps(fallback_body).encode("utf-8"), timeout, True
-                )
-            if status in (401, 403):
-                raise SyncError("AI API Key 无效或无权限。")
-            if status < 200 or status >= 300:
-                detail = ""
-                try:
-                    err_obj = json.loads(raw.decode("utf-8", errors="ignore"))
-                    detail = str(((err_obj.get("error") or {}).get("message")) or "")[:180]
-                except Exception:
-                    detail = ""
-                raise SyncError(f"AI 翻译接口返回异常 HTTP {status}" + (f"：{detail}" if detail else "。"))
-            data = json.loads(raw.decode("utf-8"))
-            try:
-                text_out = data["choices"][0]["message"]["content"]
-            except Exception:
-                text_out = ""
-
-        parsed = extract_json_object(text_out)
-        if not parsed:
-            raise SyncError("AI 翻译未返回有效 JSON。")
+        client = GeminiClient(http_req=self.http_req)
+        parsed, _ = client.generate_json(
+            prompt,
+            ai_cfg,
+            system="You are a professional Chinese video game translator. Output strict JSON only.",
+            timeout=timeout,
+            error_prefix="AI 翻译未返回有效 JSON。",
+        )
         return parsed
 
     def resolve_english_title(self, chinese_title: str, ai_cfg: dict[str, Any]) -> str:

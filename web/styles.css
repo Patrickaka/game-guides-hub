@@ -3208,6 +3208,13 @@ html, body {
   background: var(--gold);
   color: #fffdf5;
 }
+.ai-flash-highlight {
+  animation: aiFlashPulse 1.4s ease;
+}
+@keyframes aiFlashPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(166, 118, 27, 0); }
+  25%, 65% { box-shadow: 0 0 0 4px rgba(166, 118, 27, 0.42); background: var(--gold-soft); }
+}
 
 /* 3-Card Highlights & Milestones Showcase Strip */
 .lib-highlights {

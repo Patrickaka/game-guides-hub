@@ -1,0 +1,732 @@
+/* =====================================================================
+   Gemini AI Assistant Suite — Parchment, Brass & Glass Theme
+   Inherits light/dark variables from styles.css for seamless visual unity
+   ===================================================================== */
+
+/* Shared AI surface & pills */
+.ai-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(166, 118, 27, 0.38);
+  background: var(--gold-soft);
+  color: var(--gold);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .16s, border-color .16s, color .16s, transform .14s;
+}
+[data-theme="dark"] .ai-chip-btn {
+  border-color: rgba(224, 177, 83, 0.34);
+}
+.ai-chip-btn:hover {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #fffdf5;
+  transform: translateY(-1px);
+}
+.ai-chip-btn.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #fffdf5;
+}
+.ai-chip-btn.is-secondary {
+  border-color: var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--muted);
+}
+.ai-chip-btn.is-secondary:hover,
+.ai-chip-btn.is-secondary.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.ai-chip-btn:disabled {
+  opacity: .58;
+  cursor: wait;
+  transform: none;
+}
+
+.ai-sources-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.ai-sources-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.ai-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: none;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s;
+}
+.ai-source-link:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.ai-error-box,
+.ai-notice-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.ai-error-box {
+  background: rgba(184, 50, 39, 0.08);
+  border: 1px solid rgba(184, 50, 39, 0.28);
+  color: var(--accent);
+}
+.ai-notice-box {
+  background: var(--gold-soft);
+  border: 1px solid rgba(166, 118, 27, 0.3);
+  color: var(--text);
+}
+
+.ai-inline-link-btn {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ai-inline-link-btn:hover { opacity: .8; }
+
+.ai-rich-text {
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text);
+  word-break: break-word;
+}
+.ai-rich-text p { margin: 0 0 8px; }
+.ai-rich-text p:last-child { margin-bottom: 0; }
+.ai-rich-text ul,
+.ai-rich-text ol { margin: 4px 0 8px; padding-left: 20px; }
+.ai-rich-text li { margin-bottom: 3px; }
+.ai-rich-text code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+/* ---------- 1. Guide Reader Toolbar & Companion Card ---------- */
+.guide-ai-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 18px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(166, 118, 27, 0.28);
+  background:
+    radial-gradient(circle at 0% 0%, var(--gold-soft), transparent 55%),
+    var(--surface-glass);
+  backdrop-filter: blur(8px);
+}
+.guide-ai-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gold);
+  margin-right: 4px;
+}
+.guide-ai-panel {
+  margin: -8px 0 22px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(166, 118, 27, 0.34);
+  background:
+    radial-gradient(circle at 100% 0%, var(--gold-soft), transparent 50%),
+    var(--surface);
+  box-shadow: var(--shadow);
+  animation: aiPanelReveal .22s cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes aiPanelReveal {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.guide-ai-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.guide-ai-panel-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+.guide-ai-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.guide-ai-quick-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.guide-ai-quick-pill:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+.guide-ai-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.guide-ai-textarea {
+  width: 100%;
+  min-height: 70px;
+  max-height: 180px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.guide-ai-textarea:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft);
+}
+.guide-ai-compose-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.guide-ai-attach-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.guide-ai-thumb-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.guide-ai-thumb {
+  position: relative;
+  width: 68px;
+  height: 52px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+}
+.guide-ai-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.guide-ai-thumb-rm {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(20, 18, 15, 0.78);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.guide-ai-answer {
+  margin-top: 12px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.guide-ai-suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.guide-ai-jump-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(44, 110, 73, 0.34);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.guide-ai-jump-chip:hover { filter: brightness(0.96); }
+
+/* Map audit & Version draft lists */
+.ai-audit-score-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.ai-audit-score-pill.warn {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+.ai-audit-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ai-audit-item {
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.ai-audit-item.sev-error { border-left: 3px solid var(--accent); }
+.ai-audit-item.sev-warn { border-left: 3px solid var(--gold); }
+.ai-audit-item.sev-ok { border-left: 3px solid var(--success); }
+.ai-draft-pre {
+  margin: 10px 0 0;
+  padding: 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 300px;
+  overflow: auto;
+}
+
+/* TTS floating bar */
+.ai-tts-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(44, 110, 73, 0.28);
+  background: var(--primary-soft);
+  font-size: 12px;
+  color: var(--text);
+}
+.ai-tts-script {
+  flex: 1 1 260px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+/* ---------- 2. Award Plan Showcase & Card Enhancements ---------- */
+.ai-plan-card {
+  margin: 14px 0 18px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(166, 118, 27, 0.36);
+  background:
+    radial-gradient(circle at 100% 0%, var(--gold-soft), transparent 56%),
+    var(--surface-elevated);
+  box-shadow: var(--shadow);
+}
+.ai-plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.ai-plan-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+.ai-plan-summary {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.ai-plan-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.ai-plan-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.ai-plan-step {
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.ai-plan-step-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.ai-plan-step-body {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.ai-risk-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.ai-risk-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.ai-risk-badge.cat-missable {
+  background: rgba(184, 50, 39, 0.10);
+  border-color: rgba(184, 50, 39, 0.34);
+  color: var(--accent);
+}
+.ai-risk-badge.cat-multi_playthrough,
+.ai-risk-badge.cat-difficulty {
+  background: var(--gold-soft);
+  border-color: rgba(166, 118, 27, 0.36);
+  color: var(--gold);
+}
+.ai-risk-badge.cat-online {
+  background: rgba(52, 101, 164, 0.11);
+  border-color: rgba(52, 101, 164, 0.32);
+  color: #3565a4;
+}
+[data-theme="dark"] .ai-risk-badge.cat-online {
+  color: #7eb0f0;
+}
+.ai-risk-badge.cat-story {
+  background: var(--primary-soft);
+  border-color: rgba(44, 110, 73, 0.28);
+  color: var(--primary);
+}
+
+/* Inline card drawers: lookup & progressive spoiler hint */
+.ai-award-drawer {
+  margin-top: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(166, 118, 27, 0.3);
+  background: var(--surface-elevated);
+  font-size: 12.5px;
+  line-height: 1.55;
+  animation: aiPanelReveal .18s ease-out;
+}
+.ai-award-drawer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ai-award-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ai-award-steps {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text);
+}
+.ai-award-steps li { margin-bottom: 3px; }
+.ai-hint-tier {
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  margin-top: 6px;
+}
+.ai-hint-tier strong {
+  color: var(--gold);
+  font-size: 11.5px;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.award-lookup-btn.ai-inline-btn {
+  border-color: rgba(44, 110, 73, 0.32);
+  background: var(--primary-soft);
+  color: var(--primary);
+  cursor: pointer;
+  font-family: inherit;
+}
+.award-lookup-btn.ai-inline-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+
+/* ---------- 3. Semantic Filter Banner ---------- */
+.lib-ai-filter-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(166, 118, 27, 0.34);
+  background: var(--gold-soft);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+/* ---------- 4. Tonight's Pick & Play Report Modals ---------- */
+.ai-scenario-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ai-picks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.ai-pick-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 15px;
+  border: 1px solid rgba(166, 118, 27, 0.3);
+  background:
+    radial-gradient(circle at 100% 0%, var(--gold-soft), transparent 60%),
+    var(--surface-elevated);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+  transition: transform .16s, border-color .16s, box-shadow .16s;
+}
+.ai-pick-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+  box-shadow: var(--shadow);
+}
+.ai-pick-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+.ai-pick-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ai-pick-reason {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 0;
+}
+.ai-pick-action {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.ai-report-hero {
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(166, 118, 27, 0.34);
+  background:
+    radial-gradient(circle at 100% 0%, var(--gold-soft), transparent 58%),
+    var(--surface-elevated);
+  margin-bottom: 14px;
+}
+.ai-report-hero h4 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--text);
+}
+.ai-report-hero p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.ai-report-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.ai-report-kpi {
+  padding: 12px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: center;
+}
+.ai-report-kpi strong {
+  display: block;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.ai-report-kpi span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ai-report-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ai-report-box {
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.ai-report-box h5 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+.ai-report-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.ai-report-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+.ai-report-list strong { color: var(--text); font-weight: 700; }
+
+.ai-goal-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.ai-goal-list li { margin-bottom: 4px; }
+
+.ai-loading-pulse {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--gold);
+  padding: 6px 0;
+}
+
+@media (max-width: 720px) {
+  .ai-report-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ai-report-cols { grid-template-columns: 1fr; }
+  .guide-ai-bar { padding: 9px 11px; gap: 6px; }
+  .guide-ai-panel { padding: 13px 13px; }
+}

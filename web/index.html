@@ -12,6 +12,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/static/icon-180.png" />
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/ai.css" />
 </head>
 <body>
   <header class="topbar">
@@ -184,6 +185,14 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
             <span>AI 中文译名</span>
           </button>
+          <button id="btn-lib-ai-recommend" class="ghost-action-btn" type="button" title="根据你的真实游玩时长、剩余成就与白金难度推荐今晚玩什么">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4L3.5 10.5l6.4-2.1L12 2z"/></svg>
+            <span>今晚玩什么</span>
+          </button>
+          <button id="btn-lib-ai-report" class="ghost-action-btn" type="button" title="查看精确统计与 AI 锐评相结合的个人游玩战报">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span>游玩战报</span>
+          </button>
           <button id="btn-lib-settings" class="ghost-action-btn" type="button">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>同步设置</span>
@@ -204,8 +213,12 @@
       <div class="library-controls">
         <div class="lib-search-wrap">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input id="lib-search" class="lib-input lib-search" type="search" placeholder="搜索游戏名或备注..." aria-label="搜索游戏" />
+          <input id="lib-search" class="lib-input lib-search" type="search" placeholder="搜索游戏名，或输入自然语言点 AI 筛选..." aria-label="搜索游戏" />
         </div>
+        <button id="btn-lib-ai-filter" class="ai-chip-btn" type="button" title="用自然语言筛选藏馆，例如：PS5 上 20 小时内能白金的 RPG">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4L3.5 10.5l6.4-2.1L12 2z"/></svg>
+          <span>AI 筛选</span>
+        </button>
         <select id="lib-status-filter" class="lib-select" aria-label="按状态筛选">
           <option value="all">全部状态</option>
           <option value="playing">正在玩</option>
@@ -238,6 +251,7 @@
     </section>
 
     <div id="lib-sync-banner" class="lib-banner hidden" role="status"></div>
+    <div id="lib-ai-filter-banner" class="lib-ai-filter-banner hidden" role="status"></div>
     <section id="lib-games-grid" class="lib-grid"></section>
     <div id="lib-pagination" class="lib-pagination hidden"></div>
   </main>
@@ -616,6 +630,46 @@
     </div>
   </div>
 
+  <!-- Gemini 今晚玩什么推荐弹窗 -->
+  <div id="ai-rec-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ai-rec-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <h3 id="ai-rec-title">今晚玩什么 · AI 藏馆策展</h3>
+        <button id="ai-rec-close" class="icon-btn" type="button" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="ai-scenario-row" role="tablist" aria-label="推荐场景">
+        <button type="button" class="filter-pill active" data-ai-scenario="quick45">今晚 45 分钟</button>
+        <button type="button" class="filter-pill" data-ai-scenario="easy_plat">轻松收白金</button>
+        <button type="button" class="filter-pill" data-ai-scenario="clear_backlog">清个老坑</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="ai-rec-custom" class="lib-input" style="flex:1 1 240px;" type="text" maxlength="200" placeholder="可选补充要求，例如：想玩剧情向 / 只看 PS5 / 别推荐太肝的" />
+        <button id="btn-ai-rec-run" type="button" class="primary-btn">生成推荐</button>
+      </div>
+      <div id="ai-rec-body"></div>
+    </div>
+  </div>
+
+  <!-- Gemini 游玩战报弹窗 -->
+  <div id="ai-report-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ai-report-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <h3 id="ai-report-title">个人游玩战报 · 精确统计 + AI 锐评</h3>
+        <button id="ai-report-close" class="icon-btn" type="button" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+        <div class="shelf-filters" role="tablist" aria-label="统计周期">
+          <button type="button" class="filter-pill active" data-ai-period="month">近 30 天</button>
+          <button type="button" class="filter-pill" data-ai-period="quarter">近 90 天</button>
+          <button type="button" class="filter-pill" data-ai-period="all">全部记录</button>
+        </div>
+        <button id="btn-ai-report-refresh" type="button" class="secondary-btn">重刷锐评</button>
+      </div>
+      <div id="ai-report-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/ai.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -990,6 +990,38 @@ class LibraryDB:
                 return None
             return None
 
+    def list_all_cached_dossiers(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT game_id, payload_json, fetched_at FROM library_game_dossier"
+            ).fetchall()
+            for row in rows:
+                try:
+                    parsed = json.loads(row["payload_json"])
+                    if isinstance(parsed, dict):
+                        parsed["fetchedAt"] = int(row["fetched_at"] or 0)
+                        out[str(row["game_id"])] = parsed
+                except Exception:
+                    continue
+        return out
+
+    def list_all_cached_awards(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT game_id, payload_json, fetched_at FROM library_game_awards"
+            ).fetchall()
+            for row in rows:
+                try:
+                    parsed = json.loads(row["payload_json"])
+                    if isinstance(parsed, dict):
+                        parsed["fetchedAt"] = int(row["fetched_at"] or 0)
+                        out[str(row["game_id"])] = parsed
+                except Exception:
+                    continue
+        return out
+
     def save_cached_dossier(self, game_id: str, payload: dict[str, Any]) -> int:
         ts = now_ms()
         to_store = dict(payload)
