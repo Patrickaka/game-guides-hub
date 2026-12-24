@@ -14,6 +14,7 @@ description: Patrickaka/game-guides-hub 仓库通用工程、缓存与发布护�
    - 保持 `server/app.py` 中 `image/webp` MIME 显式注册、`?v=<hash>` 匹配时返回 `private, max-age=31536000, immutable`、未带/不匹配 `?v=` 时返回 `private, no-cache`，以及 `ETag`（兼容弱 ETag `W/`）/`Last-Modified` -> `304 Not Modified`。
    - 保持全站私有鉴权门禁；`index.html` 与 `/api/*` 维持 `no-store`，静态与地图资产仅允许 `private` 缓存。
    - 修订已有攻略阶段或为 `mode: "versioned"` 游戏追加新版本时，严禁更改或删除既有 `checklist` 条目的 `id`（长线游戏须按版本号做 ID 前缀隔离，如 `in_v30_*`），以免破坏线上 SQLite 勾选记录；新增游戏或新版本资产时同步补充 `tests/test_server.py` 断言。
+   - 跨阶段迁移既有收集品时，须原样保留其既有 `id`（SQLite 以 `(game_id, item_id)` 存进度、不绑定阶段），并同步更新受影响阶段的序号文案、配套 `.webp` 路线图、`references/` 进度档案与 `tests/test_server.py` 阶段条数断言。
 3. **主分支推送与自动部署护栏**：
    - 推送至 `main` 会触发 `.github/workflows/deploy.yml` 自动部署到生产环境：**未经用户明确同意不得直接 `git push origin main`**。
    - 推送前必须先 `git fetch origin && git rebase origin/main`，并在 rebase 后重新运行上述 3 项校验全绿后再推送。
@@ -22,3 +23,6 @@ description: Patrickaka/game-guides-hub 仓库通用工程、缓存与发布护�
    - 新增或改版任何页面/视图前，必须先通读现有主页视觉体系（`web/styles.css` 与 `web/index.html` 的全局羊皮纸肌理、星盘雕版暗纹、动态封面光晕 `#home-backdrop`、毛玻璃胶囊、内嵌细金框画卷、亮/暗双主题变量），确保风格完全一致，严禁交付与主站割裂的“后台表单/管理页”风格半成品。
    - 优先完整接入数据源可提供的真实视觉素材（如官方封面、奖杯/成就专属原画图标），并在服务端统一做轻量 WebP 本地缓存与 `?v=<hash>` 1 年 `private, immutable` 强缓存（按需分页加载以控流量）；界面内图标统一使用定制矢量 SVG，避免使用粗糙的系统 Emoji 或单调通用占位符，常用交互优先使用胶囊/分段控件而非生硬的原生 `<select>`。
    - 合理规划桌面宽屏与移动端的信息密度和视觉层次：采用沉浸式 Hero、高光摘要/里程碑展柜与多列卡片网格（避免宽屏下单栏长条出现大块无效留白），并在交付前自检桌面与手机响应式观感、亮/暗双主题对比度及降级兜底样式。
+5. **攻略内容实机验真与透明披露红线**：
+   - 撰写或修订重制版/复刻版/新版游戏攻略时，严禁凭旧版记忆悄悄补位任何支线触发条件、NPC 站位、点位或费用；本阶段写入的每一项收集品与支线均须经当前版本权威源逐条交叉核实。
+   - 若某细节全网暂未查到当前版本实机实锤，或权威攻略源间存在分歧，必须显式标注并给出实机兜底试错法，严禁包装为确定结论写死；所有支线条件与点位核验落定后再生成或精修路线图。
