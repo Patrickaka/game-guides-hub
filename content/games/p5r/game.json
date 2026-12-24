@@ -1,0 +1,38 @@
+{
+  "title": "《女神异闻录5 皇家版》（P5R）",
+  "subtitle": "100% 白金全社群 MAX 分段攻略 · 单向零回头路版",
+  "platform": "PC / Switch / PS5 / Xbox",
+  "version": "多平台复刻版（含全 DLC）",
+  "aliases": [
+    "女神异闻录5 皇家版",
+    "女神异闻录5：皇家版",
+    "女神异闻录5皇家版",
+    "P5R",
+    "Persona 5 Royal",
+    "ペルソナ5 ザ・ロイヤル"
+  ],
+  "cover": "cover.webp",
+  "theme": "crimson",
+  "metrics": [
+    { "key": "palaces", "label": "殿堂通关", "total": 9, "base": 0 },
+    { "key": "willSeeds", "label": "欲石收集", "total": 24, "base": 0 },
+    { "key": "coopUnlocked", "label": "社群建联", "total": 23, "base": 0 },
+    { "key": "coopMax", "label": "社群 MAX", "total": 23, "base": 0 },
+    { "key": "socialStats", "label": "五维 MAX", "total": 5, "base": 0 },
+    { "key": "trophies", "label": "奖杯 / 成就", "total": 53, "base": 0 }
+  ],
+  "stagePlan": [
+    { "id": "01", "title": "4月教学与鸭志田殿堂（色欲之城）" },
+    { "id": "02", "title": "5月期中考试、印象空间与斑目殿堂" },
+    { "id": "03", "title": "6月新宿吉祥寺与金城殿堂" },
+    { "id": "04", "title": "7月期末考试、命运建联与双子特训" },
+    { "id": "05", "title": "暑假自由周与双叶殿堂" },
+    { "id": "06", "title": "夏威夷修学旅行与奥村殿堂" },
+    { "id": "07", "title": "10月期中考试、学园祭与丸喜/明智冲刺" },
+    { "id": "08", "title": "11月新岛殿堂、生死线与审讯室抉择" },
+    { "id": "09", "title": "12月狮童殿堂、猎杀者与印象空间最深处" },
+    { "id": "10", "title": "1月第三学期与丸喜殿堂路线确保" },
+    { "id": "11", "title": "最终社群补满、悲叹欲石与决战丸喜" },
+    { "id": "12", "title": "真结局尾声与全 53 奖杯收官" }
+  ]
+}

@@ -101,13 +101,14 @@ class TestGuideServer(unittest.TestCase):
         cookie_a = self.login_cookie()
         cookie_b = self.login_cookie()
 
-        # 5. Bootstrap returns both oot-switch2 and infinity-nikki with published stages & map hashes
+        # 5. Bootstrap returns oot-switch2, infinity-nikki, and p5r with published stages & map hashes
         st, _, raw = self.request("GET", "/api/bootstrap", cookie=cookie_a)
         self.assertEqual(st, 200)
         boot = json.loads(raw)
         games_by_id = {g["id"]: g for g in boot["games"]}
         self.assertIn("oot-switch2", games_by_id)
         self.assertIn("infinity-nikki", games_by_id)
+        self.assertIn("p5r", games_by_id)
 
         game = games_by_id["oot-switch2"]
         self.assertEqual([s["id"] for s in game["publishedStages"]], ["01", "02", "03", "04"])
@@ -129,6 +130,16 @@ class TestGuideServer(unittest.TestCase):
         for stage_meta in nikki["publishedStages"]:
             self.assertEqual(len(stage_meta["maps"]), 1)
             self.assertTrue(stage_meta["maps"][0].get("hash"))
+
+        p5r = games_by_id["p5r"]
+        self.assertEqual(p5r["meta"].get("theme"), "crimson")
+        self.assertEqual([s["id"] for s in p5r["publishedStages"]], ["01"])
+        self.assertEqual(len(p5r["allChecklist"]), 25)
+        self.assertEqual(len(p5r["publishedStages"][0]["maps"]), 3)
+        self.assertEqual(p5r["cover"]["file"], "cover.webp")
+        self.assertTrue(p5r["cover"].get("hash"))
+        for map_meta in p5r["publishedStages"][0]["maps"]:
+            self.assertTrue(map_meta.get("hash"))
 
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
         st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
@@ -178,7 +189,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(raw, b"")
 
         # 5c. Game cover WebP assets get immutable cache & 304
-        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki)):
+        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r)):
             curl = f"/content/{gid}/assets/{gobj['cover']['file']}?v={gobj['cover']['hash']}"
             st, headers, raw = self.request("GET", curl, cookie=cookie_a)
             self.assertEqual(st, 200)
@@ -274,6 +285,27 @@ class TestGuideServer(unittest.TestCase):
             self.assertEqual(m0["file"], asset_name)
             self.assertTrue(m0.get("hash"))
             vurl = f"/content/infinity-nikki/assets/{asset_name}?v={m0['hash']}"
+            st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+            self.assertEqual(st, 200)
+            self.assertIn("image/webp", headers.get("Content-Type", ""))
+            self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+            self.assertEqual(raw[:4], b"RIFF")
+            self.assertEqual(raw[8:12], b"WEBP")
+            st, _, raw = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+            self.assertEqual(st, 304)
+            self.assertEqual(raw, b"")
+
+        # 6c. Verify P5R Stage 01 WebP assets, immutable cache & ETag/304
+        st, _, raw = self.request("GET", "/api/games/p5r/stages/01", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        p5r_s1 = json.loads(raw)["stage"]
+        self.assertEqual(len(p5r_s1["checklist"]), 25)
+        self.assertEqual(len(p5r_s1["maps"]), 3)
+        for idx, expected_file in enumerate(("stage01-map1.webp", "stage01-map2.webp", "stage01-map3.webp")):
+            m = p5r_s1["maps"][idx]
+            self.assertEqual(m["file"], expected_file)
+            self.assertTrue(m.get("hash"))
+            vurl = f"/content/p5r/assets/{expected_file}?v={m['hash']}"
             st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
             self.assertEqual(st, 200)
             self.assertIn("image/webp", headers.get("Content-Type", ""))
