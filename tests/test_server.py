@@ -111,7 +111,7 @@ class TestGuideServer(unittest.TestCase):
 
         game = games_by_id["oot-switch2"]
         self.assertEqual([s["id"] for s in game["publishedStages"]], ["01", "02", "03", "04"])
-        self.assertEqual(len(game["allChecklist"]), 104)  # 24 (S1) + 26 (S2) + 30 (S3) + 24 (S4)
+        self.assertEqual(len(game["allChecklist"]), 104)  # 24 (S1) + 25 (S2) + 30 (S3) + 25 (S4)
         self.assertEqual(len(game["publishedStages"][0]["maps"]), 2)
         self.assertEqual(len(game["publishedStages"][3]["maps"]), 3)
         self.assertTrue(game["publishedStages"][0]["maps"][0].get("hash"))
@@ -202,7 +202,7 @@ class TestGuideServer(unittest.TestCase):
         st, _, raw = self.request("GET", "/api/games/oot-switch2/stages/02", cookie=cookie_a)
         self.assertEqual(st, 200)
         s2 = json.loads(raw)
-        self.assertEqual(len(s2["stage"]["checklist"]), 26)
+        self.assertEqual(len(s2["stage"]["checklist"]), 25)
         s2_map1 = s2["stage"]["maps"][0]
         self.assertEqual(s2_map1["file"], "stage02-map1.webp")
         self.assertTrue(s2_map1.get("hash"))
@@ -218,7 +218,7 @@ class TestGuideServer(unittest.TestCase):
         st, _, raw = self.request("GET", "/api/games/oot-switch2/stages/04", cookie=cookie_a)
         self.assertEqual(st, 200)
         s4 = json.loads(raw)
-        self.assertEqual(len(s4["stage"]["checklist"]), 24)
+        self.assertEqual(len(s4["stage"]["checklist"]), 25)
         self.assertEqual(len(s4["stage"]["maps"]), 3)
         for idx, expected_file in enumerate(("stage04-map1.webp", "stage04-map2.webp", "stage04-map3.webp")):
             self.assertEqual(s4["stage"]["maps"][idx]["file"], expected_file)
