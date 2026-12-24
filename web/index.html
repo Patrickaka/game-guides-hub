@@ -50,66 +50,62 @@
     </div>
   </header>
 
+  <!-- 全局画册羊皮纸肌理、黄铜星盘暗纹与动态封面光晕（手札 / 游戏库 / 详情页共享） -->
+  <div id="home-backdrop" class="home-backdrop" data-ambient-theme="default" aria-hidden="true">
+    <div class="backdrop-ambient">
+      <div class="ambient-orb ambient-orb-a"></div>
+      <div class="ambient-orb ambient-orb-b"></div>
+    </div>
+    <div id="backdrop-cover-wash" class="backdrop-cover-wash"></div>
+    <div class="backdrop-grid"></div>
+    <div class="backdrop-grain"></div>
+    <svg class="backdrop-engraving engraving-left" viewBox="0 0 520 520" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="240" cy="240" r="218" stroke-width="0.9" stroke-dasharray="3 7" opacity="0.72"/>
+        <circle cx="240" cy="240" r="186" stroke-width="1.05" opacity="0.85"/>
+        <circle cx="240" cy="240" r="176" stroke-width="0.65" opacity="0.55"/>
+        <circle cx="240" cy="240" r="124" stroke-width="0.8" stroke-dasharray="1.5 6" opacity="0.75"/>
+        <circle cx="240" cy="240" r="56" stroke-width="0.9" opacity="0.8"/>
+        <circle cx="240" cy="240" r="16" stroke-width="1" opacity="0.9"/>
+        <path d="M240 24 L240 456 M24 240 L456 240" stroke-width="0.7" opacity="0.45"/>
+        <path d="M88 88 L392 392 M392 88 L88 392" stroke-width="0.6" stroke-dasharray="4 6" opacity="0.4"/>
+        <path d="M240 84 L254 218 L396 240 L254 262 L240 396 L226 262 L84 240 L226 218 Z" stroke-width="1.05" opacity="0.9"/>
+        <path d="M240 132 L248 228 L348 240 L248 252 L240 348 L232 252 L132 240 L232 228 Z" stroke-width="0.75" opacity="0.5"/>
+        <path d="M168 168 L230 226 M312 168 L250 226 M312 312 L250 254 M168 312 L230 254" stroke-width="0.9" opacity="0.7"/>
+        <path d="M240 54 V64 M240 416 V426 M54 240 H64 M416 240 H426 M333 79 L328 88 M147 401 L152 392 M401 147 L392 152 M79 333 L88 328 M333 401 L328 392 M147 79 L152 88 M401 333 L392 328 M79 147 L88 152" stroke-width="1.1" opacity="0.85"/>
+        <path d="M14 432 Q196 368 338 226 T506 32" stroke-width="0.8" stroke-dasharray="5 7" opacity="0.58"/>
+        <path d="M358 118 L362 128 L372 132 L362 136 L358 146 L354 136 L344 132 L354 128 Z" stroke-width="0.9" opacity="0.9"/>
+        <path d="M114 342 L117 349 L124 352 L117 355 L114 362 L111 355 L104 352 L111 349 Z" stroke-width="0.85" opacity="0.8"/>
+        <circle cx="428" cy="112" r="2.5" fill="currentColor" opacity="0.65"/>
+        <circle cx="96" cy="158" r="2" fill="currentColor" opacity="0.55"/>
+        <circle cx="384" cy="364" r="2" fill="currentColor" opacity="0.55"/>
+      </g>
+    </svg>
+    <svg class="backdrop-engraving engraving-right" viewBox="0 0 560 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="310" cy="310" r="236" stroke-width="0.9" opacity="0.68"/>
+        <circle cx="310" cy="310" r="224" stroke-width="0.65" stroke-dasharray="2 7" opacity="0.6"/>
+        <circle cx="310" cy="310" r="164" stroke-width="0.9" opacity="0.8"/>
+        <circle cx="310" cy="310" r="98" stroke-width="0.75" stroke-dasharray="4 6" opacity="0.65"/>
+        <ellipse cx="310" cy="310" rx="236" ry="96" transform="rotate(-28 310 310)" stroke-width="0.85" opacity="0.62"/>
+        <ellipse cx="310" cy="310" rx="236" ry="96" transform="rotate(34 310 310)" stroke-width="0.7" stroke-dasharray="3 7" opacity="0.5"/>
+        <path d="M84 378 L166 304 L242 332 L322 238 L420 264 L488 182" stroke-width="0.95" stroke-dasharray="2 5" opacity="0.85"/>
+        <circle cx="84" cy="378" r="3" fill="currentColor" opacity="0.72"/>
+        <circle cx="166" cy="304" r="3.5" fill="currentColor" opacity="0.85"/>
+        <circle cx="242" cy="332" r="2.5" fill="currentColor" opacity="0.7"/>
+        <circle cx="322" cy="238" r="4" fill="currentColor" opacity="0.9"/>
+        <circle cx="420" cy="264" r="3" fill="currentColor" opacity="0.75"/>
+        <circle cx="488" cy="182" r="3.5" fill="currentColor" opacity="0.85"/>
+        <path d="M322 220 L326 234 L340 238 L326 242 L322 256 L318 242 L304 238 L318 234 Z" stroke-width="0.95" opacity="0.95"/>
+        <path d="M166 292 L169 301 L178 304 L169 307 L166 316 L163 307 L154 304 L163 301 Z" stroke-width="0.85" opacity="0.8"/>
+        <path d="M446 132 L449 140 L457 143 L449 146 L446 154 L443 146 L435 143 L443 140 Z" stroke-width="0.85" opacity="0.75"/>
+        <path d="M126 176 L128 182 L134 184 L128 186 L126 192 L124 186 L118 184 L124 182 Z" stroke-width="0.75" opacity="0.65"/>
+      </g>
+    </svg>
+  </div>
+
   <!-- 首页：多游戏画册书架视图 -->
   <main id="view-home" class="container home-view">
-    <div id="home-backdrop" class="home-backdrop" data-ambient-theme="default" aria-hidden="true">
-      <div class="backdrop-ambient">
-        <div class="ambient-orb ambient-orb-a"></div>
-        <div class="ambient-orb ambient-orb-b"></div>
-      </div>
-      <div id="backdrop-cover-wash" class="backdrop-cover-wash"></div>
-      <div class="backdrop-grid"></div>
-      <div class="backdrop-grain"></div>
-      <svg class="backdrop-engraving engraving-left" viewBox="0 0 520 520" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="240" cy="240" r="218" stroke-width="0.9" stroke-dasharray="3 7" opacity="0.72"/>
-          <circle cx="240" cy="240" r="186" stroke-width="1.05" opacity="0.85"/>
-          <circle cx="240" cy="240" r="176" stroke-width="0.65" opacity="0.55"/>
-          <circle cx="240" cy="240" r="124" stroke-width="0.8" stroke-dasharray="1.5 6" opacity="0.75"/>
-          <circle cx="240" cy="240" r="56" stroke-width="0.9" opacity="0.8"/>
-          <circle cx="240" cy="240" r="16" stroke-width="1" opacity="0.9"/>
-          <!-- Cardinal & diagonal compass rays -->
-          <path d="M240 24 L240 456 M24 240 L456 240" stroke-width="0.7" opacity="0.45"/>
-          <path d="M88 88 L392 392 M392 88 L88 392" stroke-width="0.6" stroke-dasharray="4 6" opacity="0.4"/>
-          <!-- 8-point antique compass rose -->
-          <path d="M240 84 L254 218 L396 240 L254 262 L240 396 L226 262 L84 240 L226 218 Z" stroke-width="1.05" opacity="0.9"/>
-          <path d="M240 132 L248 228 L348 240 L248 252 L240 348 L232 252 L132 240 L232 228 Z" stroke-width="0.75" opacity="0.5"/>
-          <path d="M168 168 L230 226 M312 168 L250 226 M312 312 L250 254 M168 312 L230 254" stroke-width="0.9" opacity="0.7"/>
-          <!-- Degree tick marks on outer astrolabe ring -->
-          <path d="M240 54 V64 M240 416 V426 M54 240 H64 M416 240 H426 M333 79 L328 88 M147 401 L152 392 M401 147 L392 152 M79 333 L88 328 M333 401 L328 392 M147 79 L152 88 M401 333 L392 328 M79 147 L88 152" stroke-width="1.1" opacity="0.85"/>
-          <!-- Sweeping cartographic meridian arcs & star nodes -->
-          <path d="M14 432 Q196 368 338 226 T506 32" stroke-width="0.8" stroke-dasharray="5 7" opacity="0.58"/>
-          <path d="M358 118 L362 128 L372 132 L362 136 L358 146 L354 136 L344 132 L354 128 Z" stroke-width="0.9" opacity="0.9"/>
-          <path d="M114 342 L117 349 L124 352 L117 355 L114 362 L111 355 L104 352 L111 349 Z" stroke-width="0.85" opacity="0.8"/>
-          <circle cx="428" cy="112" r="2.5" fill="currentColor" opacity="0.65"/>
-          <circle cx="96" cy="158" r="2" fill="currentColor" opacity="0.55"/>
-          <circle cx="384" cy="364" r="2" fill="currentColor" opacity="0.55"/>
-        </g>
-      </svg>
-      <svg class="backdrop-engraving engraving-right" viewBox="0 0 560 560" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="310" cy="310" r="236" stroke-width="0.9" opacity="0.68"/>
-          <circle cx="310" cy="310" r="224" stroke-width="0.65" stroke-dasharray="2 7" opacity="0.6"/>
-          <circle cx="310" cy="310" r="164" stroke-width="0.9" opacity="0.8"/>
-          <circle cx="310" cy="310" r="98" stroke-width="0.75" stroke-dasharray="4 6" opacity="0.65"/>
-          <!-- Orbital arcs & celestial constellation path -->
-          <ellipse cx="310" cy="310" rx="236" ry="96" transform="rotate(-28 310 310)" stroke-width="0.85" opacity="0.62"/>
-          <ellipse cx="310" cy="310" rx="236" ry="96" transform="rotate(34 310 310)" stroke-width="0.7" stroke-dasharray="3 7" opacity="0.5"/>
-          <path d="M84 378 L166 304 L242 332 L322 238 L420 264 L488 182" stroke-width="0.95" stroke-dasharray="2 5" opacity="0.85"/>
-          <circle cx="84" cy="378" r="3" fill="currentColor" opacity="0.72"/>
-          <circle cx="166" cy="304" r="3.5" fill="currentColor" opacity="0.85"/>
-          <circle cx="242" cy="332" r="2.5" fill="currentColor" opacity="0.7"/>
-          <circle cx="322" cy="238" r="4" fill="currentColor" opacity="0.9"/>
-          <circle cx="420" cy="264" r="3" fill="currentColor" opacity="0.75"/>
-          <circle cx="488" cy="182" r="3.5" fill="currentColor" opacity="0.85"/>
-          <!-- Decorative star flares -->
-          <path d="M322 220 L326 234 L340 238 L326 242 L322 256 L318 242 L304 238 L318 234 Z" stroke-width="0.95" opacity="0.95"/>
-          <path d="M166 292 L169 301 L178 304 L169 307 L166 316 L163 307 L154 304 L163 301 Z" stroke-width="0.85" opacity="0.8"/>
-          <path d="M446 132 L449 140 L457 143 L449 146 L446 154 L443 146 L435 143 L443 140 Z" stroke-width="0.85" opacity="0.75"/>
-          <path d="M126 176 L128 182 L134 184 L128 186 L126 192 L124 186 L118 184 L124 182 Z" stroke-width="0.75" opacity="0.65"/>
-        </g>
-      </svg>
-    </div>
 
     <section class="home-hero">
       <div class="hero-content">
@@ -160,29 +156,41 @@
     </main>
   </div>
 
-  <!-- 我的游戏库：Steam / PS5 自动同步 + NS (Exophase) + PS5/NS 手动补录 -->
+  <!-- 我的游戏库：与主页统一的画册级双栏 Hero + 平台状态条 + 游戏画廊 -->
   <main id="view-library" class="container library-view hidden">
     <section class="library-hero">
-      <div class="library-hero-main">
-        <div class="library-kicker">多平台游戏库 · 云端同步</div>
-        <h1>我的游戏库</h1>
-        <p class="library-desc">支持 Steam 与 PS5 后台定时自动同步、NS 通过 Exophase 中转同步，同时支持 PS5 实体盘与 NS 卡带/囤积游戏手动补录，并可一键关联本站 100% 全收集攻略。</p>
+      <div class="library-hero-content">
+        <h1>我的游戏藏馆</h1>
+        <p class="hero-desc">聚合 Steam、PS5 与 Switch 藏品，记录游玩时长、奖杯成就与实体盘收藏，点击任意作品可查看完整奖杯与成就详情。</p>
         <div class="library-hero-actions">
-          <button id="btn-lib-sync-all" class="primary-btn" type="button">立即同步全部</button>
-          <button id="btn-lib-add-ps5" class="secondary-btn" type="button">+ 补录 PS5</button>
-          <button id="btn-lib-add-ns" class="secondary-btn" type="button">+ 补录 NS</button>
-          <button id="btn-lib-settings" class="secondary-btn" type="button">同步设置</button>
+          <button id="btn-lib-sync-all" class="hero-cta" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>立即同步</span>
+          </button>
+          <button id="btn-lib-add-ps5" class="ghost-action-btn" type="button">+ 补录 PS5</button>
+          <button id="btn-lib-add-ns" class="ghost-action-btn" type="button">+ 补录 NS</button>
+          <button id="btn-lib-settings" class="ghost-action-btn" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>同步设置</span>
+          </button>
         </div>
+        <div id="lib-stats" class="hero-stats library-hero-stats"></div>
       </div>
-      <div id="lib-stats" class="library-stats"></div>
+      <div id="lib-hero-spotlight" class="library-hero-visual"></div>
     </section>
 
     <section id="lib-providers-strip" class="providers-strip" aria-label="各平台同步状态"></section>
 
-    <section class="library-toolbar">
-      <div id="lib-platform-tabs" class="shelf-filters" role="tablist" aria-label="按平台筛选"></div>
+    <section class="library-shelf-head">
+      <div class="library-shelf-row">
+        <h2>藏品画廊</h2>
+        <div id="lib-platform-tabs" class="shelf-filters" role="tablist" aria-label="按平台筛选"></div>
+      </div>
       <div class="library-controls">
-        <input id="lib-search" class="lib-input lib-search" type="search" placeholder="搜索游戏名 / 备注..." aria-label="搜索游戏" />
+        <div class="lib-search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="lib-search" class="lib-input lib-search" type="search" placeholder="搜索游戏名或备注..." aria-label="搜索游戏" />
+        </div>
         <select id="lib-status-filter" class="lib-select" aria-label="按状态筛选">
           <option value="all">全部状态</option>
           <option value="playing">正在玩</option>
@@ -207,10 +215,10 @@
           <option value="updated">最近更新</option>
         </select>
         <div class="lib-view-switch" role="group" aria-label="视图切换">
-          <button id="btn-lib-view-grid" class="lib-view-btn active" type="button" title="卡片视图（带压缩封面）">卡片</button>
+          <button id="btn-lib-view-grid" class="lib-view-btn active" type="button" title="画廊卡片视图">画廊</button>
           <button id="btn-lib-view-compact" class="lib-view-btn" type="button" title="紧凑无图列表（零图片流量）">无图</button>
         </div>
-        <button id="btn-lib-toggle-hidden" class="secondary-btn lib-hidden-btn" type="button" title="切换显示已隐藏的同步游戏">已隐藏 (0)</button>
+        <button id="btn-lib-toggle-hidden" class="ghost-action-btn lib-hidden-btn" type="button" title="切换显示已隐藏的同步游戏">已隐藏 (0)</button>
       </div>
     </section>
 
@@ -219,13 +227,16 @@
     <div id="lib-pagination" class="lib-pagination hidden"></div>
   </main>
 
-  <!-- 游戏库详情页：基础信息 + 攻略联动 + PS5 奖杯 / Steam 成就详情 -->
+  <!-- 游戏库详情页：与主页同款画卷 Hero + 定制矢量奖杯/成就清单 -->
   <main id="view-library-detail" class="container lib-detail-view hidden">
     <div class="lib-detail-topbar">
-      <button id="btn-lib-detail-back" class="secondary-btn" type="button">← 返回游戏库</button>
+      <button id="btn-lib-detail-back" class="ghost-action-btn" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        <span>返回游戏藏馆</span>
+      </button>
       <div class="lib-detail-top-actions">
-        <button id="btn-lib-detail-refresh" class="secondary-btn hidden" type="button">刷新奖杯 / 成就</button>
-        <button id="btn-lib-detail-edit" class="primary-btn" type="button">编辑信息</button>
+        <button id="btn-lib-detail-refresh" class="ghost-action-btn hidden" type="button">刷新奖杯 / 成就</button>
+        <button id="btn-lib-detail-edit" class="hero-cta hero-cta-sm" type="button">编辑信息</button>
       </div>
     </div>
     <section id="lib-detail-hero" class="lib-detail-hero"></section>
