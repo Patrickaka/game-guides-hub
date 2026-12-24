@@ -1713,23 +1713,61 @@ class SteamSyncClient:
     def fetch_game_achievements(
         self, api_key: str, steam_id: str, appid: str
     ) -> dict[str, Any]:
-        """Fetches full localized Steam achievement schema, player unlock status, and global rarity."""
+        """Fetches full localized Steam achievements (including hidden descriptions) & unlock status."""
         resolved_id = self.resolve_steam_id(api_key, steam_id)
 
-        # 1. Schema (displayName, description, hidden)
-        schema_qs = urllib.parse.urlencode({"key": api_key, "appid": appid, "l": "schinese"})
-        schema_items: list[dict[str, Any]] = []
-        s_status, _, s_raw = self.http_req(
-            "GET", f"{STEAM_API_BASE}/ISteamUserStats/GetSchemaForGame/v2/?{schema_qs}", None, None, 15.0, True
+        # 1. Prefer modern IPlayerService/GetGameAchievements/v1 (includes localized hidden descriptions + rarity!)
+        modern_items: list[dict[str, Any]] = []
+        m_qs = urllib.parse.urlencode({"key": api_key, "appid": appid, "language": "schinese"})
+        m_status, _, m_raw = self.http_req(
+            "GET", f"{STEAM_API_BASE}/IPlayerService/GetGameAchievements/v1/?{m_qs}", None, None, 15.0, True
         )
-        if s_status == 200:
+        if m_status == 200:
             try:
-                s_data = json.loads(s_raw.decode("utf-8"))
-                schema_items = (
-                    ((s_data.get("game") or {}).get("availableGameStats") or {}).get("achievements") or []
-                )
+                m_data = json.loads(m_raw.decode("utf-8"))
+                raw_arr = (m_data.get("response") or {}).get("achievements") or []
+                if isinstance(raw_arr, list):
+                    modern_items = [x for x in raw_arr if isinstance(x, dict) and x.get("internal_name")]
             except Exception:
-                schema_items = []
+                modern_items = []
+
+        # Fallback schema + global percentages if GetGameAchievements returned empty
+        schema_items: list[dict[str, Any]] = []
+        rarity_map: dict[str, float] = {}
+        if not modern_items:
+            schema_qs = urllib.parse.urlencode({"key": api_key, "appid": appid, "l": "schinese"})
+            s_status, _, s_raw = self.http_req(
+                "GET", f"{STEAM_API_BASE}/ISteamUserStats/GetSchemaForGame/v2/?{schema_qs}", None, None, 15.0, True
+            )
+            if s_status == 200:
+                try:
+                    s_data = json.loads(s_raw.decode("utf-8"))
+                    schema_items = (
+                        ((s_data.get("game") or {}).get("availableGameStats") or {}).get("achievements") or []
+                    )
+                except Exception:
+                    schema_items = []
+
+            g_qs = urllib.parse.urlencode({"gameid": appid})
+            try:
+                g_status, _, g_raw = self.http_req(
+                    "GET",
+                    f"{STEAM_API_BASE}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?{g_qs}",
+                    None,
+                    None,
+                    12.0,
+                    True,
+                )
+                if g_status == 200:
+                    g_data = json.loads(g_raw.decode("utf-8"))
+                    for entry in (g_data.get("achievementpercentages") or {}).get("achievements") or []:
+                        if isinstance(entry, dict) and entry.get("name") is not None:
+                            try:
+                                rarity_map[str(entry["name"])] = round(float(entry.get("percent") or 0.0), 1)
+                            except (TypeError, ValueError):
+                                pass
+            except Exception:
+                pass
 
         # 2. Player achievement unlock status & unlocktime
         p_qs = urllib.parse.urlencode({"key": api_key, "steamid": resolved_id, "appid": appid, "l": "schinese"})
@@ -1748,35 +1786,42 @@ class SteamSyncClient:
         elif p_status in (401, 403):
             raise SyncError("无法读取 Steam 成就详情，请确认 API Key 有效且 Steam 隐私「游戏详情」为公开。")
 
-        # 3. Global achievement percentages (rarity, best-effort)
-        rarity_map: dict[str, float] = {}
-        g_qs = urllib.parse.urlencode({"gameid": appid})
-        try:
-            g_status, _, g_raw = self.http_req(
-                "GET",
-                f"{STEAM_API_BASE}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?{g_qs}",
-                None,
-                None,
-                12.0,
-                True,
-            )
-            if g_status == 200:
-                g_data = json.loads(g_raw.decode("utf-8"))
-                for entry in (g_data.get("achievementpercentages") or {}).get("achievements") or []:
-                    if isinstance(entry, dict) and entry.get("name") is not None:
-                        try:
-                            rarity_map[str(entry["name"])] = round(float(entry.get("percent") or 0.0), 1)
-                        except (TypeError, ValueError):
-                            pass
-        except Exception:
-            pass
-
         items: list[dict[str, Any]] = []
         seen_names: set[str] = set()
+
+        for mod in modern_items:
+            apiname = str(mod["internal_name"])
+            seen_names.add(apiname)
+            pl = player_map.get(apiname) or {}
+            earned = int(pl.get("achieved") or 0) == 1
+            earned_at = parse_timestamp_ms(pl.get("unlocktime") or 0) if earned else 0
+            rarity_pct = None
+            raw_pct = mod.get("player_percent_unlocked")
+            if raw_pct is not None and str(raw_pct).strip() != "":
+                try:
+                    rarity_pct = round(float(raw_pct), 1)
+                except (TypeError, ValueError):
+                    rarity_pct = None
+            items.append(
+                {
+                    "id": apiname,
+                    "name": str(mod.get("localized_name") or pl.get("name") or apiname).strip(),
+                    "description": str(mod.get("localized_desc") or pl.get("description") or "").strip(),
+                    "type": "achievement",
+                    "groupId": "default",
+                    "hidden": bool(mod.get("hidden")),
+                    "earned": earned,
+                    "earnedAt": earned_at,
+                    "rarityPct": rarity_pct,
+                }
+            )
+
         for sch in schema_items:
             if not isinstance(sch, dict) or not sch.get("name"):
                 continue
             apiname = str(sch["name"])
+            if apiname in seen_names:
+                continue
             seen_names.add(apiname)
             pl = player_map.get(apiname) or {}
             earned = int(pl.get("achieved") or 0) == 1
@@ -1797,7 +1842,7 @@ class SteamSyncClient:
                 }
             )
 
-        # Fallback if GetSchemaForGame was empty but GetPlayerAchievements returned entries
+        # Fallback if both modern & schema were empty but GetPlayerAchievements returned entries
         for apiname, pl in player_map.items():
             if apiname in seen_names:
                 continue

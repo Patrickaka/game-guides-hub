@@ -415,6 +415,18 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                 }
             }
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "IPlayerService/GetGameAchievements" in url:
+            payload = {
+                "response": {
+                    "achievements": [
+                        {"internal_name": "a1", "localized_name": "初入交界地", "localized_desc": "踏上宁姆格福", "hidden": False, "player_percent_unlocked": "82.4"},
+                        {"internal_name": "a2", "localized_name": "击败噩兆", "localized_desc": "击败恶兆妖鬼玛尔基特", "hidden": False, "player_percent_unlocked": "61.2"},
+                        {"internal_name": "a3", "localized_name": "隐藏结局", "localized_desc": "达成群星时代结局", "hidden": True, "player_percent_unlocked": "4.3"},
+                        {"internal_name": "a4", "localized_name": "艾尔登之王", "localized_desc": "修复艾尔登法环", "hidden": False, "player_percent_unlocked": "25.0"},
+                    ]
+                }
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
         if "ISteamUserStats/GetSchemaForGame" in url:
             payload = {
                 "game": {
@@ -812,6 +824,7 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(len(er_det["awards"]["items"]), 4)
         hidden_item = next(x for x in er_det["awards"]["items"] if x["id"] == "a3")
         self.assertTrue(hidden_item["hidden"])
+        self.assertEqual(hidden_item["description"], "达成群星时代结局")
         self.assertEqual(hidden_item["rarityPct"], 4.3)
 
         # Second call hits SQLite cache (zero extra Steam API calls)
