@@ -244,6 +244,7 @@
       </div>
     </div>
     <section id="lib-detail-hero" class="lib-detail-hero"></section>
+    <section id="lib-detail-dossier" class="lib-dossier-grid hidden"></section>
     <section id="lib-detail-highlights" class="lib-highlights hidden"></section>
     <section id="lib-detail-awards" class="lib-awards-panel"></section>
   </main>
@@ -328,6 +329,11 @@
         </div>
 
         <label class="form-field">
+          <span>PowerPyx 白金攻略链接（可选，留空自动检索）</span>
+          <input id="lib-field-powerpyx" class="lib-input" type="url" maxlength="1024" placeholder="https://www.powerpyx.com/...-trophy-guide-roadmap/" />
+        </label>
+
+        <label class="form-field">
           <span>备注（版本 / 借出 / DLC / 攻略计划等）</span>
           <textarea id="lib-field-notes" class="lib-textarea" rows="3" maxlength="1000" placeholder="例如：日版卡带、含季票 DLC、准备二周目冲白金..."></textarea>
         </label>
@@ -377,7 +383,7 @@
         <button type="button" class="sync-ptab active" data-cfg-tab="steam">Steam（自动）</button>
         <button type="button" class="sync-ptab" data-cfg-tab="ps5">PS5 / PSN（自动）</button>
         <button type="button" class="sync-ptab" data-cfg-tab="ns">NS（Exophase 中转）</button>
-        <button type="button" class="sync-ptab" data-cfg-tab="ai">AI 自动关联</button>
+        <button type="button" class="sync-ptab" data-cfg-tab="ai">AI 助手</button>
       </div>
 
       <!-- Steam Config Pane -->
@@ -476,11 +482,12 @@
         </details>
       </section>
 
-      <!-- AI Auto-Match Config Pane -->
+      <!-- AI Auto-Match & Translation Config Pane -->
       <section class="sync-pane hidden" data-cfg-pane="ai">
         <div class="sync-pane-checks">
-          <label class="check-inline"><input id="cfg-ai-enabled" type="checkbox" /><span>启用 AI 语义自动关联</span></label>
-          <label class="check-inline"><input id="cfg-ai-auto-on-sync" type="checkbox" checked /><span>每次同步游戏库后自动运行</span></label>
+          <label class="check-inline"><input id="cfg-ai-enabled" type="checkbox" /><span>启用 AI 助手（语义关联与自动翻译）</span></label>
+          <label class="check-inline"><input id="cfg-ai-auto-on-sync" type="checkbox" checked /><span>同步游戏库后自动关联攻略</span></label>
+          <label class="check-inline"><input id="cfg-ai-auto-translate" type="checkbox" checked /><span>英文攻略 / 简介 / 奖杯自动译为中文</span></label>
         </div>
         <div class="form-field">
           <span>接口类型</span>

@@ -31,7 +31,11 @@
       detailGameId: null,
       detailGame: null,
       detailAwards: null,
+      detailDossier: null,
       detailLoading: false,
+      detailDossierLoading: false,
+      detailTranslatingDossier: false,
+      detailTranslatingAwards: false,
       detailFilter: 'all',
       detailGrade: 'all',
       detailGroup: 'all',
@@ -2128,6 +2132,14 @@
     const bgStyle = coverSrc ? `style="background-image:url('${escapeHtml(coverSrc.replace(/'/g, '%27'))}')"` : '';
     const statusKeys = ['playing', 'backlog', 'completed', 'platinum', 'dropped'];
 
+    const dossier = state.library.detailDossier;
+    const stInfo = (dossier && dossier.store) || null;
+    const devLine = stInfo && stInfo.developers && stInfo.developers.length
+      ? stInfo.developers.join(' / ')
+      : '';
+    const relDate = (stInfo && stInfo.releaseDate) || '';
+    const metaScore = (stInfo && stInfo.metacriticScore) || null;
+
     hero.innerHTML = `
       <div class="detail-hero-bg" ${bgStyle}></div>
       <div class="detail-hero-scrim"></div>
@@ -2142,12 +2154,15 @@
             <span class="cover-chip cover-chip-muted">${escapeHtml(LIB_SOURCE_LABELS[g.source] || g.source)}</span>
             ${ownLabel ? `<span class="cover-chip cover-chip-muted">${escapeHtml(ownLabel)}</span>` : ''}
             ${isManual ? '<span class="cover-chip lib-chip-manual">手动补录</span>' : ''}
+            ${metaScore ? `<span class="cover-chip">MC ${metaScore}</span>` : ''}
             ${g.hidden ? '<span class="cover-chip cover-chip-muted">已隐藏</span>' : ''}
           </div>
           <h1>${escapeHtml(g.title)}</h1>
           <div class="detail-meta-strip">
             <span class="detail-meta-item">累计游玩 <strong>${escapeHtml(formatPlaytime(g.playtimeMinutes))}</strong></span>
             <span class="detail-meta-item">最近游玩 <strong>${escapeHtml(g.lastPlayedAt ? formatDateShort(g.lastPlayedAt) : '无记录')}</strong></span>
+            ${devLine ? `<span class="detail-meta-item">开发商 <strong>${escapeHtml(devLine)}</strong></span>` : ''}
+            ${relDate ? `<span class="detail-meta-item">发售 <strong>${escapeHtml(relDate)}</strong></span>` : ''}
           </div>
           <div class="detail-status-pills" role="group" aria-label="切换游玩状态">
             ${statusKeys.map((k) => (
@@ -2166,7 +2181,6 @@
           ${ringTrophiesHtml}
         </div>
       </div>
-      ${g.notes ? `<p class="detail-notes-strip">${escapeHtml(g.notes)}</p>` : ''}
     `;
 
     const img = hero.querySelector('.detail-poster-card img');
@@ -2205,6 +2219,286 @@
       $('btn-detail-open-guide').addEventListener('click', () => {
         openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide));
       });
+    }
+  }
+
+  const EXT_ICON_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+  const SPARKLE_ICON_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.5L20.7 10.7l-6.5 2.2L12 19.4l-2.2-6.5-6.5-2.2 6.5-2.2L12 2z"/></svg>';
+  const SEARCH_MINI_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+
+  function renderLibraryDetailDossier() {
+    const wrap = $('lib-detail-dossier');
+    const g = state.library.detailGame;
+    const d = state.library.detailDossier;
+    if (!wrap || !g) return;
+
+    wrap.classList.remove('hidden');
+    if (state.library.detailDossierLoading && !d) {
+      wrap.innerHTML = `
+        <div class="dossier-card"><div class="awards-empty">正在拉取作品档案与官方实机截图...</div></div>
+        <div class="dossier-card dossier-card-ppx"><div class="awards-empty">正在检索 PowerPyx 白金攻略与路线图...</div></div>
+      `;
+      return;
+    }
+
+    const store = (d && d.store) || null;
+    const ppx = (d && d.powerpyx) || null;
+    const searchTitle = g.altTitle || g.title || '';
+    const encTitle = encodeURIComponent(searchTitle);
+    const encCnTitle = encodeURIComponent(g.title || searchTitle);
+
+    // --- Left Card: Game Dossier + Official Filmstrip + Inline Adventure Journal + Quick Links ---
+    const tags = [...((store && store.genres) || []), ...((store && store.categories) || [])].slice(0, 7);
+    const shots = (store && Array.isArray(store.screenshots)) ? store.screenshots.slice(0, 4) : [];
+    const metaParts = [];
+    if (store && store.developers && store.developers.length) metaParts.push(`开发：${store.developers.join(' / ')}`);
+    if (store && store.publishers && store.publishers.length) metaParts.push(`发行：${store.publishers.join(' / ')}`);
+    if (store && store.releaseDate) metaParts.push(`发售：${store.releaseDate}`);
+    if (store && store.recommendations) metaParts.push(`Steam 评测 ${Number(store.recommendations).toLocaleString()}+`);
+
+    const mcHtml = (store && store.metacriticScore)
+      ? `<a class="metacritic-badge${store.metacriticScore < 75 ? ' is-mid' : ''}" href="${escapeHtml(store.metacriticUrl || `https://www.metacritic.com/search/${encTitle}/`)}" target="_blank" rel="noopener noreferrer">Metacritic ${store.metacriticScore}</a>`
+      : '';
+
+    const extLinks = [
+      { label: 'PowerPyx', url: (ppx && ppx.url) || `https://www.powerpyx.com/?s=${encTitle}` },
+      ...(g.platform === 'ps5' ? [{ label: 'PSNProfiles', url: `https://psnprofiles.com/search/games?q=${encTitle}` }] : []),
+      ...(g.platform === 'steam' && g.externalId ? [{ label: 'SteamDB', url: `https://steamdb.info/app/${encodeURIComponent(g.externalId)}/` }] : []),
+      { label: 'HowLongToBeat', url: `https://howlongtobeat.com/?q=${encTitle}` },
+      { label: 'B站全收集攻略', url: `https://search.bilibili.com/all?keyword=${encodeURIComponent(`${g.title} 白金 全收集攻略`)}` },
+    ];
+
+    const leftHtml = `
+      <div class="dossier-card">
+        <div class="dossier-card-head">
+          <div class="dossier-card-title">
+            <span class="dossier-emblem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </span>
+            <h2>作品档案与手记</h2>
+          </div>
+          <div class="dossier-head-actions">
+            ${mcHtml}
+            ${store && store.translatedZh && !/[\u4e00-\u9fff]/.test(g.title || '') ? '<span class="ai-badge-done">中文档案</span>' : ''}
+          </div>
+        </div>
+        ${store && store.shortDescription ? `<p class="dossier-desc">${escapeHtml(store.shortDescription)}</p>` : ''}
+        ${metaParts.length ? `<div class="dossier-meta-bar">${metaParts.map((m) => `<span>${escapeHtml(m)}</span>`).join('')}</div>` : ''}
+        ${tags.length ? `<div class="dossier-tags">${tags.map((t) => `<span class="provider-tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+        ${shots.length ? `
+          <div class="dossier-screenshots">
+            ${shots.map((sc, i) => `
+              <button type="button" class="shot-tile" data-shot-full="${escapeHtml(sc.fullProxyUrl || sc.thumbProxyUrl || '')}" data-shot-cap="${escapeHtml(`${g.title} · 实机画廊 ${i + 1}`)}" aria-label="放大查看实机截图 ${i + 1}">
+                <img src="${escapeHtml(sc.thumbProxyUrl || '')}" alt="${escapeHtml(g.title)} 实机截图 ${i + 1}" loading="lazy" decoding="async" />
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+        <div class="dossier-journal">
+          <div class="dossier-journal-head">
+            <span>个人冒险手记（支持直接编辑保存）</span>
+            <div class="dossier-head-actions">
+              <span id="dossier-journal-status" class="dossier-journal-status"></span>
+              <button id="btn-save-inline-notes" type="button" class="mini-btn">保存手记</button>
+            </div>
+          </div>
+          <textarea id="dossier-inline-notes" maxlength="1000" placeholder="随手记下当前进度、卡关提示、周目计划或实体盘备注...">${escapeHtml(g.notes || '')}</textarea>
+        </div>
+        <div class="dossier-ext-links">
+          ${extLinks.map((lk) => `<a class="ext-link-pill" href="${escapeHtml(lk.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(lk.label)}</span>${EXT_ICON_SVG}</a>`).join('')}
+        </div>
+      </div>
+    `;
+
+    // --- Right Card: PowerPyx Platinum War Room ---
+    let ppxBodyHtml = '';
+    let ppxHeadActions = '';
+    if (ppx && ppx.found) {
+      const ov = ppx.overview || {};
+      const missCnt = ppx.missableCount;
+      const missCls = missCnt === 0 ? ' is-safe' : (typeof missCnt === 'number' && missCnt > 0 ? ' is-warn' : '');
+      const missShort = missCnt === 0
+        ? '0 个（放心推主线）'
+        : (typeof missCnt === 'number' ? `${missCnt} 个（注意防漏）` : (ov.missableTrophies ? ov.missableTrophies.slice(0, 24) : '详见原文'));
+
+      const onlineTxt = ov.onlineTrophies || '未标注';
+      const glitchTxt = ov.glitchedTrophies ? `Bug: ${ov.glitchedTrophies}` : '';
+      const onlineVal = glitchTxt ? `${onlineTxt} · ${glitchTxt}` : onlineTxt;
+
+      const translatePill = ppx.translatedZh
+        ? '<span class="ai-badge-done">✦ AI 已译</span>'
+        : (d && d.needsTranslation
+            ? `<button id="btn-translate-dossier" type="button" class="ai-pill-btn"${state.library.detailTranslatingDossier ? ' disabled' : ''}>${SPARKLE_ICON_SVG}<span>${state.library.detailTranslatingDossier ? 'AI 翻译中...' : 'AI 译为中文'}</span></button>`
+            : '');
+
+      ppxHeadActions = `
+        ${translatePill}
+        <a class="ext-link-pill" href="${escapeHtml(ppx.url)}" target="_blank" rel="noopener noreferrer"><span>PowerPyx 原文</span>${EXT_ICON_SVG}</a>
+      `;
+
+      const intelCells = [
+        { label: '白金难度', val: ov.difficulty || '未标注', cls: '' },
+        { label: '预计耗时', val: ov.timeToPlatinum || '未标注', cls: '' },
+        { label: '可遗漏奖杯', val: missShort, cls: missCls },
+        { label: '最少周目', val: ov.minPlaythroughs || '未标注', cls: '' },
+        { label: '难度影响奖杯', val: ov.difficultyAffects || '未标注', cls: '' },
+        { label: '联机 / Bug 杯', val: onlineVal, cls: '' },
+      ];
+
+      const showMissableDetail = ov.missableTrophies && (missCnt === null || missCnt > 0);
+      const steps = Array.isArray(ppx.steps) ? ppx.steps : [];
+      const relGuides = Array.isArray(ppx.relatedGuides) ? ppx.relatedGuides : [];
+
+      ppxBodyHtml = `
+        ${d && d.translateError ? `<div class="ppx-missable-box"><strong>AI 翻译提示：</strong>${escapeHtml(d.translateError)}</div>` : ''}
+        <div class="ppx-intel-grid">
+          ${intelCells.map((c) => `
+            <div class="ppx-intel-cell${c.cls}">
+              <span class="ppx-intel-label">${escapeHtml(c.label)}</span>
+              <span class="ppx-intel-val">${escapeHtml(c.val)}</span>
+            </div>
+          `).join('')}
+        </div>
+        ${showMissableDetail ? `<div class="ppx-missable-box"><strong>可遗漏奖杯警示：</strong>${escapeHtml(ov.missableTrophies)}</div>` : ''}
+        ${ov.freeRoam ? `<div class="dossier-meta-bar"><span><strong>通关后自由探索：</strong>${escapeHtml(ov.freeRoam)}</span></div>` : ''}
+        <div class="ppx-roadmap-list">
+          ${ppx.introduction ? `
+            <details class="ppx-step"${!steps.length ? ' open' : ''}>
+              <summary>白金攻略导语与防踩坑总览</summary>
+              <div class="ppx-step-body">${escapeHtml(ppx.introduction)}</div>
+            </details>
+          ` : ''}
+          ${steps.map((st, idx) => `
+            <details class="ppx-step"${idx === 0 ? ' open' : ''}>
+              <summary>${escapeHtml(st.title)}</summary>
+              <div class="ppx-step-body">${escapeHtml(st.body)}</div>
+            </details>
+          `).join('')}
+        </div>
+        ${relGuides.length ? `
+          <div class="ppx-related-strip">
+            ${relGuides.map((rg) => `<a class="ext-link-pill" href="${escapeHtml(rg.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(rg.title)}</span>${EXT_ICON_SVG}</a>`).join('')}
+          </div>
+        ` : ''}
+      `;
+    } else {
+      ppxHeadActions = `<button id="btn-bind-ppx-url" type="button" class="mini-btn">手动绑定链接</button>`;
+      ppxBodyHtml = `
+        <div class="ppx-empty-box">
+          <span>暂未在 PowerPyx 自动匹配到《${escapeHtml(g.title)}》的白金路线图（部分独立游戏、PC 独占或英文原名差异可能未命中）。</span>
+          <div class="modal-actions">
+            <a class="ext-link-pill" href="https://www.powerpyx.com/?s=${encTitle}" target="_blank" rel="noopener noreferrer"><span>去 PowerPyx 站内搜索</span>${EXT_ICON_SVG}</a>
+            <button id="btn-bind-ppx-empty" type="button" class="mini-btn">粘贴 PowerPyx 链接绑定</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const rightHtml = `
+      <div class="dossier-card dossier-card-ppx">
+        <div class="dossier-card-head">
+          <div class="dossier-card-title">
+            <span class="dossier-emblem is-gold">${trophyIconSvg('platinum', 16)}</span>
+            <h2>PowerPyx 白金攻略</h2>
+          </div>
+          <div class="dossier-head-actions">${ppxHeadActions}</div>
+        </div>
+        ${ppxBodyHtml}
+      </div>
+    `;
+
+    wrap.innerHTML = leftHtml + rightHtml;
+
+    // Bind screenshot lightbox
+    wrap.querySelectorAll('.shot-tile').forEach((tile) => {
+      tile.addEventListener('click', () => {
+        const fullUrl = tile.getAttribute('data-shot-full');
+        if (!fullUrl) return;
+        $('lightbox-img').src = fullUrl;
+        $('lightbox-caption').textContent = tile.getAttribute('data-shot-cap') || g.title;
+        $('lightbox').classList.remove('hidden');
+      });
+    });
+
+    // Bind inline notes save
+    const saveNotesBtn = $('btn-save-inline-notes');
+    const notesArea = $('dossier-inline-notes');
+    if (saveNotesBtn && notesArea) {
+      const doSaveNotes = async () => {
+        const val = notesArea.value.trim();
+        const stEl = $('dossier-journal-status');
+        if (stEl) stEl.textContent = '保存中...';
+        saveNotesBtn.disabled = true;
+        try {
+          const res = await apiFetch(`/api/library/games/${encodeURIComponent(g.id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ notes: val }),
+          });
+          if (!res.ok) throw new Error('save_failed');
+          const data = await res.json();
+          if (data.game) {
+            Object.assign(g, data.game);
+            const idx = state.library.games.findIndex((x) => x.id === g.id);
+            if (idx >= 0) state.library.games[idx] = data.game;
+          }
+          if (stEl) stEl.textContent = '已云端保存';
+          setTimeout(() => { if ($('dossier-journal-status')) $('dossier-journal-status').textContent = ''; }, 1800);
+        } catch (_) {
+          if (stEl) stEl.textContent = '保存失败';
+        } finally {
+          saveNotesBtn.disabled = false;
+        }
+      };
+      saveNotesBtn.addEventListener('click', doSaveNotes);
+    }
+
+    // Bind AI translate dossier button
+    const trBtn = $('btn-translate-dossier');
+    if (trBtn) {
+      trBtn.addEventListener('click', () => {
+        if (d && !d.aiConfigured) {
+          openLibrarySyncModal('ai');
+          return;
+        }
+        loadLibraryDetailDossier(g.id, false, true);
+      });
+    }
+
+    // Bind manual PowerPyx URL button
+    ['btn-bind-ppx-url', 'btn-bind-ppx-empty'].forEach((bid) => {
+      if ($(bid)) {
+        $(bid).addEventListener('click', () => openLibraryGameModal({ game: g }));
+      }
+    });
+  }
+
+  async function loadLibraryDetailDossier(itemId, forceRefresh = false, forceTranslate = false) {
+    if (forceTranslate) {
+      state.library.detailTranslatingDossier = true;
+      renderLibraryDetailDossier();
+    } else {
+      state.library.detailDossierLoading = true;
+      renderLibraryDetailDossier();
+    }
+    try {
+      const qs = new URLSearchParams();
+      if (forceRefresh) qs.set('refresh', '1');
+      if (forceTranslate) qs.set('translate', '1');
+      const qstr = qs.toString() ? `?${qs.toString()}` : '';
+      const res = await apiFetch(`/api/library/games/${encodeURIComponent(itemId)}/dossier${qstr}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (state.library.detailGameId !== itemId) return;
+      state.library.detailDossier = data.dossier;
+    } catch (_) {
+      // Keep UI resilient
+    } finally {
+      state.library.detailDossierLoading = false;
+      state.library.detailTranslatingDossier = false;
+      if (state.library.detailGameId === itemId && state.library.detailGame) {
+        renderLibraryDetailHero();
+        renderLibraryDetailDossier();
+      }
     }
   }
 
@@ -2430,6 +2724,11 @@
                 : `<p class="award-desc">${escapeHtml(item.description || '无详细说明')}</p>`;
               const rowExtras = (item.type === 'platinum' ? ' is-plat-row' : '') + (isUltraRare ? ' is-rare' : '');
 
+              const lookupQuery = encodeURIComponent(`${g.altTitle || g.title} ${item.origName || item.name} trophy achievement guide`);
+              const lookupUrl = (state.library.detailDossier && state.library.detailDossier.powerpyx && state.library.detailDossier.powerpyx.url)
+                ? `https://www.google.com/search?q=${encodeURIComponent(`site:powerpyx.com "${g.altTitle || g.title}" "${item.origName || item.name}"`)}`
+                : `https://search.bilibili.com/all?keyword=${encodeURIComponent(`${g.title} ${item.name} 攻略`)}`;
+
               return `
                 <article class="award-card ${item.earned ? 'earned' : 'locked'}${rowExtras}">
                   ${renderAwardArtHtml(item, isHiddenMasked)}
@@ -2451,7 +2750,10 @@
                           <span class="award-rarity">${escapeHtml(rarityLabel)}</span>
                         </div>
                       ` : '<span></span>'}
-                      ${item.earned && item.earnedAt ? `<span class="award-date">${escapeHtml(formatDateTimeShort(item.earnedAt))}</span>` : ''}
+                      <div class="dossier-head-actions">
+                        ${!item.earned && !isHiddenMasked ? `<a class="award-lookup-btn" href="${escapeHtml(lookupUrl)}" target="_blank" rel="noopener noreferrer" title="搜索该${noun}解锁解法">${SEARCH_MINI_SVG}<span>查解法</span></a>` : ''}
+                        ${item.earned && item.earnedAt ? `<span class="award-date">${escapeHtml(formatDateTimeShort(item.earnedAt))}</span>` : ''}
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -2466,13 +2768,22 @@
               </div>
             ` : ''}`);
 
+    const awTranslatePill = awards.translatedZh
+      ? '<span class="ai-badge-done">✦ AI 已译</span>'
+      : (awards.hasEnglish
+          ? `<button id="btn-translate-awards" type="button" class="ai-pill-btn"${state.library.detailTranslatingAwards ? ' disabled' : ''}>${SPARKLE_ICON_SVG}<span>${state.library.detailTranslatingAwards ? 'AI 翻译中...' : `AI 翻译全部${noun}`}</span></button>`
+          : '');
+
     panel.innerHTML = `
       <div class="awards-head">
         <div>
           <h2>${isPsn ? 'PlayStation 奖杯清单' : 'Steam 成就清单'}</h2>
-          <div class="awards-sub">${escapeHtml(updatedNote)}${awards.error ? ` ｜ ${escapeHtml(awards.error)}` : ''}</div>
+          <div class="awards-sub">${escapeHtml(updatedNote)}${awards.error ? ` ｜ ${escapeHtml(awards.error)}` : ''}${awards.translateError ? ` ｜ 翻译提示：${escapeHtml(awards.translateError)}` : ''}</div>
         </div>
-        ${breakdownHtml}
+        <div class="dossier-head-actions">
+          ${awTranslatePill}
+          ${breakdownHtml}
+        </div>
       </div>
       ${allItems.length ? `
         <div class="awards-toolbar">
@@ -2585,9 +2896,22 @@
         renderLibraryDetailAwards();
       });
     }
+    if ($('btn-translate-awards')) {
+      $('btn-translate-awards').addEventListener('click', async () => {
+        if (!awards.aiConfigured) {
+          openLibrarySyncModal('ai');
+          return;
+        }
+        state.library.detailTranslatingAwards = true;
+        renderLibraryDetailAwards();
+        await openLibraryDetail(g.id, false, true);
+        state.library.detailTranslatingAwards = false;
+        renderLibraryDetailAwards();
+      });
+    }
   }
 
-  async function openLibraryDetail(itemId, forceRefresh = false) {
+  async function openLibraryDetail(itemId, forceRefresh = false, forceTranslateAwards = false) {
     if (!itemId) return;
     state.currentGameId = null;
     state.currentStageId = null;
@@ -2598,6 +2922,7 @@
     state.library.detailGameId = itemId;
     if (!isSame) {
       state.library.detailAwards = null;
+      state.library.detailDossier = null;
       state.library.detailFilter = 'all';
       state.library.detailGrade = 'all';
       state.library.detailGroup = 'all';
@@ -2626,16 +2951,27 @@
     state.library.detailLoading = true;
     if (state.library.detailGame) {
       renderLibraryDetailHero();
+      renderLibraryDetailDossier();
       renderLibraryDetailHighlights();
       renderLibraryDetailAwards();
     } else {
       $('lib-detail-hero').innerHTML = '';
+      if ($('lib-detail-dossier')) $('lib-detail-dossier').classList.add('hidden');
       if ($('lib-detail-highlights')) $('lib-detail-highlights').classList.add('hidden');
       $('lib-detail-awards').innerHTML = '<div class="awards-empty">正在加载游戏详情...</div>';
     }
 
+    // Load dossier (PowerPyx + Steam Store + screenshots) in parallel without blocking awards
+    if (!forceTranslateAwards) {
+      loadLibraryDetailDossier(itemId, forceRefresh, false);
+    }
+
     try {
-      const url = `/api/library/games/${encodeURIComponent(itemId)}/detail${forceRefresh ? '?refresh=1' : ''}`;
+      const qs = new URLSearchParams();
+      if (forceRefresh) qs.set('refresh', '1');
+      if (forceTranslateAwards) qs.set('translate', '1');
+      const qstr = qs.toString() ? `?${qs.toString()}` : '';
+      const url = `/api/library/games/${encodeURIComponent(itemId)}/detail${qstr}`;
       const res = await apiFetch(url);
       if (!res.ok) {
         $('lib-detail-awards').innerHTML = '<div class="awards-empty">未找到该游戏或加载失败。</div>';
@@ -2655,6 +2991,7 @@
       state.library.detailLoading = false;
       if (state.library.detailGameId === itemId && state.library.detailGame) {
         renderLibraryDetailHero();
+        renderLibraryDetailDossier();
         renderLibraryDetailHighlights();
         renderLibraryDetailAwards();
       }
@@ -2738,6 +3075,7 @@
     $('lib-field-hours').value = hoursVal;
     $('lib-field-hours').dataset.initialHours = hoursVal;
     $('lib-field-cover').value = game ? (game.coverUrl || '') : '';
+    if ($('lib-field-powerpyx')) $('lib-field-powerpyx').value = game ? (game.powerpyxUrl || '') : '';
     $('lib-field-notes').value = game ? (game.notes || '') : '';
     populateGuideSelect(game ? (game.guideId || '') : '');
 
@@ -2824,6 +3162,7 @@
     if ($('cfg-ai-enabled')) {
       $('cfg-ai-enabled').checked = !!ai.enabled;
       $('cfg-ai-auto-on-sync').checked = ai.autoOnSync !== false;
+      if ($('cfg-ai-auto-translate')) $('cfg-ai-auto-translate').checked = ai.autoTranslate !== false;
       setAiProviderPill(ai.provider || 'gemini', false);
       $('cfg-ai-key').value = '';
       $('cfg-ai-clear-key').checked = false;
@@ -2903,6 +3242,7 @@
     const aiPayload = $('cfg-ai-enabled') ? {
       enabled: $('cfg-ai-enabled').checked,
       autoOnSync: $('cfg-ai-auto-on-sync').checked,
+      autoTranslate: $('cfg-ai-auto-translate') ? $('cfg-ai-auto-translate').checked : true,
       provider: $('cfg-ai-provider').value || 'gemini',
       model: $('cfg-ai-model').value.trim(),
       baseUrl: $('cfg-ai-baseurl').value.trim(),
@@ -3139,6 +3479,7 @@
           status: $('lib-field-status').value,
           guideId: $('lib-field-guide').value,
           coverUrl: $('lib-field-cover').value.trim(),
+          powerpyxUrl: $('lib-field-powerpyx') ? $('lib-field-powerpyx').value.trim() : '',
           notes: $('lib-field-notes').value.trim(),
         };
         if (!id || hoursRaw !== initialHours) {
@@ -3157,8 +3498,14 @@
             const idx = state.library.games.findIndex((g) => g.id === id);
             if (idx >= 0) state.library.games[idx] = data.game;
             if (state.library.detailGameId === id) {
+              const ppxChanged = (state.library.detailGame && state.library.detailGame.powerpyxUrl) !== data.game.powerpyxUrl;
               state.library.detailGame = data.game;
               renderLibraryDetailHero();
+              if (ppxChanged) {
+                loadLibraryDetailDossier(id, true, false);
+              } else {
+                renderLibraryDetailDossier();
+              }
             }
           } else {
             state.library.games.unshift(data.game);

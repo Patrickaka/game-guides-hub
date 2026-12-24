@@ -377,6 +377,7 @@ def default_library_config() -> dict[str, Any]:
         "ai_match": {
             "enabled": False,
             "auto_on_sync": True,
+            "auto_translate": True,
             "provider": "gemini",
             "api_key": "",
             "base_url": "",
@@ -528,6 +529,8 @@ class LibraryConfigStore:
                 ai["enabled"] = am["enabled"]
             if isinstance(am.get("autoOnSync"), bool):
                 ai["auto_on_sync"] = am["autoOnSync"]
+            if isinstance(am.get("autoTranslate"), bool):
+                ai["auto_translate"] = am["autoTranslate"]
             if isinstance(am.get("provider"), str):
                 prov = am["provider"].strip().lower()
                 if prov in ("gemini", "openai"):
@@ -591,6 +594,7 @@ class LibraryConfigStore:
             "aiMatch": {
                 "enabled": bool(ai.get("enabled", False)),
                 "autoOnSync": bool(ai.get("auto_on_sync", True)),
+                "autoTranslate": bool(ai.get("auto_translate", True)),
                 "configured": bool(ai.get("api_key")),
                 "provider": ai.get("provider", "gemini"),
                 "hasApiKey": bool(ai.get("api_key")),
@@ -707,8 +711,20 @@ class LibraryDB:
                     payload_json TEXT NOT NULL,
                     fetched_at INTEGER NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS library_game_dossier (
+                    game_id TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    fetched_at INTEGER NOT NULL
+                );
                 """
             )
+            # Safe additive column migrations for existing DBs
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(library_games)").fetchall()}
+            if "alt_title" not in cols:
+                conn.execute("ALTER TABLE library_games ADD COLUMN alt_title TEXT NOT NULL DEFAULT ''")
+            if "powerpyx_url" not in cols:
+                conn.execute("ALTER TABLE library_games ADD COLUMN powerpyx_url TEXT NOT NULL DEFAULT ''")
             for provider in PLATFORMS:
                 conn.execute(
                     """
@@ -746,6 +762,8 @@ class LibraryDB:
             "source": row["source"],
             "externalId": row["external_id"],
             "title": row["title"],
+            "altTitle": row["alt_title"] if "alt_title" in row.keys() else "",
+            "powerpyxUrl": row["powerpyx_url"] if "powerpyx_url" in row.keys() else "",
             "subPlatform": row["sub_platform"],
             "ownership": row["ownership"],
             "status": row["status"],
@@ -925,8 +943,54 @@ class LibraryDB:
                 )
                 conn.execute("DELETE FROM library_games WHERE id = ?", (old_id,))
                 conn.execute("DELETE FROM library_game_awards WHERE game_id = ?", (old_id,))
+                conn.execute("DELETE FROM library_game_dossier WHERE game_id = ?", (old_id,))
                 merged += 1
         return merged
+
+    def set_alt_title(self, game_id: str, alt_title: str) -> None:
+        if not alt_title or not SAFE_LIB_ID_RE.match(game_id):
+            return
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE library_games SET alt_title = ? WHERE id = ? AND alt_title = ''",
+                (alt_title.strip()[:200], game_id),
+            )
+
+    def get_cached_dossier(self, game_id: str) -> dict[str, Any] | None:
+        if not isinstance(game_id, str) or not SAFE_LIB_ID_RE.match(game_id):
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json, fetched_at FROM library_game_dossier WHERE game_id = ?",
+                (game_id,),
+            ).fetchone()
+            if not row:
+                return None
+            try:
+                parsed = json.loads(row["payload_json"])
+                if isinstance(parsed, dict):
+                    parsed["fetchedAt"] = int(row["fetched_at"] or 0)
+                    return parsed
+            except Exception:
+                return None
+            return None
+
+    def save_cached_dossier(self, game_id: str, payload: dict[str, Any]) -> int:
+        ts = now_ms()
+        to_store = dict(payload)
+        to_store["fetchedAt"] = ts
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO library_game_dossier (game_id, payload_json, fetched_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(game_id) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    fetched_at = excluded.fetched_at
+                """,
+                (game_id, json.dumps(to_store, ensure_ascii=False), ts),
+            )
+        return ts
 
     def get_cached_awards(self, game_id: str) -> dict[str, Any] | None:
         if not isinstance(game_id, str) or not SAFE_LIB_ID_RE.match(game_id):
@@ -1162,7 +1226,10 @@ class LibraryDB:
             cover_url = row["cover_url"] or ""
             guide_id = row["guide_id"] or ""
             notes = row["notes"] or ""
+            powerpyx_url = row["powerpyx_url"] if "powerpyx_url" in row.keys() else ""
+            alt_title = row["alt_title"] if "alt_title" in row.keys() else ""
             hidden = int(row["hidden"] or 0)
+            dossier_dirty = False
 
             if is_manual and isinstance(patch.get("platform"), str):
                 p = patch["platform"].strip().lower()
@@ -1247,6 +1314,15 @@ class LibraryDB:
             if "notes" in patch and isinstance(patch["notes"], str):
                 notes = patch["notes"].strip()[:1000]
 
+            if "powerpyxUrl" in patch and isinstance(patch["powerpyxUrl"], str):
+                new_ppx = sanitize_http_url(patch["powerpyxUrl"]) if patch["powerpyxUrl"].strip() else ""
+                if new_ppx != powerpyx_url:
+                    powerpyx_url = new_ppx
+                    dossier_dirty = True
+
+            if "altTitle" in patch and isinstance(patch["altTitle"], str):
+                alt_title = patch["altTitle"].strip()[:200]
+
             if "hidden" in patch and isinstance(patch["hidden"], bool):
                 hidden = 1 if patch["hidden"] else 0
 
@@ -1258,6 +1334,8 @@ class LibraryDB:
                 UPDATE library_games SET
                     platform = ?,
                     title = ?,
+                    alt_title = ?,
+                    powerpyx_url = ?,
                     sub_platform = ?,
                     ownership = ?,
                     status = ?,
@@ -1274,6 +1352,8 @@ class LibraryDB:
                 (
                     platform,
                     title,
+                    alt_title,
+                    powerpyx_url,
                     sub_platform,
                     ownership,
                     status,
@@ -1288,6 +1368,8 @@ class LibraryDB:
                     item_id,
                 ),
             )
+            if dossier_dirty:
+                conn.execute("DELETE FROM library_game_dossier WHERE game_id = ?", (item_id,))
             updated = conn.execute("SELECT * FROM library_games WHERE id = ?", (item_id,)).fetchone()
             return self._row_to_dict(updated)
 
@@ -1325,6 +1407,7 @@ class LibraryDB:
                 rec_title = str(rec.get("title") or "").strip()[:200]
                 if not rec_title:
                     continue
+                rec_alt_title = str(rec.get("alt_title") or "").strip()[:200]
                 rec_platform = rec["platform"]
                 rec_source = rec["source"]
                 rec_ext = str(rec.get("external_id") or "")
@@ -1356,11 +1439,11 @@ class LibraryDB:
                     conn.execute(
                         """
                         INSERT INTO library_games (
-                            id, platform, source, external_id, title, sub_platform, ownership,
+                            id, platform, source, external_id, title, alt_title, sub_platform, ownership,
                             status, playtime_minutes, last_played_at, cover_url,
                             achievements_earned, achievements_total, trophy_progress, trophies_json,
                             guide_id, notes, manual_overrides, hidden, created_at, updated_at, synced_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '{}', 0, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '{}', 0, ?, ?, ?)
                         """,
                         (
                             item_id,
@@ -1368,6 +1451,7 @@ class LibraryDB:
                             rec_source,
                             rec_ext,
                             rec_title,
+                            rec_alt_title,
                             rec_sub,
                             rec_ownership,
                             init_status,
@@ -1396,6 +1480,7 @@ class LibraryDB:
                         overrides = {}
 
                 title = existing["title"] if overrides.get("title") else rec_title
+                alt_title = rec_alt_title or (existing["alt_title"] if "alt_title" in existing.keys() else "")
                 sub_platform = (
                     existing["sub_platform"]
                     if overrides.get("sub_platform") or not rec_sub
@@ -1426,6 +1511,7 @@ class LibraryDB:
                     """
                     UPDATE library_games SET
                         title = ?,
+                        alt_title = ?,
                         sub_platform = ?,
                         ownership = ?,
                         playtime_minutes = ?,
@@ -1441,6 +1527,7 @@ class LibraryDB:
                     """,
                     (
                         title,
+                        alt_title,
                         sub_platform,
                         ownership,
                         playtime,
@@ -2292,6 +2379,8 @@ class PSNSyncClient:
                 if trophy_ts > last_played:
                     last_played = trophy_ts
 
+            orig_en_name = str(g.get("name") or "").strip()
+            alt_title = orig_en_name if (orig_en_name and not CJK_RE.search(orig_en_name) and orig_en_name != display_name) else ""
             records.append(
                 {
                     "id": f"ps5:{title_id}",
@@ -2299,6 +2388,7 @@ class PSNSyncClient:
                     "source": "psn",
                     "external_id": title_id,
                     "title": display_name,
+                    "alt_title": alt_title,
                     "sub_platform": sub_plat,
                     "ownership": "digital",
                     "playtime_minutes": playtime_min,
@@ -3328,6 +3418,18 @@ class LibrarySyncManager:
             http_req=http_req,
             enforce_public_ip=(http_req is default_http_request),
         )
+        self.media_cache = LibraryCoverCache(
+            self.data_dir / "media_cache",
+            http_req=http_req,
+            enforce_public_ip=(http_req is default_http_request),
+        )
+        try:
+            from library_dossier import AITranslator, PowerPyxClient, SteamStoreDossierClient
+        except ImportError:
+            from server.library_dossier import AITranslator, PowerPyxClient, SteamStoreDossierClient
+        self.powerpyx = PowerPyxClient(http_req=http_req)
+        self.steam_store = SteamStoreDossierClient(http_req=http_req)
+        self.translator = AITranslator(http_req=http_req)
         self._provider_locks = {p: threading.Lock() for p in PLATFORMS}
         self._stop_event = threading.Event()
         self._scheduler_thread: threading.Thread | None = None
@@ -3658,7 +3760,9 @@ class LibrarySyncManager:
         key = compute_cover_hash(f"{game_id}:{award_id}", target_url)
         return self.award_icons.get_by_url(key, target_url, max_width=96)
 
-    def get_game_detail(self, item_id: str, force_refresh: bool = False) -> dict[str, Any] | None:
+    def get_game_detail(
+        self, item_id: str, force_refresh: bool = False, force_translate: bool = False
+    ) -> dict[str, Any] | None:
         game = self.db.get_game(item_id)
         if not game:
             return None
@@ -3685,6 +3789,45 @@ class LibrarySyncManager:
                 },
             }
 
+        try:
+            from library_dossier import is_mostly_chinese
+        except ImportError:
+            from server.library_dossier import is_mostly_chinese
+
+        cfg = self.config_store.load()
+        ai_cfg = cfg.get("ai_match") or {}
+        ai_configured = bool(ai_cfg.get("api_key"))
+        auto_translate = bool(ai_cfg.get("enabled") and ai_cfg.get("auto_translate", True) and ai_configured)
+
+        def _finalize_awards(raw_awards: dict[str, Any], was_cached: bool) -> dict[str, Any]:
+            items_arr = raw_awards.get("items") or []
+            has_en = any(
+                isinstance(x, dict)
+                and f"{x.get('name', '')} {x.get('description', '')}".strip()
+                and not is_mostly_chinese(f"{x.get('name', '')} {x.get('description', '')}")
+                for x in items_arr
+            )
+            tr_error = ""
+            if has_en and (force_translate or auto_translate):
+                try:
+                    translated, changed = self.translator.translate_awards(raw_awards, game["title"], ai_cfg)
+                    if changed:
+                        ts_tr = self.db.save_cached_awards(item_id, translated.get("kind") or raw_awards["kind"], translated)
+                        translated["fetchedAt"] = ts_tr
+                        raw_awards = translated
+                        was_cached = False
+                        has_en = False
+                except SyncError as e:
+                    tr_error = str(e)
+
+            out_awards = self._attach_award_icon_urls(item_id, raw_awards)
+            out_awards["cached"] = was_cached
+            out_awards["hasEnglish"] = has_en
+            out_awards["aiConfigured"] = ai_configured
+            if tr_error:
+                out_awards["translateError"] = tr_error
+            return out_awards
+
         cached = self.db.get_cached_awards(item_id)
         has_legacy_no_icons = bool(
             cached
@@ -3697,11 +3840,8 @@ class LibrarySyncManager:
             and not has_legacy_no_icons
             and (now_ms() - int(cached.get("fetchedAt") or 0)) < AWARDS_CACHE_TTL_MS
         ):
-            out_awards = self._attach_award_icon_urls(item_id, cached)
-            out_awards["cached"] = True
-            return {"game": game, "awards": out_awards}
+            return {"game": game, "awards": _finalize_awards(cached, True)}
 
-        cfg = self.config_store.load()
         try:
             if platform == "steam":
                 scfg = cfg.get("steam") or {}
@@ -3726,13 +3866,11 @@ class LibrarySyncManager:
 
             ts = self.db.save_cached_awards(item_id, payload["kind"], payload)
             payload["fetchedAt"] = ts
-            payload["cached"] = False
             refreshed_game = self.db.get_game(item_id) or game
-            return {"game": refreshed_game, "awards": self._attach_award_icon_urls(item_id, payload)}
+            return {"game": refreshed_game, "awards": _finalize_awards(payload, False)}
         except SyncError as e:
             if cached:
-                out_awards = self._attach_award_icon_urls(item_id, cached)
-                out_awards["cached"] = True
+                out_awards = _finalize_awards(cached, True)
                 out_awards["error"] = str(e)
                 return {"game": game, "awards": out_awards}
             return {
@@ -3747,3 +3885,128 @@ class LibrarySyncManager:
                     "message": str(e),
                 },
             }
+
+    @staticmethod
+    def _attach_dossier_media_urls(game_id: str, dossier: dict[str, Any]) -> dict[str, Any]:
+        out = json.loads(json.dumps(dossier))
+        store = out.get("store")
+        if isinstance(store, dict) and isinstance(store.get("screenshots"), list):
+            enc_gid = urllib.parse.quote(game_id, safe="")
+            for idx, sc in enumerate(store["screenshots"]):
+                if not isinstance(sc, dict):
+                    continue
+                t_url = sanitize_http_url(sc.get("thumbUrl"))
+                f_url = sanitize_http_url(sc.get("fullUrl")) or t_url
+                if t_url:
+                    th = compute_cover_hash(f"{game_id}:media:{idx}:thumb", t_url)
+                    sc["thumbProxyUrl"] = f"/library-media/{enc_gid}/{idx}?size=thumb&v={th}"
+                if f_url:
+                    fh = compute_cover_hash(f"{game_id}:media:{idx}:full", f_url)
+                    sc["fullProxyUrl"] = f"/library-media/{enc_gid}/{idx}?size=full&v={fh}"
+        return out
+
+    def get_dossier_media(self, game_id: str, idx_str: str, size: str = "thumb") -> tuple[Path | None, str]:
+        try:
+            idx = int(idx_str)
+        except ValueError:
+            return None, ""
+        if idx < 0 or idx > 10:
+            return None, ""
+        cached = self.db.get_cached_dossier(game_id)
+        if not cached:
+            return None, ""
+        screenshots = ((cached.get("store") or {}).get("screenshots")) or []
+        if idx >= len(screenshots) or not isinstance(screenshots[idx], dict):
+            return None, ""
+        sc = screenshots[idx]
+        is_full = size == "full"
+        url = sanitize_http_url(sc.get("fullUrl") if is_full else sc.get("thumbUrl")) or sanitize_http_url(sc.get("thumbUrl"))
+        if not url:
+            return None, ""
+        tag = "full" if is_full else "thumb"
+        key = compute_cover_hash(f"{game_id}:media:{idx}:{tag}", url)
+        return self.media_cache.get_by_url(key, url, max_width=(1280 if is_full else 640))
+
+    def get_game_dossier(
+        self, item_id: str, force_refresh: bool = False, force_translate: bool = False
+    ) -> dict[str, Any] | None:
+        game = self.db.get_game(item_id)
+        if not game:
+            return None
+
+        try:
+            from library_dossier import DOSSIER_CACHE_TTL_MS, is_mostly_chinese
+        except ImportError:
+            from server.library_dossier import DOSSIER_CACHE_TTL_MS, is_mostly_chinese
+
+        cfg = self.config_store.load()
+        ai_cfg = cfg.get("ai_match") or {}
+        ai_configured = bool(ai_cfg.get("api_key"))
+        auto_translate = bool(ai_cfg.get("enabled") and ai_cfg.get("auto_translate", True) and ai_configured)
+
+        cached = self.db.get_cached_dossier(item_id)
+        dossier: dict[str, Any] | None = None
+        was_cached = False
+
+        if not force_refresh and cached and (now_ms() - int(cached.get("fetchedAt") or 0)) < DOSSIER_CACHE_TTL_MS:
+            dossier = cached
+            was_cached = True
+        else:
+            store_info = None
+            if game["platform"] == "steam" and game.get("externalId") and game["source"] != "manual":
+                store_info = self.steam_store.fetch_store_info(str(game["externalId"]))
+
+            # Build English candidate titles for PowerPyx lookup
+            candidates: list[str] = []
+            if game.get("altTitle"):
+                candidates.append(game["altTitle"])
+            if game.get("title") and game["title"] not in candidates:
+                candidates.append(game["title"])
+            # If only Chinese title exists and AI is configured, resolve official English title once
+            if not any(not CJK_RE.search(c) for c in candidates) and ai_configured:
+                en_title = self.translator.resolve_english_title(game["title"], ai_cfg)
+                if en_title:
+                    self.db.set_alt_title(item_id, en_title)
+                    candidates.insert(0, en_title)
+
+            ppx_info = self.powerpyx.find_roadmap(
+                candidates, custom_url=game.get("powerpyxUrl") or ""
+            )
+            dossier = {
+                "store": store_info,
+                "powerpyx": ppx_info,
+                "translatedZh": False,
+            }
+            ts = self.db.save_cached_dossier(item_id, dossier)
+            dossier["fetchedAt"] = ts
+
+        def _needs_zh(d: dict[str, Any]) -> bool:
+            st = d.get("store")
+            if isinstance(st, dict) and st.get("shortDescription") and not is_mostly_chinese(st["shortDescription"]):
+                return True
+            px = d.get("powerpyx")
+            if isinstance(px, dict) and px.get("found") and not px.get("translatedZh"):
+                return True
+            return False
+
+        needs_translation = _needs_zh(dossier)
+        translate_error = ""
+        if needs_translation and (force_translate or auto_translate):
+            try:
+                translated, changed = self.translator.translate_dossier(dossier, ai_cfg)
+                if changed:
+                    ts = self.db.save_cached_dossier(item_id, translated)
+                    translated["fetchedAt"] = ts
+                    dossier = translated
+                    was_cached = False
+                    needs_translation = _needs_zh(dossier)
+            except SyncError as e:
+                translate_error = str(e)
+
+        out = self._attach_dossier_media_urls(item_id, dossier)
+        out["cached"] = was_cached
+        out["needsTranslation"] = needs_translation
+        out["aiConfigured"] = ai_configured
+        if translate_error:
+            out["translateError"] = translate_error
+        return out

@@ -824,6 +824,22 @@ def make_handler(app: GuideApp):
                 self._send_file(icon_path, cache_control=cc, use_etag=True)
                 return
 
+            m_media = re.match(r"^/library-media/([^/]+)/(\d+)$", path)
+            if m_media:
+                size = "full" if qs.get("size", ["thumb"])[0] == "full" else "thumb"
+                media_path, actual_key = app.library.get_dossier_media(m_media.group(1), m_media.group(2), size=size)
+                if not media_path or not media_path.is_file():
+                    self._send_json(404, {"error": "media_not_found"})
+                    return
+                req_v = qs.get("v", [None])[0]
+                cc = (
+                    "private, max-age=31536000, immutable"
+                    if (req_v and req_v == actual_key)
+                    else "private, no-cache"
+                )
+                self._send_file(media_path, cache_control=cc, use_etag=True)
+                return
+
             if path == "/api/bootstrap":
                 games = app.content.list_games()
                 all_prog = app.db.get_all_progress()
@@ -875,11 +891,27 @@ def make_handler(app: GuideApp):
             m_lib_detail = re.match(r"^/api/library/games/([^/]+)/detail$", path)
             if m_lib_detail:
                 force_refresh = qs.get("refresh", ["0"])[0] == "1"
-                detail = app.library.get_game_detail(m_lib_detail.group(1), force_refresh=force_refresh)
+                force_translate = qs.get("translate", ["0"])[0] == "1"
+                detail = app.library.get_game_detail(
+                    m_lib_detail.group(1), force_refresh=force_refresh, force_translate=force_translate
+                )
                 if not detail:
                     self._send_json(404, {"error": "library_game_not_found"})
                     return
                 self._send_json(200, detail)
+                return
+
+            m_lib_dossier = re.match(r"^/api/library/games/([^/]+)/dossier$", path)
+            if m_lib_dossier:
+                force_refresh = qs.get("refresh", ["0"])[0] == "1"
+                force_translate = qs.get("translate", ["0"])[0] == "1"
+                dossier = app.library.get_game_dossier(
+                    m_lib_dossier.group(1), force_refresh=force_refresh, force_translate=force_translate
+                )
+                if dossier is None:
+                    self._send_json(404, {"error": "library_game_not_found"})
+                    return
+                self._send_json(200, {"dossier": dossier})
                 return
 
             m_game = re.match(r"^/api/games/([a-z0-9_-]+)$", path)

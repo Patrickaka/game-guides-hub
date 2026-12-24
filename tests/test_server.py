@@ -360,11 +360,29 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                 "4115450": {
                     "success": True,
                     "data": {
-                        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4115450/7f882f889630270d3d3fb93825ac6f55b55e7a6c/header.jpg?t=1793261976"
+                        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4115450/7f882f889630270d3d3fb93825ac6f55b55e7a6c/header.jpg?t=1793261976",
+                        "short_description": "Dark martial arts action RPG built in Unreal Engine 5.",
+                        "developers": ["S-GAME Studio"],
+                        "publishers": ["S-GAME"],
+                        "release_date": {"date": "2026 年 10 月 28 日"},
+                        "genres": [{"description": "动作"}, {"description": "角色扮演"}],
+                        "categories": [{"description": "单人"}, {"description": "完全支持控制器"}],
+                        "metacritic": {"score": 88, "url": "https://www.metacritic.com/game/phantom-blade-zero/"},
+                        "recommendations": {"total": 12500},
+                        "screenshots": [
+                            {
+                                "id": 0,
+                                "path_thumbnail": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4115450/ss_thumb0.jpg",
+                                "path_full": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4115450/ss_full0.jpg",
+                            }
+                        ],
                     },
                 }
             }
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "shared.fastly.steamstatic.com/store_item_assets/steam/apps/4115450/ss_" in url:
+            fake_jpg = b"\xff\xd8\xff\xc0\x00\x0b\x08\x01\x68\x02\x80\x03\x01\x11\x00\xff\xd9"
+            return 200, {"content-type": "image/jpeg"}, fake_jpg
         if "shared.fastly.steamstatic.com/store_item_assets/steam/apps/367520/header.jpg" in url:
             return 404, {}, b""
         if "store.steampowered.com/api/appdetails" in url and "appids=367520" in url:
@@ -630,9 +648,75 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                 }
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
 
-        # --- Gemini Interactions API mock for AI auto-matching ---
+        # --- PowerPyx WordPress REST API mocks ---
+        if "www.powerpyx.com/wp-json/wp/v2/posts" in url:
+            if "slug=phantom-blade-zero-trophy-guide-roadmap" in url:
+                html_body = (
+                    "<h2>Phantom Blade Zero Trophy Roadmap</h2>"
+                    "<ul>"
+                    "<li>Estimated trophy difficulty: 4/10 on Easy</li>"
+                    "<li>Approximate amount of time to platinum: 30-40 hours</li>"
+                    "<li>Offline Trophies: 36</li>"
+                    "<li>Online Trophies: 0</li>"
+                    "<li>Number of missable trophies: 7 - With Heart and Blood, Spectral Blade</li>"
+                    "<li>Glitched trophies: 0</li>"
+                    "<li>Does difficulty affect trophies?: No</li>"
+                    "<li>Minimum Playthroughs: 1</li>"
+                    "<li>Free-Roam / Level Select after Story?: Yes before NG+</li>"
+                    "</ul>"
+                    "<h3>Introduction</h3><p>Welcome to Phantom Blade Zero Trophy Guide.</p>"
+                    "<h3>Step 1: Complete the Story</h3><p>Finish all 9 regions and keep manual saves.</p>"
+                    "<h2>Phantom Blade Zero Trophy Guide</h2><p>Per trophy list...</p>"
+                )
+                post = [{
+                    "id": 1001,
+                    "slug": "phantom-blade-zero-trophy-guide-roadmap",
+                    "link": "https://www.powerpyx.com/phantom-blade-zero-trophy-guide-roadmap/",
+                    "title": {"rendered": "Phantom Blade Zero Trophy Guide &amp; Roadmap"},
+                    "date": "2026-10-30T10:00:00",
+                    "content": {"rendered": html_body},
+                }]
+                return 200, {"content-type": "application/json"}, json.dumps(post).encode("utf-8")
+            if "slug=rise-of-the-ronin-trophy-guide-roadmap" in url:
+                post = [{
+                    "id": 1002,
+                    "slug": "rise-of-the-ronin-trophy-guide-roadmap",
+                    "link": "https://www.powerpyx.com/rise-of-the-ronin-trophy-guide-roadmap/",
+                    "title": {"rendered": "Rise of the Ronin Trophy Guide &amp; Roadmap"},
+                    "date": "2024-03-22T10:00:00",
+                    "content": {"rendered": "<ul><li>Estimated trophy difficulty: 3/10</li><li>Number of missable trophies: 0</li></ul>"},
+                }]
+                return 200, {"content-type": "application/json"}, json.dumps(post).encode("utf-8")
+            if "search=Phantom+Blade+Zero" in url:
+                rel = [{
+                    "slug": "phantom-blade-zero-all-side-quests-guide",
+                    "link": "https://www.powerpyx.com/phantom-blade-zero-all-side-quests-guide/",
+                    "title": {"rendered": "Phantom Blade Zero All Side Quests Guide"},
+                }]
+                return 200, {"content-type": "application/json"}, json.dumps(rel).encode("utf-8")
+            return 200, {"content-type": "application/json"}, b"[]"
+
+        # --- Gemini Interactions API mock for AI auto-matching & AI translation ---
         if "generativelanguage.googleapis.com/v1beta/interactions" in url:
             prompt_text = json.loads((body or b"{}").decode("utf-8")).get("input", "")
+            if "PowerPyx" in prompt_text or "storeDescription" in prompt_text:
+                tr = {
+                    "storeDescription": "虚幻5打造的暗黑武侠动作角色扮演游戏。",
+                    "powerpyx": {
+                        "overview": {
+                            "difficulty": "简单难度 4/10",
+                            "timeToPlatinum": "30-40 小时",
+                            "missableTrophies": "7 个 - 以心血证道、幽冥之刃",
+                            "difficultyAffects": "不影响，任意难度皆可",
+                            "freeRoam": "通关后进入新游戏+前可自由探索",
+                        },
+                        "introduction": "欢迎查看影之刃零白金攻略总览。",
+                        "steps": [{"title": "第一步：通关主线流程", "body": "完成全部 9 个区域并保留手动存档。"}],
+                        "relatedTitles": ["影之刃零全支线任务攻略"],
+                    },
+                }
+                resp = {"outputs": [{"type": "text", "text": json.dumps(tr, ensure_ascii=False)}]}
+                return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
             matches = []
             if "manual:ns:" in prompt_text:
                 m = __import__("re").search(r'"gameId":\s*"(manual:ns:[a-f0-9]+)"', prompt_text)
@@ -938,6 +1022,50 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(after_map[abbr_game["id"]]["guideId"], "oot-switch2")
         self.assertEqual(after_map["ns:exo:55002"]["guideId"], "")  # manual unlink respected!
         self.assertEqual(after_map["steam:1245620"]["guideId"], "")  # invalid AI suggestion ignored!
+
+        # 3e. Verify Dossier (Steam Store + Screenshots WebP/immutable + PowerPyx + AI auto-translation + PS5 altTitle lookup)
+        st, _, _ = self.request("GET", "/api/library/games/steam%3A4115450/dossier")
+        self.assertEqual(st, 401)
+
+        st, headers, raw = self.request("GET", "/api/library/games/steam%3A4115450/dossier", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        dos = json.loads(raw)["dossier"]
+        self.assertTrue(dos["store"]["found"])
+        self.assertEqual(dos["store"]["metacriticScore"], 88)
+        self.assertEqual(dos["store"]["shortDescription"], "虚幻5打造的暗黑武侠动作角色扮演游戏。")
+        self.assertTrue(dos["powerpyx"]["found"])
+        self.assertTrue(dos["powerpyx"]["translatedZh"])
+        self.assertEqual(dos["powerpyx"]["missableCount"], 7)
+        self.assertEqual(dos["powerpyx"]["overview"]["difficulty"], "简单难度 4/10")
+        self.assertEqual(dos["powerpyx"]["steps"][0]["title"], "第一步：通关主线流程")
+        self.assertEqual(dos["powerpyx"]["relatedGuides"][0]["title"], "影之刃零全支线任务攻略")
+
+        # Second dossier call hits SQLite cache (0 extra PowerPyx / Gemini calls)
+        calls_before_dos_cache = len(self.http_calls)
+        st, _, raw = self.request("GET", "/api/library/games/steam%3A4115450/dossier", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(raw)["dossier"]["cached"])
+        self.assertEqual(len(self.http_calls), calls_before_dos_cache)
+
+        # Verify screenshot media proxy enforces auth + immutable cache + 304
+        shot_url = dos["store"]["screenshots"][0]["thumbProxyUrl"]
+        st, headers, _ = self.request("GET", shot_url)
+        self.assertEqual(st, 303)
+        st, headers, _ = self.request("GET", shot_url, cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        st, _, raw = self.request("GET", shot_url, cookie=cookie, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        self.assertEqual(raw, b"")
+
+        # Verify PS5 Chinese-titled game (浪人崛起) still hits PowerPyx via saved English altTitle (Rise of the Ronin™)
+        self.assertEqual(ronin["altTitle"], "Rise of the Ronin™")
+        st, _, raw = self.request("GET", "/api/library/games/ps5%3APPSA04558_00/dossier", cookie=cookie)
+        self.assertEqual(st, 200)
+        ps5_dos = json.loads(raw)["dossier"]
+        self.assertTrue(ps5_dos["powerpyx"]["found"])
+        self.assertEqual(ps5_dos["powerpyx"]["missableCount"], 0)
 
         # 4. Manual supplement for PS5 physical disc & NS Switch 2 game linked to guide
         st, _, raw = self.request(

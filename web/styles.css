@@ -2635,6 +2635,366 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 2-Column Dossier & PowerPyx Platinum War Room */
+.lib-dossier-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-bottom: 22px;
+  animation: cardRise .45s cubic-bezier(.22, 1, .36, 1) .02s both;
+}
+.dossier-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  position: relative;
+  overflow: hidden;
+}
+.dossier-card-ppx {
+  background:
+    radial-gradient(circle at 100% 0%, rgba(215, 177, 91, 0.13), transparent 54%),
+    var(--surface);
+}
+.dossier-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dossier-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.dossier-card-title h2 {
+  margin: 0;
+  font-size: 17.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.dossier-emblem {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.dossier-emblem.is-gold {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+.dossier-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ai-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(166, 118, 27, 0.42);
+  background: var(--gold-soft);
+  color: var(--gold);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.ai-pill-btn:hover {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #fffdf5;
+}
+.ai-pill-btn:disabled { opacity: .6; cursor: wait; }
+.ai-badge-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+.dossier-desc {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.dossier-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.metacritic-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: rgba(36, 122, 72, 0.14);
+  color: var(--success);
+  border: 1px solid rgba(36, 122, 72, 0.3);
+  text-decoration: none;
+}
+.metacritic-badge.is-mid {
+  background: var(--gold-soft);
+  color: var(--gold);
+  border-color: rgba(166, 118, 27, 0.35);
+}
+.dossier-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Official Screenshot Filmstrip */
+.dossier-screenshots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.shot-tile {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  padding: 0;
+}
+.shot-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform .45s cubic-bezier(.22, 1, .36, 1);
+}
+.shot-tile:hover img { transform: scale(1.05); }
+.shot-tile::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 248, 232, 0.25);
+  pointer-events: none;
+}
+
+/* Inline Adventure Journal */
+.dossier-journal {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--gold);
+  border-radius: 0 13px 13px 0;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dossier-journal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.dossier-journal textarea {
+  width: 100%;
+  min-height: 62px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+  padding: 2px 0;
+}
+.dossier-journal textarea:focus {
+  border-bottom-color: var(--primary);
+}
+.dossier-journal-status {
+  font-size: 11.5px;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+/* External Quick Reference Strip */
+.dossier-ext-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.ext-link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.ext-link-pill:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--surface-elevated);
+}
+
+/* PowerPyx Platinum Intel Grid & Roadmap */
+.ppx-intel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ppx-intel-cell {
+  background: var(--surface-2);
+  border: 1px solid rgba(130, 110, 82, 0.16);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+[data-theme="dark"] .ppx-intel-cell { border-color: rgba(255, 245, 224, 0.07); }
+.ppx-intel-cell.is-safe {
+  background: var(--primary-soft);
+  border-color: rgba(44, 110, 73, 0.28);
+}
+.ppx-intel-cell.is-warn {
+  background: rgba(184, 50, 39, 0.10);
+  border-color: rgba(184, 50, 39, 0.34);
+}
+.ppx-intel-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ppx-intel-val {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.3;
+}
+.ppx-intel-cell.is-safe .ppx-intel-val { color: var(--primary); }
+.ppx-intel-cell.is-warn .ppx-intel-val { color: var(--accent); }
+.ppx-missable-box {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(184, 50, 39, 0.08);
+  border: 1px solid rgba(184, 50, 39, 0.28);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.ppx-missable-box strong { color: var(--accent); }
+.ppx-roadmap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ppx-step {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.ppx-step summary {
+  padding: 9px 13px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ppx-step summary::-webkit-details-marker { display: none; }
+.ppx-step summary::after {
+  content: "▾";
+  font-size: 12px;
+  color: var(--muted);
+  transition: transform .15s;
+}
+.ppx-step[open] summary::after { transform: rotate(180deg); }
+.ppx-step-body {
+  padding: 0 13px 11px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.ppx-related-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ppx-empty-box {
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px dashed var(--border-strong);
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.award-lookup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.award-lookup-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
 /* 3-Card Highlights & Milestones Showcase Strip */
 .lib-highlights {
   display: grid;
@@ -3337,6 +3697,9 @@ html, body {
   .detail-ring-inner { width: 58px; height: 58px; }
   .detail-ring-pct { font-size: 16px; }
   .detail-notes-strip { margin: 0 18px 18px; }
+  .lib-dossier-grid { grid-template-columns: 1fr; gap: 14px; }
+  .dossier-card { padding: 18px 16px; border-radius: 18px; }
+  .ppx-intel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lib-highlights { grid-template-columns: 1fr; gap: 12px; }
   .awards-grid { grid-template-columns: 1fr; }
   .providers-strip { grid-template-columns: 1fr; }
