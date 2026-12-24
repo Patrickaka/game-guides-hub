@@ -605,6 +605,40 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         if "www.exophase.com/user/patrick_ns/" in url:
             html = "<html><script>window.playerProfileId = 987654;</script></html>"
             return 200, {"content-type": "text/html"}, html.encode("utf-8")
+        if "api.exophase.com/public/player/777001/games" in url:
+            # Simulates live Exophase API format: omits totalPages, returns 20 items/page + resource_standard cover
+            if "page=1" in url:
+                games = [
+                    {
+                        "master_id": 60000 + i,
+                        "resource_standard": f"https://m.exophase.com/nintendo/games/m/demo{i}.png",
+                        "playtime": "2h 15m",
+                        "playtimeUnits": {"hours": 2, "minutes": 15},
+                        "lastplayed": 1766000000 + i,
+                        "meta": {
+                            "title": f"Switch Demo Game {i}",
+                            "environment_slug": "nintendo",
+                            "platforms": [{"name": "Switch 2", "slug": "switch-2"}],
+                        },
+                    }
+                    for i in range(1, 21)
+                ]
+                return 200, {"content-type": "application/json"}, json.dumps({"success": True, "games": games}).encode("utf-8")
+            if "page=2" in url:
+                games = [
+                    {
+                        "master_id": 60021,
+                        "resource_tile": "https://m.exophase.com/nintendo/games/t/demo21.png",
+                        "playtimeUnits": {"hours": 5, "minutes": 0},
+                        "meta": {
+                            "title": "Switch Demo Game 21",
+                            "environment_slug": "nintendo",
+                            "platforms": [{"name": "Switch", "slug": "switch"}],
+                        },
+                    }
+                ]
+                return 200, {"content-type": "application/json"}, json.dumps({"success": True, "games": games}).encode("utf-8")
+            return 200, {"content-type": "application/json"}, json.dumps({"success": False, "games": []}).encode("utf-8")
         if "api.exophase.com/public/player/987654/games" in url:
             if "page=2" in url:
                 payload = {
@@ -613,10 +647,10 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                         {
                             "master_id": 55002,
                             "environment": "nintendo",
+                            "resource_standard": "https://m.exophase.com/nintendo/games/m/oot.png",
                             "meta": {
                                 "title": "The Legend of Zelda: Ocarina of Time",
                                 "platforms": [{"name": "Nintendo Switch 2"}],
-                                "images": {"l": "https://media.exophase.com/nintendo/oot.jpg"},
                             },
                             "playtimeUnits": {"hours": 32, "minutes": 15},
                             "lastplayed": 1766100000,
@@ -973,9 +1007,25 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertEqual(games_by_id["ns:exo:55001"]["subPlatform"], "Switch")
         self.assertEqual(games_by_id["ns:exo:55002"]["playtimeMinutes"], 1935)
         self.assertEqual(games_by_id["ns:exo:55002"]["subPlatform"], "Switch 2")
+        self.assertEqual(
+            games_by_id["ns:exo:55002"]["coverUrl"],
+            "https://m.exophase.com/nintendo/games/m/oot.png",
+        )
         # Local smart auto-match automatically linked Ocarina of Time to oot-switch2!
         self.assertEqual(games_by_id["ns:exo:55002"]["guideId"], "oot-switch2")
         self.assertEqual(snap["config"]["ns"]["exophasePlayerId"], "987654")
+
+        # Verify live Exophase format (omitted totalPages, 20 items/page, resource_standard/resource_tile covers)
+        exo_no_tp_games, exo_pid = self.app.library.exophase.fetch_games(player_id="777001")
+        self.assertEqual(exo_pid, "777001")
+        self.assertEqual(len(exo_no_tp_games), 21)
+        self.assertEqual(
+            exo_no_tp_games[0]["cover_url"], "https://m.exophase.com/nintendo/games/m/demo1.png"
+        )
+        self.assertEqual(
+            exo_no_tp_games[-1]["cover_url"], "https://m.exophase.com/nintendo/games/t/demo21.png"
+        )
+        self.assertEqual(exo_no_tp_games[-1]["sub_platform"], "Switch")
 
         # 3d. Verify AI semantic auto-match + secret masking + user manual unlink protection
         st, _, raw = self.request(

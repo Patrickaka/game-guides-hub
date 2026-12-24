@@ -2646,9 +2646,10 @@ class ExophaseSyncClient:
         )
 
     @staticmethod
-    def _extract_games_and_pages(payload: Any) -> tuple[list[dict[str, Any]], int]:
+    def _extract_games_and_pages(payload: Any) -> tuple[list[dict[str, Any]], int, bool]:
         items: list[dict[str, Any]] = []
         total_pages = 1
+        has_explicit_pages = False
 
         def _parse_int_page(val: Any) -> int:
             try:
@@ -2658,19 +2659,21 @@ class ExophaseSyncClient:
 
         if isinstance(payload, list):
             items = [x for x in payload if isinstance(x, dict)]
-            return items, 1
+            return items, 1, True
 
         if not isinstance(payload, dict):
-            return [], 1
+            return [], 1, True
 
         for pk in ("totalPages", "total_pages", "pages", "numPages"):
             if payload.get(pk) is not None:
+                has_explicit_pages = True
                 total_pages = max(total_pages, _parse_int_page(payload[pk]))
 
         if isinstance(payload.get("pagination"), dict):
             pg = payload["pagination"]
             for pk in ("totalPages", "total_pages", "pages"):
                 if pg.get(pk) is not None:
+                    has_explicit_pages = True
                     total_pages = max(total_pages, _parse_int_page(pg[pk]))
 
         games_node = payload.get("games")
@@ -2679,6 +2682,7 @@ class ExophaseSyncClient:
         elif isinstance(games_node, dict):
             for pk in ("totalPages", "total_pages", "pages"):
                 if games_node.get(pk) is not None:
+                    has_explicit_pages = True
                     total_pages = max(total_pages, _parse_int_page(games_node[pk]))
             for lk in ("list", "games", "items", "data"):
                 if isinstance(games_node.get(lk), list):
@@ -2689,7 +2693,7 @@ class ExophaseSyncClient:
         elif isinstance(payload.get("data"), list):
             items = [x for x in payload["data"] if isinstance(x, dict)]
 
-        return items, total_pages
+        return items, total_pages, has_explicit_pages
 
     @staticmethod
     def _is_nintendo_entry(entry: dict[str, Any], force_nintendo: bool = False) -> bool:
@@ -2749,14 +2753,27 @@ class ExophaseSyncClient:
                     u = sanitize_http_url(imgs.get(size_key))
                     if u:
                         return u
-            for key in ("cover_url", "cover", "boxart", "icon", "image", "imageUrl"):
+            for key in (
+                "resource_large",
+                "resource_standard",
+                "resource_tile",
+                "resource_small",
+                "cover_url",
+                "cover",
+                "boxart",
+                "icon",
+                "image",
+                "imageUrl",
+            ):
                 u = sanitize_http_url(src.get(key))
                 if u:
                     return u
         return ""
 
-    def parse_payload(self, payload: Any, force_nintendo: bool = False) -> tuple[list[dict[str, Any]], int]:
-        raw_items, total_pages = self._extract_games_and_pages(payload)
+    def _parse_page(
+        self, payload: Any, force_nintendo: bool = False
+    ) -> tuple[list[dict[str, Any]], int, int, bool]:
+        raw_items, total_pages, has_explicit_pages = self._extract_games_and_pages(payload)
         records: list[dict[str, Any]] = []
         seen: set[str] = set()
         for entry in raw_items:
@@ -2821,6 +2838,10 @@ class ExophaseSyncClient:
                     "trophies": None,
                 }
             )
+        return records, len(raw_items), total_pages, has_explicit_pages
+
+    def parse_payload(self, payload: Any, force_nintendo: bool = False) -> tuple[list[dict[str, Any]], int]:
+        records, _, total_pages, _ = self._parse_page(payload, force_nintendo=force_nintendo)
         return records, total_pages
 
     def fetch_games(
@@ -2837,7 +2858,7 @@ class ExophaseSyncClient:
             seen_ids: set[str] = set()
             page = 1
             total_pages = 1
-            while page <= total_pages and page <= 30:
+            while page <= 30:
                 params: dict[str, Any] = {"page": page}
                 if env_param:
                     params["environment"] = env_param
@@ -2863,14 +2884,29 @@ class ExophaseSyncClient:
                 except Exception as e:
                     raise SyncError("Exophase 返回了非 JSON 内容（可能触发了站点校验）。") from e
 
-                page_records, tp = self.parse_payload(payload, force_nintendo=bool(env_param))
-                total_pages = max(total_pages, min(30, tp))
+                if isinstance(payload, dict) and payload.get("success") is False and page > 1:
+                    break
+
+                page_records, raw_count, tp, has_explicit_pages = self._parse_page(
+                    payload, force_nintendo=bool(env_param)
+                )
+                if has_explicit_pages:
+                    total_pages = max(total_pages, min(30, tp))
+                added_this_page = 0
                 for r in page_records:
                     if r["id"] not in seen_ids:
                         seen_ids.add(r["id"])
                         collected.append(r)
-                if not page_records and page >= tp:
-                    break
+                        added_this_page += 1
+
+                if has_explicit_pages:
+                    if page >= total_pages:
+                        break
+                else:
+                    # Live Exophase public API omits totalPages and returns 20 items/page,
+                    # terminating with {"success": false, "games": []} past the last page.
+                    if raw_count < 20 or (raw_count > 0 and added_this_page == 0 and bool(env_param)):
+                        break
                 page += 1
             return collected
 
