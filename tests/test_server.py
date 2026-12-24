@@ -133,13 +133,15 @@ class TestGuideServer(unittest.TestCase):
 
         p5r = games_by_id["p5r"]
         self.assertEqual(p5r["meta"].get("theme"), "crimson")
-        self.assertEqual([s["id"] for s in p5r["publishedStages"]], ["01"])
-        self.assertEqual(len(p5r["allChecklist"]), 25)
+        self.assertEqual([s["id"] for s in p5r["publishedStages"]], ["01", "02"])
+        self.assertEqual(len(p5r["allChecklist"]), 51)  # 25 (S1) + 26 (S2)
         self.assertEqual(len(p5r["publishedStages"][0]["maps"]), 3)
+        self.assertEqual(len(p5r["publishedStages"][1]["maps"]), 3)
         self.assertEqual(p5r["cover"]["file"], "cover.webp")
         self.assertTrue(p5r["cover"].get("hash"))
-        for map_meta in p5r["publishedStages"][0]["maps"]:
-            self.assertTrue(map_meta.get("hash"))
+        for stage_meta in p5r["publishedStages"]:
+            for map_meta in stage_meta["maps"]:
+                self.assertTrue(map_meta.get("hash"))
 
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
         st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
@@ -295,26 +297,30 @@ class TestGuideServer(unittest.TestCase):
             self.assertEqual(st, 304)
             self.assertEqual(raw, b"")
 
-        # 6c. Verify P5R Stage 01 WebP assets, immutable cache & ETag/304
-        st, _, raw = self.request("GET", "/api/games/p5r/stages/01", cookie=cookie_a)
-        self.assertEqual(st, 200)
-        p5r_s1 = json.loads(raw)["stage"]
-        self.assertEqual(len(p5r_s1["checklist"]), 25)
-        self.assertEqual(len(p5r_s1["maps"]), 3)
-        for idx, expected_file in enumerate(("stage01-map1.webp", "stage01-map2.webp", "stage01-map3.webp")):
-            m = p5r_s1["maps"][idx]
-            self.assertEqual(m["file"], expected_file)
-            self.assertTrue(m.get("hash"))
-            vurl = f"/content/p5r/assets/{expected_file}?v={m['hash']}"
-            st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+        # 6c. Verify P5R Stage 01 & 02 WebP assets, immutable cache & ETag/304
+        for sid, expected_count, expected_files in (
+            ("01", 25, ("stage01-map1.webp", "stage01-map2.webp", "stage01-map3.webp")),
+            ("02", 26, ("stage02-map1.webp", "stage02-map2.webp", "stage02-map3.webp")),
+        ):
+            st, _, raw = self.request("GET", f"/api/games/p5r/stages/{sid}", cookie=cookie_a)
             self.assertEqual(st, 200)
-            self.assertIn("image/webp", headers.get("Content-Type", ""))
-            self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
-            self.assertEqual(raw[:4], b"RIFF")
-            self.assertEqual(raw[8:12], b"WEBP")
-            st, _, raw = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
-            self.assertEqual(st, 304)
-            self.assertEqual(raw, b"")
+            p5r_stage = json.loads(raw)["stage"]
+            self.assertEqual(len(p5r_stage["checklist"]), expected_count)
+            self.assertEqual(len(p5r_stage["maps"]), len(expected_files))
+            for idx, expected_file in enumerate(expected_files):
+                m = p5r_stage["maps"][idx]
+                self.assertEqual(m["file"], expected_file)
+                self.assertTrue(m.get("hash"))
+                vurl = f"/content/p5r/assets/{expected_file}?v={m['hash']}"
+                st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+                self.assertEqual(st, 200)
+                self.assertIn("image/webp", headers.get("Content-Type", ""))
+                self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+                self.assertEqual(raw[:4], b"RIFF")
+                self.assertEqual(raw[8:12], b"WEBP")
+                st, _, raw = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+                self.assertEqual(st, 304)
+                self.assertEqual(raw, b"")
 
         # Cross-device sync on infinity-nikki (isolated from oot-switch2)
         st, _, raw = self.request(
