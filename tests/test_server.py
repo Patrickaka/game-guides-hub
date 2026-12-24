@@ -346,6 +346,29 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.http_calls.append((method, url))
 
         # --- Steam mock endpoints ---
+        if "shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg" in url:
+            # Minimal valid JPEG bytes (SOI + SOF0 width=460 + EOI)
+            fake_jpg = b"\xff\xd8\xff\xc0\x00\x0b\x08\x00\xd7\x01\xcc\x03\x01\x11\x00\xff\xd9"
+            return 200, {"content-type": "image/jpeg"}, (b"" if method == "HEAD" else fake_jpg)
+        if "shared.fastly.steamstatic.com/store_item_assets/steam/apps/4115450/header.jpg" in url:
+            return 404, {}, b""
+        if "shared.akamai.steamstatic.com/store_item_assets/steam/apps/4115450/7f882f889630270d3d3fb93825ac6f55b55e7a6c/header.jpg" in url:
+            fake_webp = b"RIFF\x20\x00\x00\x00WEBPVP8 \x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\xcc\x01\xd7\x00\x00\x00\x00\x00"
+            return 200, {"content-type": "image/webp"}, (b"" if method == "HEAD" else fake_webp)
+        if "store.steampowered.com/api/appdetails" in url and "appids=4115450" in url:
+            payload = {
+                "4115450": {
+                    "success": True,
+                    "data": {
+                        "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4115450/7f882f889630270d3d3fb93825ac6f55b55e7a6c/header.jpg?t=1793261976"
+                    },
+                }
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "shared.fastly.steamstatic.com/store_item_assets/steam/apps/367520/header.jpg" in url:
+            return 404, {}, b""
+        if "store.steampowered.com/api/appdetails" in url and "appids=367520" in url:
+            return 200, {"content-type": "application/json"}, json.dumps({"367520": {"success": False}}).encode("utf-8")
         if "ISteamUser/ResolveVanityURL" in url:
             payload = {"response": {"success": 1, "steamid": "76561198012345678"}}
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
@@ -359,6 +382,12 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                             "name": "ELDEN RING",
                             "playtime_forever": 6120,
                             "rtime_last_played": 1766000000,
+                        },
+                        {
+                            "appid": 4115450,
+                            "name": "Phantom Blade Zero",
+                            "playtime_forever": 1200,
+                            "rtime_last_played": 1766100000,
                         },
                         {
                             "appid": 367520,
@@ -506,7 +535,7 @@ class TestLibrarySyncAndManual(unittest.TestCase):
 
         return 404, {}, b""
 
-    def request(self, method: str, path: str, body=None, cookie: str | None = None):
+    def request(self, method: str, path: str, body=None, cookie: str | None = None, extra_headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         headers = {}
         payload = None
@@ -515,6 +544,8 @@ class TestLibrarySyncAndManual(unittest.TestCase):
             headers["Content-Type"] = "application/json"
         if cookie:
             headers["Cookie"] = cookie
+        if extra_headers:
+            headers.update(extra_headers)
         conn.request(method, path, body=payload, headers=headers)
         resp = conn.getresponse()
         raw = resp.read()
@@ -595,14 +626,56 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         snap = sync_resp["snapshot"]
         games_by_id = {g["id"]: g for g in snap["games"]}
 
-        # Verify Steam synced with achievements + resolved SteamID64
+        # Verify Steam synced with achievements + resolved SteamID64 + hashed cover auto-repair
         self.assertIn("steam:1245620", games_by_id)
         er = games_by_id["steam:1245620"]
         self.assertEqual(er["playtimeMinutes"], 6120)
         self.assertEqual(er["achievementsEarned"], 3)
         self.assertEqual(er["achievementsTotal"], 4)
         self.assertEqual(er["trophyProgress"], 75)
+        self.assertTrue(er["coverProxyUrl"].startswith("/library-covers/steam%3A1245620?v="))
         self.assertEqual(snap["config"]["steam"]["steamId"], "76561198012345678")
+
+        self.assertIn("steam:4115450", games_by_id)
+        pbz = games_by_id["steam:4115450"]
+        self.assertIn("7f882f889630270d3d3fb93825ac6f55b55e7a6c/header.jpg", pbz["coverUrl"])
+
+        # 3b. Verify /library-covers/ enforces auth, caches locally with immutable + ETag/304
+        st, headers, _ = self.request("GET", pbz["coverProxyUrl"])
+        self.assertEqual(st, 303)
+        self.assertEqual(headers.get("Location"), "/login")
+
+        calls_before_cover = len(self.http_calls)
+        st, headers, raw = self.request("GET", pbz["coverProxyUrl"], cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        self.assertTrue(headers.get("ETag"))
+        self.assertEqual(raw[:4], b"RIFF")
+
+        # Second request hits local disk cache (zero upstream calls) & honors ETag -> 304
+        calls_after_first = len(self.http_calls)
+        self.assertGreater(calls_after_first, calls_before_cover)
+        st, _, raw = self.request(
+            "GET", pbz["coverProxyUrl"], cookie=cookie, extra_headers={"If-None-Match": headers["ETag"]}
+        )
+        self.assertEqual(st, 304)
+        self.assertEqual(raw, b"")
+        self.assertEqual(len(self.http_calls), calls_after_first)
+
+        # Stale ?v= never gets immutable cache
+        st, headers, _ = self.request("GET", "/library-covers/steam%3A4115450?v=stale", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+
+        # Missing cover (367520) returns 404 and negative-caches to avoid repeat upstream hits
+        hk = games_by_id["steam:367520"]
+        st, _, _ = self.request("GET", hk["coverProxyUrl"], cookie=cookie)
+        self.assertEqual(st, 404)
+        calls_after_miss = len(self.http_calls)
+        st, _, _ = self.request("GET", hk["coverProxyUrl"], cookie=cookie)
+        self.assertEqual(st, 404)
+        self.assertEqual(len(self.http_calls), calls_after_miss)
 
         # Verify PS5 synced with ISO-8601 playtime + merged Platinum trophies + unmatched PS4 trophy title
         self.assertIn("ps5:PPSA01491_00", games_by_id)

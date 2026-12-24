@@ -786,6 +786,28 @@ def make_handler(app: GuideApp):
                 self._send_cached_file(asset_path, req_v)
                 return
 
+            m_cover = re.match(r"^/library-covers/([^/]+)$", path)
+            if m_cover:
+                item_id = m_cover.group(1)
+                game_rec = app.library.db.get_game(item_id)
+                if not game_rec or not game_rec.get("coverUrl"):
+                    self._send_json(404, {"error": "cover_not_found"})
+                    return
+                cover_path, actual_key = app.library.covers.get_cover(
+                    game_rec, app.library.steam, app.library.db
+                )
+                if not cover_path or not cover_path.is_file():
+                    self._send_json(404, {"error": "cover_unavailable"})
+                    return
+                req_v = qs.get("v", [None])[0]
+                cc = (
+                    "private, max-age=31536000, immutable"
+                    if (req_v and req_v == actual_key)
+                    else "private, no-cache"
+                )
+                self._send_file(cover_path, cache_control=cc, use_etag=True)
+                return
+
             if path == "/api/bootstrap":
                 games = app.content.list_games()
                 all_prog = app.db.get_all_progress()

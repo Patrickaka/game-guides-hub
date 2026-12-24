@@ -25,6 +25,9 @@
       search: '',
       showHidden: false,
       activeCfgTab: 'steam',
+      visibleLimit: 24,
+      pageSize: 24,
+      viewMode: localStorage.getItem('guide_lib_view') === 'compact' ? 'compact' : 'grid',
     },
   };
 
@@ -1481,6 +1484,7 @@
     wrap.querySelectorAll('[data-lib-plat]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.library.platformFilter = btn.getAttribute('data-lib-plat') || 'all';
+        state.library.visibleLimit = state.library.pageSize;
         renderLibraryPlatformTabs();
         renderLibraryGrid();
       });
@@ -1492,6 +1496,10 @@
       hiddenBtn.textContent = state.library.showHidden ? `隐藏中 (${hiddenCount})` : `已隐藏 (${hiddenCount})`;
       hiddenBtn.classList.toggle('active', state.library.showHidden);
     }
+    const gBtn = $('btn-lib-view-grid');
+    const cBtn = $('btn-lib-view-compact');
+    if (gBtn) gBtn.classList.toggle('active', state.library.viewMode === 'grid');
+    if (cBtn) cBtn.classList.toggle('active', state.library.viewMode === 'compact');
   }
 
   function getFilteredLibraryGames() {
@@ -1535,12 +1543,77 @@
     return list;
   }
 
+  function bindStatusSelect(statusSel, g) {
+    if (!statusSel) return;
+    statusSel.addEventListener('change', async () => {
+      const nextStatus = statusSel.value;
+      statusSel.setAttribute('data-status', nextStatus);
+      const prevStatus = g.status;
+      g.status = nextStatus;
+      recomputeLocalLibraryStats();
+      renderLibraryStats();
+      try {
+        const res = await apiFetch(`/api/library/games/${encodeURIComponent(g.id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        if (!res.ok) throw new Error('status_update_failed');
+        const data = await res.json();
+        if (data.game) Object.assign(g, data.game);
+      } catch (_) {
+        g.status = prevStatus;
+        statusSel.value = prevStatus;
+        statusSel.setAttribute('data-status', prevStatus);
+        recomputeLocalLibraryStats();
+        renderLibraryStats();
+        showLibraryBanner('状态保存失败，请检查网络连接。', true);
+      }
+    });
+  }
+
+  function renderLibraryPagination(shownCount, totalCount) {
+    const bar = $('lib-pagination');
+    if (!bar) return;
+    if (totalCount <= shownCount) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    const remaining = totalCount - shownCount;
+    const nextBatch = Math.min(state.library.pageSize, remaining);
+    bar.classList.remove('hidden');
+    bar.innerHTML = `
+      <span>当前显示 <strong>${shownCount}</strong> / ${totalCount} 款（按需加载可大幅节省图片流量）</span>
+      <div class="lib-pagination-btns">
+        <button id="btn-lib-load-more" type="button" class="primary-btn">加载更多 (+${nextBatch})</button>
+        <button id="btn-lib-show-all" type="button" class="secondary-btn">展开全部 (${totalCount})</button>
+      </div>
+    `;
+    const moreBtn = $('btn-lib-load-more');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', () => {
+        state.library.visibleLimit += state.library.pageSize;
+        renderLibraryGrid();
+      });
+    }
+    const allBtn = $('btn-lib-show-all');
+    if (allBtn) {
+      allBtn.addEventListener('click', () => {
+        state.library.visibleLimit = totalCount;
+        renderLibraryGrid();
+      });
+    }
+  }
+
   function renderLibraryGrid() {
     const grid = $('lib-games-grid');
     if (!grid) return;
-    const items = getFilteredLibraryGames();
+    const allItems = getFilteredLibraryGames();
+    const isCompact = state.library.viewMode === 'compact';
+    grid.classList.toggle('is-compact', isCompact);
 
-    if (!items.length) {
+    if (!allItems.length) {
+      renderLibraryPagination(0, 0);
       const hasAny = state.library.games.some((g) => !g.hidden);
       if (!hasAny && !state.library.showHidden) {
         grid.innerHTML = `
@@ -1563,18 +1636,83 @@
       return;
     }
 
+    const limit = isCompact ? Math.max(state.library.visibleLimit, 60) : state.library.visibleLimit;
+    const items = allItems.slice(0, limit);
+    renderLibraryPagination(items.length, allItems.length);
+
     grid.innerHTML = '';
     items.forEach((g) => {
-      const card = document.createElement('article');
-      card.className = 'lib-card' + (g.hidden ? ' is-hidden-item' : '');
       const platMeta = LIB_PLATFORMS[g.platform] || { badge: g.platform.toUpperCase() };
       const subLabel = g.subPlatform || platMeta.badge;
       const ownLabel = LIB_OWNERSHIP_LABELS[g.ownership] || '';
       const isManual = g.source === 'manual';
-      const fallbackText = (g.title || '').trim().slice(0, 12);
+      const lastPlayedText = g.lastPlayedAt ? `最近游玩 ${formatDateShort(g.lastPlayedAt)}` : (LIB_SOURCE_LABELS[g.source] || '');
+      const linkedGuide = g.guideId ? getGame(g.guideId) : null;
 
-      const coverHtml = g.coverUrl
-        ? `<img src="${escapeHtml(g.coverUrl)}" alt="${escapeHtml(g.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`
+      if (isCompact) {
+        const row = document.createElement('article');
+        row.className = 'lib-compact-row' + (g.hidden ? ' is-hidden-item' : '');
+        let achSummary = '';
+        if (g.trophyProgress !== null && g.trophyProgress !== undefined) {
+          if (g.trophies && typeof g.trophies === 'object') {
+            achSummary = `🏆${g.trophies.platinum || 0} · ${g.trophyProgress}%`;
+          } else if (g.achievementsTotal) {
+            achSummary = `成就 ${g.achievementsEarned || 0}/${g.achievementsTotal} (${g.trophyProgress}%)`;
+          } else {
+            achSummary = `${g.trophyProgress}%`;
+          }
+        }
+        let guideChip = '';
+        if (linkedGuide) {
+          const curVer = isVersioned(linkedGuide) ? getCurrentVersionObj(linkedGuide) : null;
+          const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
+          guideChip = `<button type="button" class="lib-compact-guide" data-open-guide="${escapeHtml(linkedGuide.id)}">📖 攻略 ${comp.pct}% →</button>`;
+        }
+        row.innerHTML = `
+          <div class="lib-compact-main">
+            <div class="lib-compact-top">
+              <span class="provider-badge plat-${escapeHtml(g.platform)}">${escapeHtml(subLabel)}</span>
+              ${isManual ? '<span class="provider-tag">手动补录</span>' : ''}
+              ${ownLabel ? `<span class="provider-tag">${escapeHtml(ownLabel)}</span>` : ''}
+              <span class="lib-compact-title" title="${escapeHtml(g.title)}">${escapeHtml(g.title)}</span>
+              ${guideChip}
+            </div>
+            <div class="lib-compact-sub">
+              <span>${escapeHtml(lastPlayedText)}</span>
+              ${g.notes ? `<span>备注：${escapeHtml(g.notes)}</span>` : ''}
+            </div>
+          </div>
+          <div class="lib-compact-metrics">
+            <span>${escapeHtml(formatPlaytime(g.playtimeMinutes))}</span>
+            ${achSummary ? `<small>${escapeHtml(achSummary)}</small>` : ''}
+          </div>
+          <div class="lib-compact-actions">
+            <select class="lib-status-select" data-status-id="${escapeHtml(g.id)}" data-status="${escapeHtml(g.status)}" aria-label="修改游玩状态">
+              ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
+            </select>
+            <button type="button" class="mini-btn" data-edit-lib="${escapeHtml(g.id)}">编辑</button>
+          </div>
+        `;
+        const guideBtn = row.querySelector('[data-open-guide]');
+        if (guideBtn) {
+          guideBtn.addEventListener('click', () => {
+            if (linkedGuide) openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide));
+          });
+        }
+        bindStatusSelect(row.querySelector('[data-status-id]'), g);
+        const editBtn = row.querySelector('[data-edit-lib]');
+        if (editBtn) editBtn.addEventListener('click', () => openLibraryGameModal({ game: g }));
+        grid.appendChild(row);
+        return;
+      }
+
+      const card = document.createElement('article');
+      card.className = 'lib-card' + (g.hidden ? ' is-hidden-item' : '');
+      const fallbackText = (g.title || '').trim().slice(0, 12);
+      const coverSrc = g.coverProxyUrl || g.coverUrl || '';
+
+      const coverHtml = coverSrc
+        ? `<img src="${escapeHtml(coverSrc)}" alt="${escapeHtml(g.title)}" loading="lazy" decoding="async" />`
         : `<span class="lib-cover-fallback">${escapeHtml(fallbackText)}</span>`;
 
       let progressHtml = '';
@@ -1599,21 +1737,16 @@
       }
 
       let guideHtml = '';
-      if (g.guideId) {
-        const linkedGuide = getGame(g.guideId);
-        if (linkedGuide) {
-          const curVer = isVersioned(linkedGuide) ? getCurrentVersionObj(linkedGuide) : null;
-          const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
-          guideHtml = `
-            <button type="button" class="lib-guide-link" data-open-guide="${escapeHtml(linkedGuide.id)}">
-              <span>📖 攻略：${escapeHtml(shortGameTitle(linkedGuide.meta.title))}</span>
-              <span>${comp.pct}% →</span>
-            </button>
-          `;
-        }
+      if (linkedGuide) {
+        const curVer = isVersioned(linkedGuide) ? getCurrentVersionObj(linkedGuide) : null;
+        const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
+        guideHtml = `
+          <button type="button" class="lib-guide-link" data-open-guide="${escapeHtml(linkedGuide.id)}">
+            <span>📖 攻略：${escapeHtml(shortGameTitle(linkedGuide.meta.title))}</span>
+            <span>${comp.pct}% →</span>
+          </button>
+        `;
       }
-
-      const lastPlayedText = g.lastPlayedAt ? `最近游玩 ${formatDateShort(g.lastPlayedAt)}` : (LIB_SOURCE_LABELS[g.source] || '');
 
       card.innerHTML = `
         <div class="lib-cover" data-plat="${escapeHtml(g.platform)}">
@@ -1647,7 +1780,7 @@
         </div>
       `;
 
-      // Graceful cover image fallback if external CDN fails
+      // Graceful cover image fallback if server reports unavailable
       const img = card.querySelector('.lib-cover img');
       if (img) {
         img.addEventListener('error', () => {
@@ -1661,39 +1794,11 @@
       const guideBtn = card.querySelector('[data-open-guide]');
       if (guideBtn) {
         guideBtn.addEventListener('click', () => {
-          const gid = guideBtn.getAttribute('data-open-guide');
-          const target = getGame(gid);
-          if (target) openGame(target.id, getDefaultTargetStage(target));
+          if (linkedGuide) openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide));
         });
       }
 
-      const statusSel = card.querySelector('[data-status-id]');
-      if (statusSel) {
-        statusSel.addEventListener('change', async () => {
-          const nextStatus = statusSel.value;
-          statusSel.setAttribute('data-status', nextStatus);
-          const prevStatus = g.status;
-          g.status = nextStatus;
-          recomputeLocalLibraryStats();
-          renderLibraryStats();
-          try {
-            const res = await apiFetch(`/api/library/games/${encodeURIComponent(g.id)}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ status: nextStatus }),
-            });
-            if (!res.ok) throw new Error('status_update_failed');
-            const data = await res.json();
-            if (data.game) Object.assign(g, data.game);
-          } catch (_) {
-            g.status = prevStatus;
-            statusSel.value = prevStatus;
-            statusSel.setAttribute('data-status', prevStatus);
-            recomputeLocalLibraryStats();
-            renderLibraryStats();
-            showLibraryBanner('状态保存失败，请检查网络连接。', true);
-          }
-        });
-      }
+      bindStatusSelect(card.querySelector('[data-status-id]'), g);
 
       const editBtn = card.querySelector('[data-edit-lib]');
       if (editBtn) {
@@ -2003,30 +2108,54 @@
     if ($('lib-search')) {
       $('lib-search').addEventListener('input', (e) => {
         state.library.search = e.target.value;
+        state.library.visibleLimit = state.library.pageSize;
         renderLibraryGrid();
       });
     }
     if ($('lib-status-filter')) {
       $('lib-status-filter').addEventListener('change', (e) => {
         state.library.statusFilter = e.target.value;
+        state.library.visibleLimit = state.library.pageSize;
         renderLibraryGrid();
       });
     }
     if ($('lib-source-filter')) {
       $('lib-source-filter').addEventListener('change', (e) => {
         state.library.sourceFilter = e.target.value;
+        state.library.visibleLimit = state.library.pageSize;
         renderLibraryGrid();
       });
     }
     if ($('lib-sort')) {
       $('lib-sort').addEventListener('change', (e) => {
         state.library.sort = e.target.value;
+        state.library.visibleLimit = state.library.pageSize;
+        renderLibraryGrid();
+      });
+    }
+    if ($('btn-lib-view-grid')) {
+      $('btn-lib-view-grid').addEventListener('click', () => {
+        if (state.library.viewMode === 'grid') return;
+        state.library.viewMode = 'grid';
+        state.library.visibleLimit = state.library.pageSize;
+        localStorage.setItem('guide_lib_view', 'grid');
+        renderLibraryPlatformTabs();
+        renderLibraryGrid();
+      });
+    }
+    if ($('btn-lib-view-compact')) {
+      $('btn-lib-view-compact').addEventListener('click', () => {
+        if (state.library.viewMode === 'compact') return;
+        state.library.viewMode = 'compact';
+        localStorage.setItem('guide_lib_view', 'compact');
+        renderLibraryPlatformTabs();
         renderLibraryGrid();
       });
     }
     if ($('btn-lib-toggle-hidden')) {
       $('btn-lib-toggle-hidden').addEventListener('click', () => {
         state.library.showHidden = !state.library.showHidden;
+        state.library.visibleLimit = state.library.pageSize;
         renderLibraryPlatformTabs();
         renderLibraryGrid();
       });

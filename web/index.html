@@ -206,12 +206,17 @@
           <option value="title">游戏名称</option>
           <option value="updated">最近更新</option>
         </select>
+        <div class="lib-view-switch" role="group" aria-label="视图切换">
+          <button id="btn-lib-view-grid" class="lib-view-btn active" type="button" title="卡片视图（带压缩封面）">卡片</button>
+          <button id="btn-lib-view-compact" class="lib-view-btn" type="button" title="紧凑无图列表（零图片流量）">无图</button>
+        </div>
         <button id="btn-lib-toggle-hidden" class="secondary-btn lib-hidden-btn" type="button" title="切换显示已隐藏的同步游戏">已隐藏 (0)</button>
       </div>
     </section>
 
     <div id="lib-sync-banner" class="lib-banner hidden" role="status"></div>
     <section id="lib-games-grid" class="lib-grid"></section>
+    <div id="lib-pagination" class="lib-pagination hidden"></div>
   </main>
 
   <!-- 手动补录 / 编辑游戏弹窗 -->

@@ -13,13 +13,20 @@ Supports:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import hashlib
+import ipaddress
 import json
 import os
 import re
 import secrets
+import shutil
+import socket
 import sqlite3
+import struct
+import subprocess
 import sys
 import threading
 import time
@@ -51,8 +58,14 @@ PSN_GAMELIST_URL = "https://m.np.playstation.com/api/gamelist/v2/users/me/titles
 PSN_TROPHY_URL = "https://m.np.playstation.com/api/trophy/v1/users/me/trophyTitles"
 
 STEAM_API_BASE = "https://api.steampowered.com"
+STEAM_STORE_APPDETAILS_URL = "https://store.steampowered.com/api/appdetails"
 EXOPHASE_PROFILE_BASE = "https://www.exophase.com/user"
 EXOPHASE_API_BASE = "https://api.exophase.com/public/player"
+COVER_MAX_BYTES = 5 * 1024 * 1024  # 5 MiB safety cap
+COVER_MAX_WIDTH = 460
+COVER_MISSING_TTL_SEC = 7 * 24 * 3600  # 7 days negative cache for delisted titles
+
+STEAM_HASHED_COVER_RE = re.compile(r"/apps/\d+/[0-9a-f]{16,}/", re.IGNORECASE)
 
 DEFAULT_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -84,6 +97,97 @@ def sanitize_http_url(url: str | None) -> str:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return ""
     return cleaned[:1024]
+
+
+def compute_cover_hash(item_id: str, cover_url: str) -> str:
+    if not item_id or not cover_url:
+        return ""
+    return hashlib.sha256(f"{item_id}|{cover_url}".encode("utf-8")).hexdigest()[:12]
+
+
+def detect_image_format(data: bytes) -> tuple[str, str] | None:
+    if len(data) < 12:
+        return None
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif", "image/gif"
+    return None
+
+
+def probe_image_width(data: bytes, ext: str) -> int:
+    """Best-effort pure-stdlib width parser so cwebp never upscales small icons."""
+    try:
+        if ext == ".png" and len(data) >= 24:
+            return int(struct.unpack(">I", data[16:20])[0])
+        if ext == ".jpg":
+            pos = 2
+            n = len(data)
+            while pos + 9 < n:
+                if data[pos] != 0xFF:
+                    pos += 1
+                    continue
+                while pos < n and data[pos] == 0xFF:
+                    pos += 1
+                if pos >= n:
+                    break
+                marker = data[pos]
+                pos += 1
+                if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+                    continue
+                if pos + 2 > n:
+                    break
+                seg_len = struct.unpack(">H", data[pos : pos + 2])[0]
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    if pos + 7 <= n:
+                        return int(struct.unpack(">H", data[pos + 5 : pos + 7])[0])
+                    break
+                if seg_len < 2:
+                    break
+                pos += seg_len
+        if ext == ".webp" and len(data) >= 30:
+            chunk = data[12:16]
+            if chunk == b"VP8X" and len(data) >= 30:
+                return int.from_bytes(data[24:27], "little") + 1
+            if chunk == b"VP8 " and len(data) >= 30:
+                return int(struct.unpack("<H", data[26:28])[0] & 0x3FFF)
+            if chunk == b"VP8L" and len(data) >= 25:
+                bits = struct.unpack("<I", data[21:25])[0]
+                return int((bits & 0x3FFF) + 1)
+    except Exception:
+        return 0
+    return 0
+
+
+def is_safe_public_url(url: str) -> bool:
+    """Blocks loopback/private/link-local targets (e.g. cloud metadata IPs) when fetching remote covers."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower().strip(".")
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved)
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        if not infos:
+            return False
+        for info in infos:
+            addr = info[4][0]
+            ip = ipaddress.ip_address(addr)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+                return False
+        return True
+    except OSError:
+        return False
 
 
 def normalize_title(title: str) -> str:
@@ -566,6 +670,13 @@ class LibraryDB:
                     overrides = {str(k): bool(v) for k, v in parsed.items() if v}
             except Exception:
                 overrides = {}
+        cover_url = row["cover_url"] or ""
+        cover_hash = compute_cover_hash(row["id"], cover_url) if cover_url else ""
+        cover_proxy_url = (
+            f"/library-covers/{urllib.parse.quote(row['id'], safe='')}?v={cover_hash}"
+            if cover_hash
+            else ""
+        )
         return {
             "id": row["id"],
             "platform": row["platform"],
@@ -577,7 +688,9 @@ class LibraryDB:
             "status": row["status"],
             "playtimeMinutes": int(row["playtime_minutes"] or 0),
             "lastPlayedAt": int(row["last_played_at"] or 0),
-            "coverUrl": row["cover_url"] or "",
+            "coverUrl": cover_url,
+            "coverHash": cover_hash,
+            "coverProxyUrl": cover_proxy_url,
             "achievementsEarned": row["achievements_earned"],
             "achievementsTotal": row["achievements_total"],
             "trophyProgress": row["trophy_progress"],
@@ -606,6 +719,38 @@ class LibraryDB:
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT * FROM library_games WHERE id = ?", (item_id,)).fetchone()
             return self._row_to_dict(row) if row else None
+
+    def get_platform_cover_map(self, platform: str) -> dict[str, str]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, cover_url FROM library_games WHERE platform = ?",
+                (platform,),
+            ).fetchall()
+            return {r["id"]: (r["cover_url"] or "") for r in rows}
+
+    def update_cover_url(self, item_id: str, cover_url: str) -> None:
+        """Updates synced cover_url without marking manual_overrides (e.g. Steam 404 self-heal)."""
+        if not isinstance(item_id, str) or not SAFE_LIB_ID_RE.match(item_id):
+            return
+        cleaned = sanitize_http_url(cover_url)
+        if not cleaned:
+            return
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT manual_overrides FROM library_games WHERE id = ?", (item_id,)
+            ).fetchone()
+            if not row:
+                return
+            try:
+                overrides = json.loads(row["manual_overrides"] or "{}")
+            except Exception:
+                overrides = {}
+            if isinstance(overrides, dict) and overrides.get("cover_url"):
+                return
+            conn.execute(
+                "UPDATE library_games SET cover_url = ?, updated_at = ? WHERE id = ?",
+                (cleaned, now_ms(), item_id),
+            )
 
     def get_sync_state(self) -> dict[str, dict[str, Any]]:
         with self._lock, self._connect() as conn:
@@ -1189,12 +1334,73 @@ class SteamSyncClient:
             f"无法解析 Steam ID「{candidate}」，请直接填写 17 位数字 SteamID64。"
         )
 
+    def resolve_store_header_image(self, appid: str) -> str:
+        """Fetches official hashed header_image from Steam Store API for newer titles."""
+        qs = urllib.parse.urlencode({"appids": str(appid), "filters": "basic"})
+        url = f"{STEAM_STORE_APPDETAILS_URL}?{qs}"
+        try:
+            status, _, raw = self.http_req("GET", url, None, None, 10.0, True)
+        except SyncError:
+            return ""
+        if status != 200:
+            return ""
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            entry = data.get(str(appid))
+            if not isinstance(entry, dict) or not entry.get("success"):
+                return ""
+            info = entry.get("data") or {}
+            return sanitize_http_url(info.get("header_image"))
+        except Exception:
+            return ""
+
+    def _repair_missing_covers(
+        self,
+        records: list[dict[str, Any]],
+        existing_covers: dict[str, str],
+        cached_checker: Callable[[str, str], bool] | None = None,
+    ) -> None:
+        """Resolves hashed Steam store headers for new apps whose legacy header.jpg returns 404."""
+        to_check: list[dict[str, Any]] = []
+        for rec in records:
+            prev_url = existing_covers.get(rec["id"], "")
+            if prev_url and STEAM_HASHED_COVER_RE.search(prev_url):
+                rec["cover_url"] = prev_url
+                continue
+            if cached_checker and cached_checker(rec["id"], rec["cover_url"]):
+                continue
+            to_check.append(rec)
+
+        if not to_check:
+            return
+
+        def _probe_one(rec: dict[str, Any]) -> tuple[dict[str, Any], int]:
+            try:
+                status, _, _ = self.http_req("HEAD", rec["cover_url"], None, None, 8.0, True)
+                return rec, status
+            except SyncError:
+                return rec, 0
+
+        missing: list[dict[str, Any]] = []
+        workers = min(12, max(1, len(to_check)))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for rec, status in ex.map(_probe_one, to_check):
+                if status == 404:
+                    missing.append(rec)
+
+        for rec in missing[:40]:
+            resolved = self.resolve_store_header_image(rec["external_id"])
+            if resolved:
+                rec["cover_url"] = resolved
+
     def fetch_games(
         self,
         api_key: str,
         steam_id: str,
         sync_achievements: bool = True,
         achievement_limit: int = 20,
+        existing_covers: dict[str, str] | None = None,
+        cached_checker: Callable[[str, str], bool] | None = None,
     ) -> tuple[list[dict[str, Any]], str]:
         resolved_id = self.resolve_steam_id(api_key, steam_id)
         qs = urllib.parse.urlencode(
@@ -1270,6 +1476,7 @@ class SteamSyncClient:
             pass
 
         records = list(by_appid.values())
+        self._repair_missing_covers(records, existing_covers or {}, cached_checker=cached_checker)
 
         # Fetch achievement summaries for top N recently played / played titles
         if sync_achievements and achievement_limit > 0 and records:
@@ -1903,8 +2110,176 @@ class ExophaseSyncClient:
         return records, pid
 
 
+class LibraryCoverCache:
+    """Caches external game covers locally (converting to compact WebP when cwebp is available)."""
+
+    def __init__(
+        self,
+        cache_dir: Path,
+        http_req: HttpCallable = default_http_request,
+        enforce_public_ip: bool = True,
+    ) -> None:
+        self.cache_dir = cache_dir.resolve()
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.http_req = http_req
+        self.enforce_public_ip = enforce_public_ip
+        self.cwebp_bin = self._find_cwebp()
+        self._locks_guard = threading.Lock()
+        self._key_locks: dict[str, threading.Lock] = {}
+
+    @staticmethod
+    def _find_cwebp() -> str | None:
+        found = shutil.which("cwebp")
+        if found:
+            return found
+        for candidate in ("/usr/bin/cwebp", "/usr/local/bin/cwebp"):
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+        return None
+
+    def _get_lock(self, key: str) -> threading.Lock:
+        with self._locks_guard:
+            lock = self._key_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._key_locks[key] = lock
+            return lock
+
+    def _find_cached_file(self, key: str) -> Path | None:
+        for ext in (".webp", ".jpg", ".png", ".gif"):
+            p = self.cache_dir / f"{key}{ext}"
+            if p.is_file() and p.stat().st_size > 0:
+                return p
+        return None
+
+    def has_cached(self, item_id: str, cover_url: str) -> bool:
+        key = compute_cover_hash(item_id, cover_url)
+        if not key:
+            return False
+        if self._find_cached_file(key):
+            return True
+        missing = self.cache_dir / f"{key}.missing"
+        if missing.is_file() and (time.time() - missing.stat().st_mtime) < COVER_MISSING_TTL_SEC:
+            return True
+        return False
+
+    def _compress_and_store(self, key: str, raw: bytes, ext: str) -> Path:
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        if self.cwebp_bin and ext in (".jpg", ".png", ".webp"):
+            width = probe_image_width(raw, ext)
+            nonce = secrets.token_hex(6)
+            tmp_in = self.cache_dir / f".in-{key}-{nonce}{ext}"
+            tmp_out = self.cache_dir / f".out-{key}-{nonce}.webp"
+            try:
+                tmp_in.write_bytes(raw)
+                cmd = [self.cwebp_bin, "-quiet", "-q", "76", "-m", "4"]
+                if width > COVER_MAX_WIDTH:
+                    cmd.extend(["-resize", str(COVER_MAX_WIDTH), "0"])
+                cmd.extend([str(tmp_in), "-o", str(tmp_out)])
+                res = subprocess.run(cmd, capture_output=True, timeout=15)
+                if res.returncode == 0 and tmp_out.is_file() and tmp_out.stat().st_size > 0:
+                    webp_size = tmp_out.stat().st_size
+                    if ext != ".webp" or webp_size < len(raw):
+                        final = self.cache_dir / f"{key}.webp"
+                        tmp_out.replace(final)
+                        return final
+            except Exception:
+                pass
+            finally:
+                for p in (tmp_in, tmp_out):
+                    try:
+                        if p.exists():
+                            p.unlink()
+                    except OSError:
+                        pass
+
+        final = self.cache_dir / f"{key}{ext}"
+        tmp = self.cache_dir / f".tmp-{key}-{secrets.token_hex(6)}{ext}"
+        tmp.write_bytes(raw)
+        tmp.replace(final)
+        return final
+
+    def _download_image(self, url: str) -> tuple[int, bytes]:
+        cleaned = sanitize_http_url(url)
+        if not cleaned:
+            return 400, b""
+        if self.enforce_public_ip and not is_safe_public_url(cleaned):
+            return 403, b""
+        try:
+            status, _, raw = self.http_req(
+                "GET",
+                cleaned,
+                {"Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"},
+                None,
+                15.0,
+                True,
+            )
+            return status, raw
+        except SyncError:
+            return 502, b""
+
+    def get_cover(
+        self,
+        game: dict[str, Any],
+        steam_client: SteamSyncClient,
+        db: LibraryDB,
+    ) -> tuple[Path | None, str]:
+        item_id = game["id"]
+        cover_url = game.get("coverUrl") or ""
+        if not cover_url:
+            return None, ""
+        key = compute_cover_hash(item_id, cover_url)
+        cached = self._find_cached_file(key)
+        if cached:
+            return cached, key
+
+        missing_marker = self.cache_dir / f"{key}.missing"
+        if missing_marker.is_file() and (time.time() - missing_marker.stat().st_mtime) < COVER_MISSING_TTL_SEC:
+            return None, key
+
+        lock = self._get_lock(key)
+        with lock:
+            cached = self._find_cached_file(key)
+            if cached:
+                return cached, key
+
+            status, raw = self._download_image(cover_url)
+            target_key = key
+
+            # Self-heal Steam 404 legacy cover URLs via Store API hashed header_image
+            if status == 404 and game.get("platform") == "steam" and game.get("externalId"):
+                resolved = steam_client.resolve_store_header_image(str(game["externalId"]))
+                if resolved and resolved != cover_url:
+                    db.update_cover_url(item_id, resolved)
+                    new_key = compute_cover_hash(item_id, resolved)
+                    existing_new = self._find_cached_file(new_key)
+                    if existing_new:
+                        return existing_new, new_key
+                    status, raw = self._download_image(resolved)
+                    target_key = new_key
+
+            if status == 200 and raw and len(raw) <= COVER_MAX_BYTES:
+                detected = detect_image_format(raw)
+                if detected:
+                    ext, _ = detected
+                    try:
+                        if missing_marker.exists():
+                            missing_marker.unlink()
+                    except OSError:
+                        pass
+                    stored = self._compress_and_store(target_key, raw, ext)
+                    return stored, target_key
+
+            if status in (404, 410):
+                try:
+                    missing_marker.write_text(str(now_ms()), encoding="utf-8")
+                except OSError:
+                    pass
+            return None, target_key
+
+
 class LibrarySyncManager:
-    """Coordinates config, DB, platform sync clients, and background auto-sync."""
+    """Coordinates config, DB, cover cache, platform sync clients, and background auto-sync."""
 
     def __init__(
         self,
@@ -1919,6 +2294,11 @@ class LibrarySyncManager:
         self.steam = SteamSyncClient(http_req=http_req)
         self.ps5 = PSNSyncClient(http_req=http_req)
         self.exophase = ExophaseSyncClient(http_req=http_req)
+        self.covers = LibraryCoverCache(
+            self.data_dir / "cover_cache",
+            http_req=http_req,
+            enforce_public_ip=(http_req is default_http_request),
+        )
         self._provider_locks = {p: threading.Lock() for p in PLATFORMS}
         self._stop_event = threading.Event()
         self._scheduler_thread: threading.Thread | None = None
@@ -2006,11 +2386,14 @@ class LibrarySyncManager:
             self.db.set_sync_state(provider, "syncing", "正在同步...")
 
             if provider == "steam":
+                existing_covers = self.db.get_platform_cover_map("steam")
                 records, resolved_id = self.steam.fetch_games(
                     api_key=pcfg["api_key"],
                     steam_id=pcfg["steam_id"],
                     sync_achievements=bool(pcfg.get("sync_achievements", True)),
                     achievement_limit=int(pcfg.get("achievement_limit", 20)),
+                    existing_covers=existing_covers,
+                    cached_checker=self.covers.has_cached,
                 )
                 if resolved_id and resolved_id != pcfg.get("steam_id"):
                     cfg["steam"]["steam_id"] = resolved_id
