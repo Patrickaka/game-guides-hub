@@ -3194,6 +3194,20 @@ html, body {
   color: var(--primary);
   background: var(--primary-soft);
 }
+.award-gemini-btn {
+  border-color: rgba(166, 118, 27, 0.36);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+[data-theme="dark"] .award-gemini-btn {
+  border-color: rgba(224, 177, 83, 0.32);
+}
+.award-gemini-btn:hover,
+.award-gemini-btn.copied {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: #fffdf5;
+}
 
 /* 3-Card Highlights & Milestones Showcase Strip */
 .lib-highlights {

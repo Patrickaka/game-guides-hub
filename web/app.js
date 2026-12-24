@@ -3082,10 +3082,15 @@
                 : `<p class="award-desc">${escapeHtml(item.description || '无详细说明')}</p>`;
               const rowExtras = (item.type === 'platinum' ? ' is-plat-row' : '') + (isUltraRare ? ' is-rare' : '');
 
-              const lookupQuery = encodeURIComponent(`${g.altTitle || g.title} ${item.origName || item.name} trophy achievement guide`);
-              const lookupUrl = (state.library.detailDossier && state.library.detailDossier.powerpyx && state.library.detailDossier.powerpyx.url)
-                ? `https://www.google.com/search?q=${encodeURIComponent(`site:powerpyx.com "${g.altTitle || g.title}" "${item.origName || item.name}"`)}`
-                : `https://search.bilibili.com/all?keyword=${encodeURIComponent(`${g.title} ${item.name} 攻略`)}`;
+              const cleanTitle = (g.title || '').trim();
+              const cleanAltTitle = (g.altTitle || '').trim();
+              const gameLabel = (cleanAltTitle && cleanAltTitle !== cleanTitle) ? `${cleanTitle}（${cleanAltTitle}）` : cleanTitle;
+              const cleanName = (item.name || '').trim();
+              const cleanOrigName = (item.origName || '').trim();
+              const awardLabel = (cleanOrigName && cleanOrigName !== cleanName) ? `${cleanName}（${cleanOrigName}）` : cleanName;
+              const lookupPrompt = `游戏《${gameLabel}》${noun}「${awardLabel}」怎么解锁？请用中文给出具体步骤、前置条件以及是否容易错过。`;
+              const lookupUrl = `https://www.google.com/search?udm=50&q=${encodeURIComponent(lookupPrompt)}`;
+              const geminiUrl = `https://gemini.google.com/app?prompt=${encodeURIComponent(lookupPrompt)}`;
 
               return `
                 <article class="award-card ${item.earned ? 'earned' : 'locked'}${rowExtras}">
@@ -3109,7 +3114,7 @@
                         </div>
                       ` : '<span></span>'}
                       <div class="dossier-head-actions">
-                        ${!item.earned && !isHiddenMasked ? `<a class="award-lookup-btn" href="${escapeHtml(lookupUrl)}" target="_blank" rel="noopener noreferrer" title="搜索该${noun}解锁解法">${SEARCH_MINI_SVG}<span>查解法</span></a>` : ''}
+                        ${!item.earned && !isHiddenMasked ? `<a class="award-lookup-btn" href="${escapeHtml(lookupUrl)}" target="_blank" rel="noopener noreferrer" title="用 Google AI 模式查询该${noun}解锁解法">${SEARCH_MINI_SVG}<span>查解法</span></a><a class="award-lookup-btn award-gemini-btn" href="${escapeHtml(geminiUrl)}" data-gemini-prompt="${escapeHtml(lookupPrompt)}" target="_blank" rel="noopener noreferrer" title="打开 Gemini 自动提问（桌面端配油猴脚本自动填入发送，未安装时已复制提示词）">${SPARKLE_ICON_SVG}<span>问 Gemini</span></a>` : ''}
                         ${item.earned && item.earnedAt ? `<span class="award-date">${escapeHtml(formatDateTimeShort(item.earnedAt))}</span>` : ''}
                       </div>
                     </div>
@@ -3267,6 +3272,39 @@
         renderLibraryDetailAwards();
       });
     }
+    panel.querySelectorAll('.award-gemini-btn[data-gemini-prompt]').forEach((link) => {
+      link.addEventListener('click', () => {
+        const promptText = link.getAttribute('data-gemini-prompt') || '';
+        if (!promptText) return;
+        const label = link.querySelector('span');
+        const markCopied = () => {
+          link.classList.add('copied');
+          if (label) label.textContent = '已复制';
+          clearTimeout(link._copyTimer);
+          link._copyTimer = setTimeout(() => {
+            link.classList.remove('copied');
+            if (label) label.textContent = '问 Gemini';
+          }, 1600);
+        };
+        const fallbackCopy = () => {
+          const ta = document.createElement('textarea');
+          ta.value = promptText;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          let copied = false;
+          try { copied = document.execCommand('copy'); } catch (_) {}
+          document.body.removeChild(ta);
+          if (copied) markCopied();
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(promptText).then(markCopied, fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+      });
+    });
   }
 
   async function openLibraryDetail(itemId, forceRefresh = false, forceTranslateAwards = false) {
