@@ -141,6 +141,9 @@
     if (entry.lastStage) {
       game.lastStage = entry.lastStage;
     }
+    if (state.isOffline && entry.updatedAt && entry.updatedAt > (game.lastUpdated || 0)) {
+      game.lastUpdated = entry.updatedAt;
+    }
   }
 
   function computeGameOfflineFingerprint(game) {
@@ -608,6 +611,16 @@
     }, 180);
   }
 
+  function sortGamesByRecent(games) {
+    return (games || []).slice().sort((a, b) => {
+      const dt = (Number(b.lastUpdated) || 0) - (Number(a.lastUpdated) || 0);
+      if (dt !== 0) return dt;
+      const aid = String(a.id || '');
+      const bid = String(b.id || '');
+      return aid < bid ? -1 : (aid > bid ? 1 : 0);
+    });
+  }
+
   function renderHomeHeroMeta() {
     const games = state.games || [];
     let totalStages = 0;
@@ -642,9 +655,7 @@
 
     const actionsEl = $('home-hero-actions');
     if (actionsEl && games.length) {
-      const recent = games
-        .slice()
-        .sort((a, b) => (b.lastUpdated || 0) - (a.lastUpdated || 0))[0];
+      const recent = sortGamesByRecent(games)[0];
       const hasProgress = recent && ((recent.lastUpdated || 0) > 0 || recent.lastStage);
       const targetGame = hasProgress ? recent : games[0];
       const targetStageId = getDefaultTargetStage(targetGame);
@@ -725,7 +736,7 @@
     const grid = $('games-grid');
     grid.innerHTML = '';
 
-    const filtered = state.games.filter((g) => {
+    const filtered = sortGamesByRecent(state.games).filter((g) => {
       if (state.homeFilter === 'story') return !isVersioned(g);
       if (state.homeFilter === 'versioned') return isVersioned(g);
       return true;
@@ -1576,12 +1587,26 @@
       apiFetch(`/api/progress/${encodeURIComponent(gameId)}`, {
         method: 'POST',
         body: JSON.stringify({ items: [], lastStage: stageId }),
-      }).catch(() => {});
+      })
+        .then((r) => (r && r.ok ? r.json() : null))
+        .then((d) => {
+          if (game && d && d.lastUpdated) {
+            game.lastUpdated = Math.max(game.lastUpdated || 0, d.lastUpdated);
+            saveBootstrapSnapshotLocal();
+          }
+        })
+        .catch(() => {});
     } else if (game) {
       const outbox = getOfflineOutbox();
-      if (!outbox[game.id]) outbox[game.id] = { items: {}, lastStage: stageId, updatedAt: Date.now() };
-      else outbox[game.id].lastStage = stageId;
+      const now = Date.now();
+      if (!outbox[game.id]) outbox[game.id] = { items: {}, lastStage: stageId, updatedAt: now };
+      else {
+        outbox[game.id].lastStage = stageId;
+        outbox[game.id].updatedAt = now;
+      }
       saveOfflineOutbox(outbox);
+      applyOfflineOverlay(game);
+      saveBootstrapSnapshotLocal();
     }
   }
 
