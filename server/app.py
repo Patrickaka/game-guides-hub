@@ -808,6 +808,21 @@ def make_handler(app: GuideApp):
                 self._send_file(cover_path, cache_control=cc, use_etag=True)
                 return
 
+            m_aw_icon = re.match(r"^/library-award-icons/([^/]+)/([^/]+)$", path)
+            if m_aw_icon:
+                icon_path, actual_key = app.library.get_award_icon(m_aw_icon.group(1), m_aw_icon.group(2))
+                if not icon_path or not icon_path.is_file():
+                    self._send_json(404, {"error": "icon_not_found"})
+                    return
+                req_v = qs.get("v", [None])[0]
+                cc = (
+                    "private, max-age=31536000, immutable"
+                    if (req_v and req_v == actual_key)
+                    else "private, no-cache"
+                )
+                self._send_file(icon_path, cache_control=cc, use_etag=True)
+                return
+
             if path == "/api/bootstrap":
                 games = app.content.list_games()
                 all_prog = app.db.get_all_progress()

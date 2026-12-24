@@ -38,6 +38,7 @@
       detailSort: 'default',
       detailSearch: '',
       detailShowHidden: false,
+      detailLimit: 30,
       revealedIds: new Set(),
     },
   };
@@ -2011,6 +2012,47 @@
     bronze: '铜杯',
     achievement: '成就',
   };
+  const AWARD_COLOR_CLS = {
+    platinum: 't-plat',
+    gold: 't-gold',
+    silver: 't-silver',
+    bronze: 't-bronze',
+    achievement: 't-steam',
+  };
+
+  function renderAwardArtHtml(item, isSpoiler, sizeClass = '') {
+    const iconUrl = item.iconProxyUrl || '';
+    const fallbackSvg = `<span class="${AWARD_COLOR_CLS[item.type] || 't-steam'}">${trophyIconSvg(item.type, sizeClass === 'mini' ? 16 : 24)}</span>`;
+    if (sizeClass === 'mini') {
+      const cls = `hl-mini-icon${isSpoiler ? ' is-spoiler' : (!item.earned ? ' is-locked' : '')}`;
+      return `
+        <div class="${cls}">
+          ${iconUrl ? `<img src="${escapeHtml(iconUrl)}" alt="" loading="lazy" decoding="async" data-fallback-type="${escapeHtml(item.type)}" />` : fallbackSvg}
+        </div>
+      `;
+    }
+    const cornerSvg = `<span class="award-art-corner ${AWARD_COLOR_CLS[item.type] || 't-steam'}">${trophyIconSvg(item.type, 11)}</span>`;
+    return `
+      <div class="award-art-frame bezel-${escapeHtml(item.type)}${isSpoiler ? ' is-spoiler' : ''}">
+        ${iconUrl ? `<img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(isSpoiler ? '' : item.name)}" loading="lazy" decoding="async" data-fallback-type="${escapeHtml(item.type)}" />` : fallbackSvg}
+        ${isSpoiler ? `<div class="award-art-lock">${LOCK_ICON_SVG}</div>` : cornerSvg}
+      </div>
+    `;
+  }
+
+  function bindAwardIconFallbacks(container) {
+    if (!container) return;
+    container.querySelectorAll('img[data-fallback-type]').forEach((img) => {
+      img.addEventListener('error', () => {
+        const t = img.getAttribute('data-fallback-type') || 'achievement';
+        const isMini = !!img.closest('.hl-mini-icon');
+        const span = document.createElement('span');
+        span.className = AWARD_COLOR_CLS[t] || 't-steam';
+        span.innerHTML = trophyIconSvg(t, isMini ? 16 : 24);
+        img.replaceWith(span);
+      });
+    });
+  }
 
   function renderLibraryDetailHero() {
     const hero = $('lib-detail-hero');
@@ -2033,21 +2075,45 @@
 
     const awards = state.library.detailAwards;
     const sum = (awards && awards.summary) || {};
-    const progVal = (sum.total > 0)
-      ? `${sum.progress}%`
-      : (g.trophyProgress !== null && g.trophyProgress !== undefined ? `${g.trophyProgress}%` : '—');
-    const progSub = (sum.total > 0) ? `${sum.earned}/${sum.total}` : '';
+    const hasTotals = sum.total > 0;
+    const pct = hasTotals
+      ? Math.max(0, Math.min(100, Number(sum.progress) || 0))
+      : (g.trophyProgress !== null && g.trophyProgress !== undefined ? Math.max(0, Math.min(100, Number(g.trophyProgress) || 0)) : 0);
+    const hasPct = hasTotals || (g.trophyProgress !== null && g.trophyProgress !== undefined);
+    const subCount = hasTotals
+      ? `${sum.earned} / ${sum.total}`
+      : (g.achievementsTotal ? `${g.achievementsEarned || 0} / ${g.achievementsTotal}` : (g.platform === 'ns' ? '无奖杯系统' : '点击同步'));
+
+    let ringTrophiesHtml = '';
+    const tObj = (sum && sum.trophies) || g.trophies;
+    if (g.platform === 'ps5' && tObj && typeof tObj === 'object') {
+      ringTrophiesHtml = `
+        <div class="detail-ring-trophies">
+          <span class="t-plat">${trophyIconSvg('platinum', 12)} ${tObj.platinum || 0}</span>
+          <span class="t-gold">${trophyIconSvg('gold', 12)} ${tObj.gold || 0}</span>
+          <span class="t-silver">${trophyIconSvg('silver', 12)} ${tObj.silver || 0}</span>
+          <span class="t-bronze">${trophyIconSvg('bronze', 12)} ${tObj.bronze || 0}</span>
+        </div>
+      `;
+    } else if (hasTotals && awards && awards.kind === 'steam') {
+      const rareEarned = (awards.items || []).filter((x) => x.earned && x.rarityPct !== null && x.rarityPct !== undefined && x.rarityPct < 10).length;
+      if (rareEarned > 0) {
+        ringTrophiesHtml = `<div class="detail-ring-trophies"><span class="t-gold">✦ ${rareEarned} 项稀有成就</span></div>`;
+      }
+    }
 
     let guideHtml = '';
     if (linkedGuide) {
       const curVer = isVersioned(linkedGuide) ? getCurrentVersionObj(linkedGuide) : null;
       const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
       guideHtml = `
-        <button id="btn-detail-open-guide" type="button" class="lib-guide-link">
-          <span>关联攻略 · ${escapeHtml(linkedGuide.meta.title)}</span>
+        <button id="btn-detail-open-guide" type="button" class="detail-guide-cta">
+          <span>📖 本站 100% 攻略：${escapeHtml(linkedGuide.meta.title)}</span>
           <span>${comp.pct}% →</span>
         </button>
       `;
+    } else {
+      guideHtml = '<button id="btn-detail-link-guide" type="button" class="detail-guide-cta"><span>+ 关联本站攻略手札</span></button>';
     }
 
     const refreshBtn = $('btn-lib-detail-refresh');
@@ -2060,46 +2126,51 @@
         : (g.platform === 'ps5' ? '刷新奖杯详情' : '刷新成就详情');
     }
 
+    const bgStyle = coverSrc ? `style="background-image:url('${escapeHtml(coverSrc.replace(/'/g, '%27'))}')"` : '';
+    const statusKeys = ['playing', 'backlog', 'completed', 'platinum', 'dropped'];
+
     hero.innerHTML = `
-      <div class="lib-detail-info">
-        <div class="lib-detail-chips">
-          <span class="provider-badge plat-${escapeHtml(g.platform)}">${escapeHtml(subLabel)}</span>
-          <span class="provider-tag">${escapeHtml(LIB_SOURCE_LABELS[g.source] || g.source)}</span>
-          ${ownLabel ? `<span class="provider-tag">${escapeHtml(ownLabel)}</span>` : ''}
-          ${isManual ? '<span class="provider-tag">手动补录</span>' : ''}
-          ${g.hidden ? '<span class="provider-tag">已隐藏</span>' : ''}
+      <div class="detail-hero-bg" ${bgStyle}></div>
+      <div class="detail-hero-scrim"></div>
+      <div class="detail-hero-frame" aria-hidden="true"></div>
+      <div class="detail-hero-inner">
+        <div class="detail-poster-card" data-plat="${escapeHtml(g.platform)}">
+          ${coverHtml}
         </div>
-        <h1>${escapeHtml(g.title)}</h1>
-        <div class="lib-detail-controls">
-          <select id="detail-status-select" class="lib-status-select" data-status="${escapeHtml(g.status)}" aria-label="修改游玩状态">
-            ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
-          </select>
-          ${!linkedGuide ? '<button id="btn-detail-link-guide" type="button" class="ghost-action-btn">关联本站攻略</button>' : ''}
+        <div class="detail-hero-center">
+          <div class="detail-hero-chips">
+            <span class="cover-chip">${escapeHtml(subLabel)}</span>
+            <span class="cover-chip cover-chip-muted">${escapeHtml(LIB_SOURCE_LABELS[g.source] || g.source)}</span>
+            ${ownLabel ? `<span class="cover-chip cover-chip-muted">${escapeHtml(ownLabel)}</span>` : ''}
+            ${isManual ? '<span class="cover-chip lib-chip-manual">手动补录</span>' : ''}
+            ${g.hidden ? '<span class="cover-chip cover-chip-muted">已隐藏</span>' : ''}
+          </div>
+          <h1>${escapeHtml(g.title)}</h1>
+          <div class="detail-meta-strip">
+            <span class="detail-meta-item">累计游玩 <strong>${escapeHtml(formatPlaytime(g.playtimeMinutes))}</strong></span>
+            <span class="detail-meta-item">最近游玩 <strong>${escapeHtml(g.lastPlayedAt ? formatDateShort(g.lastPlayedAt) : '无记录')}</strong></span>
+          </div>
+          <div class="detail-status-pills" role="group" aria-label="切换游玩状态">
+            ${statusKeys.map((k) => (
+              `<button type="button" class="detail-status-pill${g.status === k ? ' active' : ''}" data-st="${k}">${escapeHtml(LIB_STATUS_LABELS[k])}</button>`
+            )).join('')}
+          </div>
+          ${guideHtml}
         </div>
-        ${guideHtml}
-        ${g.notes ? `<p class="lib-detail-notes">${escapeHtml(g.notes)}</p>` : ''}
-        <div class="hero-stats">
-          <div class="hero-stat">
-            <span class="hero-stat-label">累计游玩</span>
-            <div class="hero-stat-val">${escapeHtml(formatPlaytime(g.playtimeMinutes))}</div>
+        <div class="detail-hero-ring-col">
+          <div class="detail-ring${hasPct && pct === 100 ? ' done' : ''}" style="--ring-pct:${hasPct ? pct : 0}">
+            <div class="detail-ring-inner">
+              <span class="detail-ring-pct">${hasPct ? `${pct}%` : '—'}</span>
+              <span class="detail-ring-sub">${escapeHtml(subCount)}</span>
+            </div>
           </div>
-          <div class="hero-stat">
-            <span class="hero-stat-label">最近游玩</span>
-            <div class="hero-stat-val">${escapeHtml(g.lastPlayedAt ? formatDateShort(g.lastPlayedAt) : '无记录')}</div>
-          </div>
-          <div class="hero-stat">
-            <span class="hero-stat-label">${g.platform === 'ps5' ? '奖杯进度' : (g.platform === 'steam' ? '成就进度' : '完成度')}</span>
-            <div class="hero-stat-val">${escapeHtml(progVal)}${progSub ? `<span class="hero-stat-sub">${escapeHtml(progSub)}</span>` : ''}</div>
-          </div>
+          ${ringTrophiesHtml}
         </div>
       </div>
-      <div class="lib-detail-cover" data-plat="${escapeHtml(g.platform)}">
-        ${coverHtml}
-        <div class="hero-visual-frame" aria-hidden="true"></div>
-      </div>
+      ${g.notes ? `<p class="detail-notes-strip">${escapeHtml(g.notes)}</p>` : ''}
     `;
 
-    const img = hero.querySelector('.lib-detail-cover img');
+    const img = hero.querySelector('.detail-poster-card img');
     if (img) {
       img.addEventListener('error', () => {
         const span = document.createElement('span');
@@ -2108,7 +2179,29 @@
         img.replaceWith(span);
       });
     }
-    bindStatusSelect($('detail-status-select'), g);
+    hero.querySelectorAll('.detail-status-pill').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextSt = btn.getAttribute('data-st');
+        if (!nextSt || nextSt === g.status) return;
+        const prevSt = g.status;
+        g.status = nextSt;
+        recomputeLocalLibraryStats();
+        renderLibraryDetailHero();
+        try {
+          const res = await apiFetch(`/api/library/games/${encodeURIComponent(g.id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: nextSt }),
+          });
+          if (!res.ok) throw new Error('status_failed');
+          const data = await res.json();
+          if (data.game) Object.assign(g, data.game);
+        } catch (_) {
+          g.status = prevSt;
+          recomputeLocalLibraryStats();
+          renderLibraryDetailHero();
+        }
+      });
+    });
     if ($('btn-detail-open-guide') && linkedGuide) {
       $('btn-detail-open-guide').addEventListener('click', () => {
         openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide));
@@ -2117,6 +2210,120 @@
     if ($('btn-detail-link-guide')) {
       $('btn-detail-link-guide').addEventListener('click', () => openLibraryGameModal({ game: g }));
     }
+  }
+
+  function renderLibraryDetailHighlights() {
+    const wrap = $('lib-detail-highlights');
+    const g = state.library.detailGame;
+    const awards = state.library.detailAwards;
+    if (!wrap || !g) return;
+
+    const allItems = (awards && awards.supported && Array.isArray(awards.items)) ? awards.items : [];
+    if (!allItems.length) {
+      wrap.classList.add('hidden');
+      wrap.innerHTML = '';
+      return;
+    }
+
+    const noun = g.platform === 'ps5' ? '奖杯' : '成就';
+    const earned = allItems.filter((x) => x.earned);
+    const locked = allItems.filter((x) => !x.earned);
+
+    // 1. Rarest unlocked showcase (or crown jewel target if 0 unlocked)
+    const rarestUnlocked = earned
+      .filter((x) => x.rarityPct !== null && x.rarityPct !== undefined)
+      .sort((a, b) => a.rarityPct - b.rarityPct)[0] || earned[0] || null;
+    const crownTarget = !rarestUnlocked
+      ? (allItems.find((x) => x.type === 'platinum') || allItems.slice().sort((a, b) => (a.rarityPct ?? 999) - (b.rarityPct ?? 999))[0])
+      : null;
+    const spotlightItem = rarestUnlocked || crownTarget;
+
+    let card1Html = '';
+    if (spotlightItem) {
+      const isEarnedSpot = !!rarestUnlocked;
+      const isSpoilerSpot = !isEarnedSpot && spotlightItem.hidden && !state.library.detailShowHidden && !state.library.revealedIds.has(spotlightItem.id);
+      const badgeTxt = (spotlightItem.rarityPct !== null && spotlightItem.rarityPct !== undefined)
+        ? `全球 ${Number(spotlightItem.rarityPct).toFixed(1)}%`
+        : (isEarnedSpot ? '已达成' : '终极目标');
+      card1Html = `
+        <div class="hl-card hl-rarest">
+          <div class="hl-head">
+            <span class="hl-kicker"><span class="t-gold">${trophyIconSvg(isEarnedSpot ? spotlightItem.type : 'platinum', 14)}</span>${isEarnedSpot ? `最高光稀有${noun}` : `终极冲刺目标`}</span>
+            <span class="hl-badge">${escapeHtml(badgeTxt)}</span>
+          </div>
+          <div class="hl-featured">
+            ${renderAwardArtHtml(spotlightItem, isSpoilerSpot)}
+            <div class="hl-featured-text">
+              <span class="hl-featured-name">${escapeHtml(isSpoilerSpot ? `隐藏${noun}` : spotlightItem.name)}</span>
+              <span class="hl-featured-desc">${escapeHtml(isSpoilerSpot ? '前往下方列表点击可揭晓条件' : (spotlightItem.description || '无详细说明'))}</span>
+              ${isEarnedSpot && spotlightItem.earnedAt ? `<span class="hl-mini-sub">解锁于 ${escapeHtml(formatDateShort(spotlightItem.earnedAt))}</span>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 2. Recent unlocks timeline (top 3 most recent)
+    const recent3 = earned
+      .filter((x) => x.earnedAt > 0)
+      .sort((a, b) => b.earnedAt - a.earnedAt)
+      .slice(0, 3);
+    const card2Html = `
+      <div class="hl-card">
+        <div class="hl-head">
+          <span class="hl-kicker">最近解锁足迹</span>
+          <span class="hl-badge">${earned.length} / ${allItems.length}</span>
+        </div>
+        ${recent3.length ? `
+          <div class="hl-mini-list">
+            ${recent3.map((it) => `
+              <div class="hl-mini-item">
+                ${renderAwardArtHtml(it, false, 'mini')}
+                <div class="hl-mini-body">
+                  <span class="hl-mini-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</span>
+                  <span class="hl-mini-sub">${escapeHtml(formatDateTimeShort(it.earnedAt))}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<p class="hl-empty-note">尚未解锁任何${noun}，开始游玩后这里将记录你的最新解锁足迹。</p>`}
+      </div>
+    `;
+
+    // 3. Easiest next targets (highest global earn rate among locked items)
+    const nextTargets = locked
+      .slice()
+      .sort((a, b) => (b.rarityPct ?? -1) - (a.rarityPct ?? -1))
+      .slice(0, 3);
+    const card3Html = `
+      <div class="hl-card">
+        <div class="hl-head">
+          <span class="hl-kicker">${locked.length ? '推荐优先冲刺' : '全收集已达成'}</span>
+          <span class="hl-badge">${locked.length ? `剩余 ${locked.length} 项` : '100%'}</span>
+        </div>
+        ${nextTargets.length ? `
+          <div class="hl-mini-list">
+            ${nextTargets.map((it) => {
+              const sp = it.hidden && !state.library.detailShowHidden && !state.library.revealedIds.has(it.id);
+              const rTxt = (it.rarityPct !== null && it.rarityPct !== undefined) ? `全球 ${Number(it.rarityPct).toFixed(1)}% 达成` : '待解锁';
+              return `
+                <div class="hl-mini-item">
+                  ${renderAwardArtHtml(it, sp, 'mini')}
+                  <div class="hl-mini-body">
+                    <span class="hl-mini-title" title="${escapeHtml(sp ? `隐藏${noun}` : it.name)}">${escapeHtml(sp ? `隐藏${noun}` : it.name)}</span>
+                    <span class="hl-mini-sub">${escapeHtml(rTxt)}</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `<p class="hl-empty-note">恭喜！你已经完成了这部作品的全部${noun}收集！</p>`}
+      </div>
+    `;
+
+    wrap.classList.remove('hidden');
+    wrap.innerHTML = card1Html + card2Html + card3Html;
+    bindAwardIconFallbacks(wrap);
   }
 
   function renderLibraryDetailAwards() {
@@ -2148,7 +2355,6 @@
     groups.forEach((gr) => { groupMap[gr.id] = gr.name; });
     const summary = awards.summary || { earned: 0, total: allItems.length, progress: 0 };
     const isPsn = awards.kind === 'psn';
-    const pct = Math.max(0, Math.min(100, Number(summary.progress) || 0));
 
     let breakdownHtml = '';
     if (isPsn && summary.trophies && summary.definedTrophies) {
@@ -2198,6 +2404,8 @@
       filtered.sort((a, b) => (b.rarityPct ?? -1) - (a.rarityPct ?? -1));
     }
 
+    const visibleItems = filtered.slice(0, lib.detailLimit);
+    const hasMore = filtered.length > visibleItems.length;
     const hasHiddenLocked = allItems.some((x) => x.hidden && !x.earned);
     const updatedNote = awards.fetchedAt
       ? `${awards.cached ? '本地缓存' : '已实时更新'} · ${formatRelativeTime(awards.fetchedAt)}`
@@ -2207,14 +2415,13 @@
       ? `<div class="awards-empty">${escapeHtml(awards.message || `暂无${noun}记录。`)}</div>`
       : (!filtered.length
           ? '<div class="awards-empty">当前筛选条件下暂无匹配项。</div>'
-          : `<div class="awards-list">${filtered.map((item) => {
-              const medalSvg = trophyIconSvg(item.type, 22);
+          : `<div class="awards-grid">${visibleItems.map((item) => {
               const isHiddenMasked = item.hidden && !item.earned && !lib.detailShowHidden && !lib.revealedIds.has(item.id);
               const rarityVal = item.rarityPct !== null && item.rarityPct !== undefined ? Number(item.rarityPct) : null;
               const isUltraRare = rarityVal !== null && rarityVal < 10;
               const rarityBarPct = rarityVal !== null ? Math.max(4, Math.min(100, rarityVal)) : 0;
               const rarityLabel = rarityVal !== null
-                ? `${rarityVal.toFixed(1)}%${rarityVal < 5 ? ' · 超稀有' : (rarityVal < 15 ? ' · 稀有' : '')}`
+                ? `全球 ${rarityVal.toFixed(1)}%${rarityVal < 5 ? ' · 超稀有' : (rarityVal < 15 ? ' · 稀有' : '')}`
                 : '';
               const grpTag = (groups.length > 1 && item.groupId && groupMap[item.groupId])
                 ? `<span class="provider-tag">${escapeHtml(groupMap[item.groupId])}</span>`
@@ -2228,41 +2435,46 @@
               const rowExtras = (item.type === 'platinum' ? ' is-plat-row' : '') + (isUltraRare ? ' is-rare' : '');
 
               return `
-                <div class="award-row ${item.earned ? 'earned' : 'locked'}${rowExtras}">
-                  <div class="award-medal medal-${escapeHtml(item.type)}" aria-hidden="true">${medalSvg}</div>
-                  <div class="award-body">
-                    <div class="award-title-row">
-                      <span class="award-name">${escapeHtml(isHiddenMasked ? `隐藏${noun}` : item.name)}</span>
-                      ${gradeTag}
-                      ${grpTag}
-                      ${item.hidden ? '<span class="provider-tag">隐藏</span>' : ''}
+                <article class="award-card ${item.earned ? 'earned' : 'locked'}${rowExtras}">
+                  ${renderAwardArtHtml(item, isHiddenMasked)}
+                  <div class="award-content">
+                    <div class="award-top-row">
+                      <div class="award-title-wrap">
+                        <span class="award-name">${escapeHtml(isHiddenMasked ? `隐藏${noun}` : item.name)}</span>
+                        ${gradeTag}
+                        ${grpTag}
+                        ${item.hidden ? '<span class="provider-tag">隐藏</span>' : ''}
+                      </div>
+                      <span class="award-status-tag${item.earned ? ' done' : ''}">${item.earned ? '已解锁' : '未解锁'}</span>
                     </div>
                     ${descHtml}
+                    <div class="award-foot-row">
+                      ${rarityLabel ? `
+                        <div class="award-rarity-wrap${isUltraRare ? ' ultra-rare' : ''}" title="全球玩家达成率">
+                          <span class="award-rarity-bar"><span class="award-rarity-fill" style="width:${rarityBarPct}%"></span></span>
+                          <span class="award-rarity">${escapeHtml(rarityLabel)}</span>
+                        </div>
+                      ` : '<span></span>'}
+                      ${item.earned && item.earnedAt ? `<span class="award-date">${escapeHtml(formatDateTimeShort(item.earnedAt))}</span>` : ''}
+                    </div>
                   </div>
-                  <div class="award-right">
-                    <span class="award-status-tag${item.earned ? ' done' : ''}">${item.earned ? '已解锁' : '未解锁'}</span>
-                    ${rarityLabel ? `
-                      <div class="award-rarity-wrap${isUltraRare ? ' ultra-rare' : ''}" title="全球玩家达成率">
-                        <span class="award-rarity-bar"><span class="award-rarity-fill" style="width:${rarityBarPct}%"></span></span>
-                        <span class="award-rarity">${escapeHtml(rarityLabel)}</span>
-                      </div>
-                    ` : ''}
-                    ${item.earned && item.earnedAt ? `<span class="award-date">${escapeHtml(formatDateTimeShort(item.earnedAt))}</span>` : ''}
-                  </div>
-                </div>
+                </article>
               `;
-            }).join('')}</div>`);
+            }).join('')}</div>${hasMore ? `
+              <div class="awards-more-bar">
+                <span>已显示 <strong>${visibleItems.length}</strong> / ${filtered.length} 项（按需加载图标更省流量）</span>
+                <div class="lib-pagination-btns">
+                  <button id="btn-aw-more" type="button" class="primary-btn">加载更多 (+${Math.min(30, filtered.length - visibleItems.length)})</button>
+                  <button id="btn-aw-all" type="button" class="secondary-btn">展开全部 (${filtered.length})</button>
+                </div>
+              </div>
+            ` : ''}`);
 
     panel.innerHTML = `
       <div class="awards-head">
-        <div class="awards-title-group">
-          <div class="awards-ring${pct === 100 && allItems.length ? ' done' : ''}" style="--ring-pct:${pct}">
-            <div class="awards-ring-inner">${pct}%</div>
-          </div>
-          <div>
-            <h2>${isPsn ? 'PlayStation 奖杯档案' : 'Steam 成就档案'}</h2>
-            <div class="awards-sub">${escapeHtml(updatedNote)}${awards.error ? ` ｜ ${escapeHtml(awards.error)}` : ''}</div>
-          </div>
+        <div>
+          <h2>${isPsn ? 'PlayStation 奖杯清单' : 'Steam 成就清单'}</h2>
+          <div class="awards-sub">${escapeHtml(updatedNote)}${awards.error ? ` ｜ ${escapeHtml(awards.error)}` : ''}</div>
         </div>
         ${breakdownHtml}
       </div>
@@ -2308,9 +2520,11 @@
       ${listHtml}
     `;
 
+    bindAwardIconFallbacks(panel);
     panel.querySelectorAll('[data-aw-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.library.detailFilter = btn.getAttribute('data-aw-filter') || 'all';
+        state.library.detailLimit = 30;
         renderLibraryDetailAwards();
       });
     });
@@ -2318,6 +2532,7 @@
     if (searchEl) {
       searchEl.addEventListener('input', (e) => {
         state.library.detailSearch = e.target.value;
+        state.library.detailLimit = 30;
         const pos = e.target.selectionStart;
         renderLibraryDetailAwards();
         const nextEl = $('aw-search');
@@ -2330,33 +2545,50 @@
     if ($('aw-grade')) {
       $('aw-grade').addEventListener('change', (e) => {
         state.library.detailGrade = e.target.value;
+        state.library.detailLimit = 30;
         renderLibraryDetailAwards();
       });
     }
     if ($('aw-group')) {
       $('aw-group').addEventListener('change', (e) => {
         state.library.detailGroup = e.target.value;
+        state.library.detailLimit = 30;
         renderLibraryDetailAwards();
       });
     }
     if ($('aw-sort')) {
       $('aw-sort').addEventListener('change', (e) => {
         state.library.detailSort = e.target.value;
+        state.library.detailLimit = 30;
         renderLibraryDetailAwards();
       });
     }
     if ($('aw-show-hidden')) {
       $('aw-show-hidden').addEventListener('change', (e) => {
         state.library.detailShowHidden = e.target.checked;
+        renderLibraryDetailHighlights();
         renderLibraryDetailAwards();
       });
     }
     panel.querySelectorAll('[data-reveal-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.library.revealedIds.add(btn.getAttribute('data-reveal-id'));
+        renderLibraryDetailHighlights();
         renderLibraryDetailAwards();
       });
     });
+    if ($('btn-aw-more')) {
+      $('btn-aw-more').addEventListener('click', () => {
+        state.library.detailLimit += 30;
+        renderLibraryDetailAwards();
+      });
+    }
+    if ($('btn-aw-all')) {
+      $('btn-aw-all').addEventListener('click', () => {
+        state.library.detailLimit = filtered.length;
+        renderLibraryDetailAwards();
+      });
+    }
   }
 
   async function openLibraryDetail(itemId, forceRefresh = false) {
@@ -2376,6 +2608,7 @@
       state.library.detailSort = 'default';
       state.library.detailSearch = '';
       state.library.detailShowHidden = false;
+      state.library.detailLimit = 30;
       state.library.revealedIds = new Set();
     }
     const existing = state.library.games.find((g) => g.id === itemId);
@@ -2397,9 +2630,11 @@
     state.library.detailLoading = true;
     if (state.library.detailGame) {
       renderLibraryDetailHero();
+      renderLibraryDetailHighlights();
       renderLibraryDetailAwards();
     } else {
       $('lib-detail-hero').innerHTML = '';
+      if ($('lib-detail-highlights')) $('lib-detail-highlights').classList.add('hidden');
       $('lib-detail-awards').innerHTML = '<div class="awards-empty">正在加载游戏详情...</div>';
     }
 
@@ -2424,6 +2659,7 @@
       state.library.detailLoading = false;
       if (state.library.detailGameId === itemId && state.library.detailGame) {
         renderLibraryDetailHero();
+        renderLibraryDetailHighlights();
         renderLibraryDetailAwards();
       }
     }

@@ -1802,6 +1802,16 @@ class SteamSyncClient:
                     rarity_pct = round(float(raw_pct), 1)
                 except (TypeError, ValueError):
                     rarity_pct = None
+            raw_icon = str(mod.get("icon") or "").strip()
+            icon_url = (
+                sanitize_http_url(raw_icon)
+                if raw_icon.startswith(("http://", "https://"))
+                else (
+                    f"https://shared.fastly.steamstatic.com/community_assets/images/apps/{appid}/{raw_icon}"
+                    if raw_icon
+                    else ""
+                )
+            )
             items.append(
                 {
                     "id": apiname,
@@ -1813,6 +1823,7 @@ class SteamSyncClient:
                     "earned": earned,
                     "earnedAt": earned_at,
                     "rarityPct": rarity_pct,
+                    "iconUrl": icon_url,
                 }
             )
 
@@ -1839,6 +1850,7 @@ class SteamSyncClient:
                     "earned": earned,
                     "earnedAt": earned_at,
                     "rarityPct": rarity_map.get(apiname),
+                    "iconUrl": sanitize_http_url(sch.get("icon")),
                 }
             )
 
@@ -2398,6 +2410,7 @@ class PSNSyncClient:
                     "earned": is_earned,
                     "earnedAt": parse_timestamp_ms(ev.get("earnedDateTime")) if is_earned else 0,
                     "rarityPct": rarity_pct,
+                    "iconUrl": sanitize_http_url(d.get("trophyIconUrl")),
                 }
             )
 
@@ -2756,7 +2769,7 @@ class LibraryCoverCache:
             return True
         return False
 
-    def _compress_and_store(self, key: str, raw: bytes, ext: str) -> Path:
+    def _compress_and_store(self, key: str, raw: bytes, ext: str, max_width: int = COVER_MAX_WIDTH) -> Path:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         if self.cwebp_bin and ext in (".jpg", ".png", ".webp"):
             width = probe_image_width(raw, ext)
@@ -2766,8 +2779,8 @@ class LibraryCoverCache:
             try:
                 tmp_in.write_bytes(raw)
                 cmd = [self.cwebp_bin, "-quiet", "-q", "76", "-m", "4"]
-                if width > COVER_MAX_WIDTH:
-                    cmd.extend(["-resize", str(COVER_MAX_WIDTH), "0"])
+                if width > max_width:
+                    cmd.extend(["-resize", str(max_width), "0"])
                 cmd.extend([str(tmp_in), "-o", str(tmp_out)])
                 res = subprocess.run(cmd, capture_output=True, timeout=15)
                 if res.returncode == 0 and tmp_out.is_file() and tmp_out.stat().st_size > 0:
@@ -2791,6 +2804,39 @@ class LibraryCoverCache:
         tmp.write_bytes(raw)
         tmp.replace(final)
         return final
+
+    def get_by_url(self, key: str, url: str, max_width: int = 96) -> tuple[Path | None, str]:
+        """Caches an arbitrary server-trusted image URL (e.g. Steam/PSN award icon) resized to max_width."""
+        if not key or not url:
+            return None, ""
+        cached = self._find_cached_file(key)
+        if cached:
+            return cached, key
+        missing_marker = self.cache_dir / f"{key}.missing"
+        if missing_marker.is_file() and (time.time() - missing_marker.stat().st_mtime) < COVER_MISSING_TTL_SEC:
+            return None, key
+        lock = self._get_lock(key)
+        with lock:
+            cached = self._find_cached_file(key)
+            if cached:
+                return cached, key
+            status, raw = self._download_image(url)
+            if status == 200 and raw and len(raw) <= COVER_MAX_BYTES:
+                detected = detect_image_format(raw)
+                if detected:
+                    ext, _ = detected
+                    try:
+                        if missing_marker.exists():
+                            missing_marker.unlink()
+                    except OSError:
+                        pass
+                    return self._compress_and_store(key, raw, ext, max_width=max_width), key
+            if status in (404, 410):
+                try:
+                    missing_marker.write_text(str(now_ms()), encoding="utf-8")
+                except OSError:
+                    pass
+            return None, key
 
     def _download_image(self, url: str) -> tuple[int, bytes]:
         cleaned = sanitize_http_url(url)
@@ -2889,6 +2935,11 @@ class LibrarySyncManager:
         self.exophase = ExophaseSyncClient(http_req=http_req)
         self.covers = LibraryCoverCache(
             self.data_dir / "cover_cache",
+            http_req=http_req,
+            enforce_public_ip=(http_req is default_http_request),
+        )
+        self.award_icons = LibraryCoverCache(
+            self.data_dir / "award_icon_cache",
             http_req=http_req,
             enforce_public_ip=(http_req is default_http_request),
         )
@@ -3118,6 +3169,39 @@ class LibrarySyncManager:
             "serverTime": now_ms(),
         }
 
+    @staticmethod
+    def _attach_award_icon_urls(game_id: str, awards: dict[str, Any]) -> dict[str, Any]:
+        out = dict(awards)
+        enc_gid = urllib.parse.quote(game_id, safe="")
+        enriched: list[dict[str, Any]] = []
+        for it in awards.get("items") or []:
+            if not isinstance(it, dict):
+                continue
+            copy_it = dict(it)
+            icon_url = sanitize_http_url(copy_it.get("iconUrl"))
+            if icon_url:
+                aid = str(copy_it.get("id") or "")
+                ihash = compute_cover_hash(f"{game_id}:{aid}", icon_url)
+                copy_it["iconHash"] = ihash
+                copy_it["iconProxyUrl"] = f"/library-award-icons/{enc_gid}/{urllib.parse.quote(aid, safe='')}?v={ihash}"
+            enriched.append(copy_it)
+        out["items"] = enriched
+        return out
+
+    def get_award_icon(self, game_id: str, award_id: str) -> tuple[Path | None, str]:
+        cached = self.db.get_cached_awards(game_id)
+        if not cached:
+            return None, ""
+        target_url = ""
+        for it in cached.get("items") or []:
+            if isinstance(it, dict) and str(it.get("id") or "") == award_id:
+                target_url = sanitize_http_url(it.get("iconUrl"))
+                break
+        if not target_url:
+            return None, ""
+        key = compute_cover_hash(f"{game_id}:{award_id}", target_url)
+        return self.award_icons.get_by_url(key, target_url, max_width=96)
+
     def get_game_detail(self, item_id: str, force_refresh: bool = False) -> dict[str, Any] | None:
         game = self.db.get_game(item_id)
         if not game:
@@ -3146,8 +3230,18 @@ class LibrarySyncManager:
             }
 
         cached = self.db.get_cached_awards(item_id)
-        if not force_refresh and cached and (now_ms() - int(cached.get("fetchedAt") or 0)) < AWARDS_CACHE_TTL_MS:
-            out_awards = dict(cached)
+        has_legacy_no_icons = bool(
+            cached
+            and (cached.get("items") or [])
+            and not any(isinstance(x, dict) and x.get("iconUrl") for x in cached.get("items") or [])
+        )
+        if (
+            not force_refresh
+            and cached
+            and not has_legacy_no_icons
+            and (now_ms() - int(cached.get("fetchedAt") or 0)) < AWARDS_CACHE_TTL_MS
+        ):
+            out_awards = self._attach_award_icon_urls(item_id, cached)
             out_awards["cached"] = True
             return {"game": game, "awards": out_awards}
 
@@ -3178,10 +3272,10 @@ class LibrarySyncManager:
             payload["fetchedAt"] = ts
             payload["cached"] = False
             refreshed_game = self.db.get_game(item_id) or game
-            return {"game": refreshed_game, "awards": payload}
+            return {"game": refreshed_game, "awards": self._attach_award_icon_urls(item_id, payload)}
         except SyncError as e:
             if cached:
-                out_awards = dict(cached)
+                out_awards = self._attach_award_icon_urls(item_id, cached)
                 out_awards["cached"] = True
                 out_awards["error"] = str(e)
                 return {"game": game, "awards": out_awards}

@@ -415,14 +415,17 @@ class TestLibrarySyncAndManual(unittest.TestCase):
                 }
             }
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+        if "shared.fastly.steamstatic.com/community_assets/images/apps/1245620/icon_a1.jpg" in url:
+            fake_jpg = b"\xff\xd8\xff\xc0\x00\x0b\x08\x00\x40\x00\x40\x03\x01\x11\x00\xff\xd9"
+            return 200, {"content-type": "image/jpeg"}, fake_jpg
         if "IPlayerService/GetGameAchievements" in url:
             payload = {
                 "response": {
                     "achievements": [
-                        {"internal_name": "a1", "localized_name": "初入交界地", "localized_desc": "踏上宁姆格福", "hidden": False, "player_percent_unlocked": "82.4"},
-                        {"internal_name": "a2", "localized_name": "击败噩兆", "localized_desc": "击败恶兆妖鬼玛尔基特", "hidden": False, "player_percent_unlocked": "61.2"},
-                        {"internal_name": "a3", "localized_name": "隐藏结局", "localized_desc": "达成群星时代结局", "hidden": True, "player_percent_unlocked": "4.3"},
-                        {"internal_name": "a4", "localized_name": "艾尔登之王", "localized_desc": "修复艾尔登法环", "hidden": False, "player_percent_unlocked": "25.0"},
+                        {"internal_name": "a1", "localized_name": "初入交界地", "localized_desc": "踏上宁姆格福", "icon": "icon_a1.jpg", "hidden": False, "player_percent_unlocked": "82.4"},
+                        {"internal_name": "a2", "localized_name": "击败噩兆", "localized_desc": "击败恶兆妖鬼玛尔基特", "icon": "icon_a1.jpg", "hidden": False, "player_percent_unlocked": "61.2"},
+                        {"internal_name": "a3", "localized_name": "隐藏结局", "localized_desc": "达成群星时代结局", "icon": "icon_a1.jpg", "hidden": True, "player_percent_unlocked": "4.3"},
+                        {"internal_name": "a4", "localized_name": "艾尔登之王", "localized_desc": "修复艾尔登法环", "icon": "icon_a1.jpg", "hidden": False, "player_percent_unlocked": "25.0"},
                     ]
                 }
             }
@@ -524,9 +527,9 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         if "m.np.playstation.com/api/trophy/v1/npCommunicationIds/NPWR25668_00/trophyGroups/all/trophies" in url:
             payload = {
                 "trophies": [
-                    {"trophyId": 0, "trophyType": "platinum", "trophyName": "浪人崛起", "trophyDetail": "获得所有奖杯", "trophyHidden": False, "trophyGroupId": "default"},
-                    {"trophyId": 1, "trophyType": "gold", "trophyName": "幕末英雄", "trophyDetail": "通关全部主线", "trophyHidden": True, "trophyGroupId": "default"},
-                    {"trophyId": 2, "trophyType": "bronze", "trophyName": "初出茅庐", "trophyDetail": "完成序章", "trophyHidden": False, "trophyGroupId": "default"},
+                    {"trophyId": 0, "trophyType": "platinum", "trophyName": "浪人崛起", "trophyDetail": "获得所有奖杯", "trophyHidden": False, "trophyGroupId": "default", "trophyIconUrl": "https://image.api.playstation.com/vulcan/ap/rnd/astro.png"},
+                    {"trophyId": 1, "trophyType": "gold", "trophyName": "幕末英雄", "trophyDetail": "通关全部主线", "trophyHidden": True, "trophyGroupId": "default", "trophyIconUrl": "https://image.api.playstation.com/vulcan/ap/rnd/astro.png"},
+                    {"trophyId": 2, "trophyType": "bronze", "trophyName": "初出茅庐", "trophyDetail": "完成序章", "trophyHidden": False, "trophyGroupId": "default", "trophyIconUrl": "https://image.api.playstation.com/vulcan/ap/rnd/astro.png"},
                 ]
             }
             return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
@@ -826,6 +829,21 @@ class TestLibrarySyncAndManual(unittest.TestCase):
         self.assertTrue(hidden_item["hidden"])
         self.assertEqual(hidden_item["description"], "达成群星时代结局")
         self.assertEqual(hidden_item["rarityPct"], 4.3)
+        self.assertTrue(hidden_item["iconProxyUrl"].startswith("/library-award-icons/steam%3A1245620/a3?v="))
+
+        # Verify award icon proxy enforces auth + immutable cache + ETag/304 + disk cache reuse
+        st, headers, _ = self.request("GET", hidden_item["iconProxyUrl"])
+        self.assertEqual(st, 303)
+        st, headers, _ = self.request("GET", hidden_item["iconProxyUrl"], cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        calls_after_icon = len(self.http_calls)
+        st, _, raw = self.request(
+            "GET", hidden_item["iconProxyUrl"], cookie=cookie, extra_headers={"If-None-Match": headers["ETag"]}
+        )
+        self.assertEqual(st, 304)
+        self.assertEqual(raw, b"")
+        self.assertEqual(len(self.http_calls), calls_after_icon)
 
         # Second call hits SQLite cache (zero extra Steam API calls)
         calls_before_cache = len(self.http_calls)
