@@ -13,6 +13,7 @@
     offlineBusy: false,
     offlineFlushing: false,
     offlineFlushQueued: false,
+    mobileOffline: { hasDownloaded: false, deviceCount: 0, gameIds: [], updatedAt: 0 },
     librarySummary: null,
     library: {
       loaded: false,
@@ -71,6 +72,8 @@
   const LS_OUTBOX = 'guide_offline_outbox_v1';
   const LS_OFFLINE_META = 'guide_offline_meta_v1';
   const LS_BOOTSTRAP_CACHE = 'guide_offline_bootstrap_v1';
+  const LS_OFFLINE_DEVICE_ID = 'guide_offline_device_id_v1';
+  const LS_MOBILE_OFFLINE_REPORTED = 'guide_mobile_offline_reported_v1';
 
   function readJsonLS(key, fallback) {
     try {
@@ -105,6 +108,95 @@
 
   function saveOfflineMeta(meta) {
     writeJsonLS(LS_OFFLINE_META, meta);
+  }
+
+  function isMobileClient() {
+    if (typeof navigator === 'undefined') return false;
+    if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+    const ua = String(navigator.userAgent || '');
+    if (/iPhone|iPad|iPod|Android|Mobile|HarmonyOS|Silk|Kindle/i.test(ua)) return true;
+    if (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints) > 1) return true;
+    return false;
+  }
+
+  function getOrCreateOfflineDeviceId() {
+    try {
+      const existing = localStorage.getItem(LS_OFFLINE_DEVICE_ID);
+      if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) return existing;
+      const generated = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+        ? `m_${crypto.randomUUID().replace(/-/g, '')}`
+        : `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+      localStorage.setItem(LS_OFFLINE_DEVICE_ID, generated);
+      return generated;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  let mobileOfflineReportSeq = 0;
+  let mobileOfflineReportCtrl = null;
+
+  function getLocalCachedGameIds() {
+    const meta = getOfflineMeta();
+    if (!meta.shellCachedAt || !meta.games || typeof meta.games !== 'object') return [];
+    const activeIds = new Set((state.games || []).map((g) => g && g.id).filter(Boolean));
+    return Object.entries(meta.games)
+      .filter(([gid, entry]) => entry && entry.cachedAt && (!activeIds.size || activeIds.has(gid)))
+      .map(([gid]) => gid)
+      .sort();
+  }
+
+  function hasMobileOfflinePack() {
+    return !!(state.mobileOffline && state.mobileOffline.hasDownloaded);
+  }
+
+  // PC 端打开且服务端未记录任何移动端离线包时，不展示「离线有更新」提醒
+  function shouldSuppressOfflineStale() {
+    return !isMobileClient() && !hasMobileOfflinePack();
+  }
+
+  async function reportMobileOfflineStatus(hasPack, gameIds = []) {
+    if (!isMobileClient()) return;
+    const offlineNow = state.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+    if (offlineNow) return;
+    const deviceId = getOrCreateOfflineDeviceId();
+    if (!deviceId) return;
+    const ids = hasPack ? Array.from(new Set((gameIds || []).filter(Boolean))).sort() : [];
+    if (hasPack && !ids.length) return;
+    const seq = ++mobileOfflineReportSeq;
+    if (mobileOfflineReportCtrl) {
+      mobileOfflineReportCtrl.abort();
+      mobileOfflineReportCtrl = null;
+    }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    mobileOfflineReportCtrl = ctrl;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 2000) : null;
+    try {
+      const res = await fetch('/api/offline/mobile-status', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId, hasPack: !!hasPack, gameIds: ids }),
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      if (seq !== mobileOfflineReportSeq || !res.ok) return;
+      const data = await res.json();
+      if (seq !== mobileOfflineReportSeq) return;
+      if (data && data.mobileOffline && typeof data.mobileOffline === 'object') {
+        state.mobileOffline = data.mobileOffline;
+      }
+      try {
+        if (hasPack) {
+          localStorage.setItem(LS_MOBILE_OFFLINE_REPORTED, JSON.stringify(ids));
+        } else {
+          localStorage.removeItem(LS_MOBILE_OFFLINE_REPORTED);
+        }
+      } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (mobileOfflineReportCtrl === ctrl) mobileOfflineReportCtrl = null;
+    }
   }
 
   function getTotalPendingCount() {
@@ -200,6 +292,7 @@
     writeJsonLS(LS_BOOTSTRAP_CACHE, {
       games: state.games,
       librarySummary: state.librarySummary || null,
+      mobileOffline: state.mobileOffline || null,
       savedAt: Date.now(),
     });
   }
@@ -706,7 +799,7 @@
 
       const offCounts = getOfflineReadyCounts();
       const allOffReady = offCounts.total > 0 && offCounts.ready === offCounts.total;
-      const hasOffStale = offCounts.stale > 0;
+      const hasOffStale = !shouldSuppressOfflineStale() && offCounts.stale > 0;
       const offBtnLabel = allOffReady
         ? '离线手札 · 已就绪'
         : (hasOffStale ? '离线手札 · 有更新' : '离线手札包');
@@ -827,9 +920,10 @@
         ? `<video class="game-cover-video" data-src="${escapeHtml(coverVideoUrl)}" muted loop playsinline preload="none" aria-hidden="true"></video>`
         : '';
       const offSt = getGameOfflineStatus(game);
+      const showOffStale = offSt.status === 'stale' && !shouldSuppressOfflineStale();
       const offBadgeHtml = offSt.status === 'ready'
         ? '<span class="cover-chip cover-chip-offline" title="已缓存离线包，飞行模式可直接阅读">✓ 已离线</span>'
-        : (offSt.status === 'stale'
+        : (showOffStale
             ? '<span class="cover-chip cover-chip-offline is-stale" title="攻略有新内容，建议联网更新离线包">离线有更新</span>'
             : '');
 
@@ -990,12 +1084,13 @@
       : `${game.meta.platform || ''} · 已勾 ${comp.done}/${comp.total} 项 (${comp.pct}%)`;
 
     const offSt = getGameOfflineStatus(game);
+    const showOffStale = offSt.status === 'stale' && !shouldSuppressOfflineStale();
     const offBtnCls = offSt.status === 'ready'
       ? 'sidebar-offline-btn is-ready'
-      : (offSt.status === 'stale' ? 'sidebar-offline-btn is-stale' : 'sidebar-offline-btn');
+      : (showOffStale ? 'sidebar-offline-btn is-stale' : 'sidebar-offline-btn');
     const offBtnText = offSt.status === 'ready'
       ? '✓ 本攻略已离线就绪 · 管理'
-      : (offSt.status === 'stale' ? '离线包有新内容 · 点此更新' : '下载本攻略离线包（登机可用）');
+      : (showOffStale ? '离线包有新内容 · 点此更新' : '下载本攻略离线包（登机可用）');
 
     $('sidebar-game-info').innerHTML = `
       <h2>${escapeHtml(game.meta.title)}</h2>
@@ -4423,6 +4518,7 @@
       }
 
       saveOfflineMeta(meta);
+      await reportMobileOfflineStatus(true, getLocalCachedGameIds());
       saveBootstrapSnapshotLocal();
       updateProg(`全部 ${totalFiles} 项资源缓存完成！`);
       if (stEl) {
@@ -4460,6 +4556,7 @@
       localStorage.removeItem(LS_BOOTSTRAP_CACHE);
       if (!keepOutbox) localStorage.removeItem(LS_OUTBOX);
     } catch (_) {}
+    await reportMobileOfflineStatus(false, []);
     refreshSyncPill();
     renderHomeHeroMeta();
     renderHomeCards();
@@ -4506,15 +4603,20 @@
 
     if (listEl) {
       const games = state.games || [];
+      const suppressOffStale = shouldSuppressOfflineStale();
       listEl.innerHTML = games.map((g) => {
         const st = getGameOfflineStatus(g);
+        const showStale = st.status === 'stale' && !suppressOffStale;
         const mapsTotal = (g.publishedStages || []).reduce((sum, s) => sum + ((s.maps || []).length), 0);
-        const badgeCls = st.status === 'ready' ? 'offline-badge is-ready' : (st.status === 'stale' ? 'offline-badge is-stale' : 'offline-badge');
-        const badgeTxt = st.status === 'ready' ? '✓ 已离线就绪' : (st.status === 'stale' ? '有新内容可更新' : '未缓存');
+        const badgeCls = st.status === 'ready' ? 'offline-badge is-ready' : (showStale ? 'offline-badge is-stale' : 'offline-badge');
+        const badgeTxt = st.status === 'ready'
+          ? '✓ 已离线就绪'
+          : (showStale ? '有新内容可更新' : (st.status === 'stale' ? '已缓存' : '未缓存'));
         const detailMeta = st.entry
           ? `${(g.publishedStages || []).length} 阶段 · ${mapsTotal} 张路线图 · ${formatBytesShort(st.entry.bytes)} · 缓存于 ${formatRelativeTime(st.entry.cachedAt)}`
           : `${(g.publishedStages || []).length} 阶段 · ${mapsTotal} 张高清 WebP 路线图`;
-        const btnLabel = st.status === 'ready' ? '重新缓存' : (st.status === 'stale' ? '更新离线包' : '下载离线包');
+        const btnLabel = st.status === 'ready' ? '重新缓存' : (showStale ? '更新离线包' : (st.status === 'stale' ? '重新缓存' : '下载离线包'));
+        const primaryBtnCls = (st.status === 'none' || showStale) ? ' mini-btn-primary' : '';
         const isFocus = focusGameId && focusGameId === g.id;
         return `
           <div class="offline-game-row"${isFocus ? ' style="border-color:var(--primary);"' : ''}>
@@ -4525,7 +4627,7 @@
               </div>
               <span class="offline-game-meta">${escapeHtml(detailMeta)}</span>
             </div>
-            <button type="button" class="mini-btn${st.status !== 'ready' ? ' mini-btn-primary' : ''}" data-cache-game="${escapeHtml(g.id)}"${state.offlineBusy ? ' disabled' : ''}>${btnLabel}</button>
+            <button type="button" class="mini-btn${primaryBtnCls}" data-cache-game="${escapeHtml(g.id)}"${state.offlineBusy ? ' disabled' : ''}>${btnLabel}</button>
           </div>
         `;
       }).join('');
@@ -4584,6 +4686,9 @@
     }
 
     state.games = data.games || [];
+    state.mobileOffline = (data.mobileOffline && typeof data.mobileOffline === 'object')
+      ? data.mobileOffline
+      : { hasDownloaded: false, deviceCount: 0, gameIds: [], updatedAt: 0 };
     state.games.forEach((g) => applyOfflineOverlay(g));
     saveBootstrapSnapshotLocal();
     state.librarySummary = data.librarySummary || null;
@@ -4591,6 +4696,20 @@
       updateLibraryNavBadge(state.librarySummary.stats.total);
     }
     refreshSyncPill();
+
+    if (!state.isOffline && isMobileClient()) {
+      const cachedIds = getLocalCachedGameIds();
+      let reportedRaw = null;
+      try { reportedRaw = localStorage.getItem(LS_MOBILE_OFFLINE_REPORTED); } catch (_) {}
+      if (cachedIds.length > 0) {
+        const cachedSig = JSON.stringify(cachedIds);
+        if (!hasMobileOfflinePack() || reportedRaw !== cachedSig) {
+          reportMobileOfflineStatus(true, cachedIds);
+        }
+      } else if (reportedRaw) {
+        reportMobileOfflineStatus(false, []);
+      }
+    }
 
     if (!state.isOffline && hasPendingOutbox()) {
       flushAllOfflineOutboxes();

@@ -2138,5 +2138,191 @@ class TestGeminiAssistantSuite(unittest.TestCase):
         self.assertIn("待复核", dr["disclaimer"] + dr["markdown"])
 
 
+class MobileOfflineStatusTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        root = Path(self.tmpdir.name)
+        self.app = GuideApp(
+            root_dir=ROOT,
+            data_dir=root / "data",
+            secure_cookie=False,
+            initial_passcode="offline-pass-1234",
+        )
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.app.close()
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmpdir.cleanup()
+
+    def request(self, method: str, path: str, body=None, cookie: str | None = None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = {}
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if cookie:
+            headers["Cookie"] = cookie
+        conn.request(method, path, body=payload, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        resp_headers = dict(resp.getheaders())
+        conn.close()
+        return resp.status, resp_headers, raw
+
+    def _login(self) -> str:
+        st, headers, _ = self.request("POST", "/api/login", {"passcode": "offline-pass-1234"})
+        self.assertEqual(st, 200)
+        return headers["Set-Cookie"].split(";", 1)[0]
+
+    def test_mobile_offline_state_lifecycle_and_validation(self) -> None:
+        # Unauthenticated request rejected
+        st, _, _ = self.request(
+            "POST",
+            "/api/offline/mobile-status",
+            {"deviceId": "m_device_alpha1", "hasPack": True, "gameIds": ["oot-switch2"]},
+        )
+        self.assertEqual(st, 401)
+
+        cookie = self._login()
+
+        # Default bootstrap reports no mobile offline pack downloaded
+        st, _, raw = self.request("GET", "/api/bootstrap", cookie=cookie)
+        self.assertEqual(st, 200)
+        boot = json.loads(raw)
+        self.assertEqual(boot["mobileOffline"]["hasDownloaded"], False)
+        self.assertEqual(boot["mobileOffline"]["deviceCount"], 0)
+        self.assertEqual(boot["mobileOffline"]["gameIds"], [])
+
+        # Input validation
+        for bad in (
+            {"deviceId": "short", "hasPack": True, "gameIds": ["oot-switch2"]},
+            {"deviceId": "m_device_alpha1", "hasPack": "yes", "gameIds": ["oot-switch2"]},
+            {"deviceId": "m_device_alpha1", "hasPack": True, "gameIds": []},
+            {"deviceId": "m_device_alpha1", "hasPack": True, "gameIds": ["nonexistent-game"]},
+        ):
+            st, _, _ = self.request("POST", "/api/offline/mobile-status", bad, cookie=cookie)
+            self.assertEqual(st, 400)
+
+        # Device A downloads oot-switch2
+        st, _, raw = self.request(
+            "POST",
+            "/api/offline/mobile-status",
+            {"deviceId": "m_device_alpha1", "hasPack": True, "gameIds": ["oot-switch2", "unknown-ignored"]},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_a = json.loads(raw)
+        self.assertTrue(res_a["ok"])
+        self.assertEqual(res_a["mobileOffline"]["hasDownloaded"], True)
+        self.assertEqual(res_a["mobileOffline"]["deviceCount"], 1)
+        self.assertEqual(res_a["mobileOffline"]["gameIds"], ["oot-switch2"])
+
+        # Device B downloads p5r
+        st, _, raw = self.request(
+            "POST",
+            "/api/offline/mobile-status",
+            {"deviceId": "m_device_bravo2", "hasPack": True, "gameIds": ["p5r"]},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_b = json.loads(raw)
+        self.assertEqual(res_b["mobileOffline"]["deviceCount"], 2)
+        self.assertEqual(res_b["mobileOffline"]["gameIds"], ["oot-switch2", "p5r"])
+
+        # Bootstrap reflects aggregated mobile offline state
+        st, _, raw = self.request("GET", "/api/bootstrap", cookie=cookie)
+        self.assertEqual(st, 200)
+        boot2 = json.loads(raw)
+        self.assertTrue(boot2["mobileOffline"]["hasDownloaded"])
+        self.assertEqual(boot2["mobileOffline"]["deviceCount"], 2)
+        self.assertEqual(boot2["mobileOffline"]["gameIds"], ["oot-switch2", "p5r"])
+
+        # Progress export must remain unaffected by mobile_offline_state metadata
+        st, _, raw = self.request("GET", "/api/export", cookie=cookie)
+        self.assertEqual(st, 200)
+        exported = json.loads(raw)
+        self.assertNotIn("mobile_offline_state", exported.get("games", {}))
+
+        # Clearing Device A keeps Device B intact
+        st, _, raw = self.request(
+            "POST",
+            "/api/offline/mobile-status",
+            {"deviceId": "m_device_alpha1", "hasPack": False, "gameIds": []},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        after_a = json.loads(raw)["mobileOffline"]
+        self.assertTrue(after_a["hasDownloaded"])
+        self.assertEqual(after_a["deviceCount"], 1)
+        self.assertEqual(after_a["gameIds"], ["p5r"])
+
+        # Clearing Device B drops hasDownloaded back to False
+        st, _, raw = self.request(
+            "POST",
+            "/api/offline/mobile-status",
+            {"deviceId": "m_device_bravo2", "hasPack": False, "gameIds": []},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        after_b = json.loads(raw)["mobileOffline"]
+        self.assertFalse(after_b["hasDownloaded"])
+        self.assertEqual(after_b["deviceCount"], 0)
+        self.assertEqual(after_b["gameIds"], [])
+
+        # Clearing an unknown device is a no-op (no unnecessary write)
+        st, _, raw = self.request(
+            "POST",
+            "/api/offline/mobile-status",
+            {"deviceId": "m_device_missing", "hasPack": False, "gameIds": []},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertFalse(json.loads(raw)["mobileOffline"]["hasDownloaded"])
+
+        # Reject oversized gameIds lists (>200)
+        st, _, _ = self.request(
+            "POST",
+            "/api/offline/mobile-status",
+            {"deviceId": "m_device_alpha1", "hasPack": True, "gameIds": ["oot-switch2"] * 201},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 400)
+
+        # Corrupted user_meta JSON fails closed and self-heals on next update
+        with self.app.db._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_meta (meta_key, meta_value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(meta_key) DO UPDATE SET meta_value = excluded.meta_value, updated_at = excluded.updated_at
+                """,
+                ("mobile_offline_state", "{not-json", 1),
+            )
+        st, _, raw = self.request("GET", "/api/bootstrap", cookie=cookie)
+        self.assertEqual(st, 200)
+        corrupted = json.loads(raw)["mobileOffline"]
+        self.assertFalse(corrupted["hasDownloaded"])
+        self.assertEqual(corrupted["deviceCount"], 0)
+
+        # Cap device registry at 16 most recent entries
+        for i in range(18):
+            st, _, raw = self.request(
+                "POST",
+                "/api/offline/mobile-status",
+                {"deviceId": f"m_device_cap_{i:02d}", "hasPack": True, "gameIds": ["oot-switch2"]},
+                cookie=cookie,
+            )
+            self.assertEqual(st, 200)
+        capped = json.loads(raw)["mobileOffline"]
+        self.assertTrue(capped["hasDownloaded"])
+        self.assertEqual(capped["deviceCount"], 16)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

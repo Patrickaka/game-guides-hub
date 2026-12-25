@@ -49,6 +49,9 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 SAFE_STAGE_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
 SAFE_ITEM_RE = re.compile(r"^[a-zA-Z0-9_.:-]{1,96}$")
+SAFE_DEVICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
+MOBILE_OFFLINE_META_KEY = "mobile_offline_state"
+MAX_MOBILE_OFFLINE_DEVICES = 16
 
 SESSION_TTL_SECONDS = 30 * 24 * 3600  # 30 days persistent login
 PBKDF2_ITERATIONS = 260_000
@@ -293,6 +296,112 @@ class ProgressDB:
                 (f"last_stage:{game_id}",),
             ).fetchone()
             return row["meta_value"] if row else None
+
+    @staticmethod
+    def _summarize_mobile_offline_devices(devices: dict[str, Any]) -> dict[str, Any]:
+        game_ids: set[str] = set()
+        max_ts = 0
+        valid_count = 0
+        for entry in devices.values():
+            if not isinstance(entry, dict):
+                continue
+            valid_count += 1
+            raw_ids = entry.get("gameIds")
+            if isinstance(raw_ids, list):
+                for gid in raw_ids:
+                    if isinstance(gid, str) and SAFE_SLUG_RE.match(gid):
+                        game_ids.add(gid)
+            ts = entry.get("updatedAt")
+            if isinstance(ts, int) and ts > max_ts:
+                max_ts = ts
+        return {
+            "hasDownloaded": valid_count > 0,
+            "deviceCount": valid_count,
+            "gameIds": sorted(game_ids),
+            "updatedAt": max_ts,
+        }
+
+    @staticmethod
+    def _parse_mobile_offline_devices(raw_value: str | None) -> dict[str, dict[str, Any]]:
+        if not raw_value:
+            return {}
+        try:
+            parsed = json.loads(raw_value)
+        except Exception:
+            return {}
+        raw_devices = parsed.get("devices") if isinstance(parsed, dict) else None
+        if not isinstance(raw_devices, dict):
+            return {}
+        devices: dict[str, dict[str, Any]] = {}
+        for dev_id, entry in raw_devices.items():
+            if not isinstance(dev_id, str) or not SAFE_DEVICE_ID_RE.match(dev_id):
+                continue
+            if not isinstance(entry, dict):
+                continue
+            raw_ids = entry.get("gameIds")
+            clean_ids = sorted(
+                {gid for gid in raw_ids if isinstance(gid, str) and SAFE_SLUG_RE.match(gid)}
+            ) if isinstance(raw_ids, list) else []
+            ts = entry.get("updatedAt")
+            devices[dev_id] = {
+                "gameIds": clean_ids,
+                "updatedAt": int(ts) if isinstance(ts, int) else 0,
+            }
+        return devices
+
+    def get_mobile_offline_state(self) -> dict[str, Any]:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT meta_value FROM user_meta WHERE meta_key = ?",
+                (MOBILE_OFFLINE_META_KEY,),
+            ).fetchone()
+            devices = self._parse_mobile_offline_devices(row["meta_value"] if row else None)
+            return self._summarize_mobile_offline_devices(devices)
+
+    def update_mobile_offline_device(
+        self,
+        device_id: str,
+        has_pack: bool,
+        game_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        ts = now_ms()
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT meta_value FROM user_meta WHERE meta_key = ?",
+                (MOBILE_OFFLINE_META_KEY,),
+            ).fetchone()
+            devices = self._parse_mobile_offline_devices(row["meta_value"] if row else None)
+            if has_pack:
+                clean_ids = sorted(
+                    {gid for gid in (game_ids or []) if isinstance(gid, str) and SAFE_SLUG_RE.match(gid)}
+                )
+                devices[device_id] = {"gameIds": clean_ids, "updatedAt": ts}
+                if len(devices) > MAX_MOBILE_OFFLINE_DEVICES:
+                    ranked = sorted(
+                        devices.items(),
+                        key=lambda kv: kv[1].get("updatedAt", 0),
+                        reverse=True,
+                    )[:MAX_MOBILE_OFFLINE_DEVICES]
+                    devices = dict(ranked)
+            else:
+                if device_id not in devices:
+                    return self._summarize_mobile_offline_devices(devices)
+                devices.pop(device_id, None)
+            conn.execute(
+                """
+                INSERT INTO user_meta (meta_key, meta_value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(meta_key) DO UPDATE SET
+                    meta_value = excluded.meta_value,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    MOBILE_OFFLINE_META_KEY,
+                    json.dumps({"devices": devices}, ensure_ascii=False),
+                    ts,
+                ),
+            )
+            return self._summarize_mobile_offline_devices(devices)
 
     def update_items(
         self,
@@ -1020,6 +1129,7 @@ def make_handler(app: GuideApp):
                             "syncState": lib_snap["syncState"],
                         },
                         "aiConfigured": app.is_ai_configured(),
+                        "mobileOffline": app.db.get_mobile_offline_state(),
                         "serverTime": now_ms(),
                     },
                 )
@@ -1217,6 +1327,38 @@ def make_handler(app: GuideApp):
 
             if not self._is_authenticated():
                 self._send_unauthorized()
+                return
+
+            if path == "/api/offline/mobile-status":
+                body = self._read_json_body()
+                if not isinstance(body, dict):
+                    self._send_json(400, {"error": "invalid_json"})
+                    return
+                device_id = body.get("deviceId")
+                has_pack = body.get("hasPack")
+                if not isinstance(device_id, str) or not SAFE_DEVICE_ID_RE.match(device_id):
+                    self._send_json(400, {"error": "invalid_device_id"})
+                    return
+                if not isinstance(has_pack, bool):
+                    self._send_json(400, {"error": "invalid_has_pack"})
+                    return
+                raw_gids = body.get("gameIds", [])
+                if not isinstance(raw_gids, list) or len(raw_gids) > 200:
+                    self._send_json(400, {"error": "invalid_game_ids"})
+                    return
+                valid_gids = [
+                    gid for gid in raw_gids
+                    if isinstance(gid, str) and SAFE_SLUG_RE.match(gid) and app.content.get_game(gid)
+                ]
+                if has_pack and not valid_gids:
+                    self._send_json(400, {"error": "empty_game_ids"})
+                    return
+                summary = app.db.update_mobile_offline_device(
+                    device_id,
+                    has_pack=has_pack,
+                    game_ids=valid_gids if has_pack else [],
+                )
+                self._send_json(200, {"ok": True, "mobileOffline": summary})
                 return
 
             m_prog = re.match(r"^/api/progress/([a-z0-9_-]+)$", path)
