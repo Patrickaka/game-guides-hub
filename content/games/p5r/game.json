@@ -12,6 +12,7 @@
     "ペルソナ5 ザ・ロイヤル"
   ],
   "cover": "cover.webp",
+  "coverVideo": "cover.mp4",
   "theme": "crimson",
   "metrics": [
     { "key": "palaces", "label": "殿堂通关", "total": 9, "base": 0 },

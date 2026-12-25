@@ -11,6 +11,7 @@
     "Ocarina of Time"
   ],
   "cover": "cover.webp",
+  "coverVideo": "cover.mp4",
   "theme": "emerald",
   "metrics": [
     { "key": "spiders", "label": "黄金骷髅蜘蛛", "total": 100, "base": 0 },

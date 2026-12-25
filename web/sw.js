@@ -144,11 +144,16 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   const p = url.pathname;
-  // Never intercept auth, sync writes, or library endpoints
+  // Never intercept auth, sync writes, video streams/range requests, or library endpoints
   if (
     p === '/login' ||
+    p === '/login-bg.webp' ||
+    p === '/login-bg.mp4' ||
     p === '/healthz' ||
     p === '/sw.js' ||
+    p.endsWith('.mp4') ||
+    p.endsWith('.webm') ||
+    request.headers.has('range') ||
     p.startsWith('/api/login') ||
     p.startsWith('/api/logout') ||
     p.startsWith('/api/progress/') ||

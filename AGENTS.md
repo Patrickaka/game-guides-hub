@@ -10,8 +10,10 @@ description: Patrickaka/game-guides-hub 仓库通用工程、缓存与发布护�
    - `python3 tests/test_server.py`
    - 若修改了 `web/app.js` 的 Markdown 渲染（含 `[[check:...]]` / `[[copy:...]]`）或 `mode: "versioned"` 逻辑，或向 `stages/*.json` 引入多行段落、嵌套列表等结构，须额外用 Node 实跑 `renderMarkdown` 渲染全部游戏全部阶段，确认零转义 HTML 标签、零未替换标记，且多版本指标/进度完全隔离无串扰。
 2. **地图资产与缓存不变量**：
-   - 攻略路线图统一采用 `1344×756` WebP（`quality=86, method=6`），存放于 `content/games/<game-slug>/assets/`，替换旧图后删除废弃 `.svg`/`.jpg`。
-   - 保持 `server/app.py` 中 `image/webp` MIME 显式注册、`?v=<hash>` 匹配时返回 `private, max-age=31536000, immutable`、未带/不匹配 `?v=` 时返回 `private, no-cache`，以及 `ETag`（兼容弱 ETag `W/`）/`Last-Modified` -> `304 Not Modified`。
+   - 地图路线图统一采用 `1344×756` WebP（`quality=86, method=6`），存放于 `content/games/<game-slug>/assets/`，替换旧图后删除废弃 `.svg`/`.jpg`。
+   - **新游戏动态封面标准**：首次新增游戏时，除 `assets/cover.webp` 外，默认通过 `tools/generate_cover_video.py`（`gflow video i2v --model veo-lite --aspect 16:9` 首尾同帧，消耗约 `5` 点每日免费 Flow 额度、不动月度池）自动生成无缝循环 `assets/cover.mp4`，并在 `game.json` 写入 `"coverVideo": "cover.mp4"`；完结章可选配 `celebrationVideo`，难点迷宫可选配 `maps[].video`。
+   - 保持 `server/app.py` 中 `image/webp`、`video/mp4`、`video/webm` MIME 显式注册与视频 `Range` (`206 Partial Content`) 支持、`?v=<hash>` 匹配时返回 `private, max-age=31536000, immutable`、未带/不匹配 `?v=` 时返回 `private, no-cache`，以及 `ETag`（兼容弱 ETag `W/`）/`Last-Modified` -> `304 Not Modified`。
+   - `web/sw.js` 不拦截 `.mp4`/`.webm` 或带 `Range` 头的请求，确保视频不挤占离线手札包空间。
    - 保持全站私有鉴权门禁；`index.html` 与 `/api/*` 维持 `no-store`，静态与地图资产仅允许 `private` 缓存。
    - 修订已有攻略阶段或为 `mode: "versioned"` 游戏追加新版本时，严禁更改或删除既有 `checklist` 条目的 `id`（长线游戏须按版本号做 ID 前缀隔离，如 `in_v30_*`），以免破坏线上 SQLite 勾选记录；新增游戏或新版本资产时同步补充 `tests/test_server.py` 断言。
    - 跨阶段迁移既有收集品时，须原样保留其既有 `id`（SQLite 以 `(game_id, item_id)` 存进度、不绑定阶段），并同步更新受影响阶段的序号文案、配套 `.webp` 路线图、`references/` 进度档案与 `tests/test_server.py` 阶段条数断言。

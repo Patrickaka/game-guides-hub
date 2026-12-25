@@ -190,7 +190,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(st, 304)
         self.assertEqual(raw, b"")
 
-        # 5c. Game cover WebP assets get immutable cache & 304
+        # 5c. Game cover WebP & coverVideo MP4 assets get immutable cache, Range 206 & 304
         for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r)):
             curl = f"/content/{gid}/assets/{gobj['cover']['file']}?v={gobj['cover']['hash']}"
             st, headers, raw = self.request("GET", curl, cookie=cookie_a)
@@ -202,6 +202,31 @@ class TestGuideServer(unittest.TestCase):
             st, _, raw = self.request("GET", curl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
             self.assertEqual(st, 304)
             self.assertEqual(raw, b"")
+            self.assertEqual(gobj["coverVideo"]["file"], "cover.mp4")
+            self.assertTrue(gobj["coverVideo"].get("hash"))
+            vurl = f"/content/{gid}/assets/{gobj['coverVideo']['file']}?v={gobj['coverVideo']['hash']}"
+            st, vheaders, vraw = self.request("GET", vurl, cookie=cookie_a, extra_headers={"Range": "bytes=0-1023"})
+            self.assertEqual(st, 206)
+            self.assertEqual(vheaders.get("Content-Type"), "video/mp4")
+            self.assertEqual(vheaders.get("Accept-Ranges"), "bytes")
+            self.assertTrue(vheaders.get("Content-Range", "").startswith("bytes 0-1023/"))
+            self.assertEqual(len(vraw), 1024)
+            self.assertEqual(vheaders.get("Cache-Control"), "private, max-age=31536000, immutable")
+            st, _, vraw304 = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": vheaders["ETag"]})
+            self.assertEqual(st, 304)
+            self.assertEqual(vraw304, b"")
+
+        # 5d. Login decorative background allowlist works unauthenticated; private static stays gated
+        st, lheaders, lraw = self.request("GET", "/login")
+        self.assertEqual(st, 200)
+        self.assertIn(b"/login-bg.mp4?v=", lraw)
+        self.assertIn(b"/login-bg.webp?v=", lraw)
+        st, lvh, lvraw = self.request("GET", "/login-bg.mp4", extra_headers={"Range": "bytes=0-255"})
+        self.assertEqual(st, 206)
+        self.assertEqual(lvh.get("Content-Type"), "video/mp4")
+        self.assertEqual(len(lvraw), 256)
+        st, _, _ = self.request("GET", "/static/home-hero.mp4")
+        self.assertEqual(st, 303)
         st, headers, _ = self.request("GET", "/static/app.js", cookie=cookie_a)
         self.assertEqual(st, 200)
         self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
@@ -308,6 +333,12 @@ class TestGuideServer(unittest.TestCase):
             for idx, expected_file in enumerate(expected_files):
                 self.assertEqual(s_obj["stage"]["maps"][idx]["file"], expected_file)
                 self.assertTrue(s_obj["stage"]["maps"][idx].get("hash"))
+            if sid == "11":
+                self.assertEqual(s_obj["stage"]["maps"][1].get("video"), "stage11-map2.mp4")
+                self.assertTrue(s_obj["stage"]["maps"][1].get("videoHash"))
+            if sid == "17":
+                self.assertEqual(s_obj["stage"]["celebrationVideo"]["file"], "stage17-celebrate.mp4")
+                self.assertTrue(s_obj["stage"]["celebrationVideo"].get("hash"))
 
         # Versioned URL gets 1-year private immutable cache + ETag + 304
         ver_url = f"/content/oot-switch2/assets/{s2_map1['file']}?v={s2_map1['hash']}"

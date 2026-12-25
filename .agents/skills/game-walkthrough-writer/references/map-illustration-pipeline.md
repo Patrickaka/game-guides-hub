@@ -123,3 +123,5 @@ AI 图像生成的小号中文字（约 12–16px）常见笔画粘连或错字�
 4. **自动兜底与测试联动**：
    - 若某款草稿游戏暂未生成 `cover.webp`，首页前端会自动回退借用该游戏首篇已上线攻略的第 1 张路线图作为临时封面，无图时回退为对应 `theme` 渐变底色。
    - 正式配置 `"cover": "cover.webp"` 后，`tests/check_content.py` 会自动校验文件存在，`server/app.py` 会自动注入内容哈希 `?v=<hash>` 并启用 `private, max-age=31536000, immutable` 缓存；同时须在 `tests/test_server.py` 补齐该游戏 `cover.webp` 的加载与 `304` 断言。
+   - **配套无缝循环动态封面（`assets/cover.mp4`）**：完成 `cover.webp` 后，默认运行 `uv run --python 3.13 --with pillow python tools/generate_cover_video.py <game-slug> --prompt "..."`（使用 `gflow video i2v --model veo-lite --aspect 16:9` 首尾同帧，约耗 `5` 点每日免费 Flow 额度），并在 `game.json` 写入 `"coverVideo": "cover.mp4"`（桌面端悬停播放、移动端省流量保持静态图）。
+   - **可选动态巡礼与毕业短片**：难点迷宫可在 `stages/<NN>.json` 的 `maps[]` 项内附 `"video": "stageXX-mapY.mp4"`（前端自动显示「▶ 动态巡礼」切换胶囊）；完结章可附 `"celebrationVideo": {"file": "...", "poster": "...", "title": "...", "badge": "...", "caption": "..."}`；站外攻略短视频分镜与 SRT 字幕可随时用 `tools/make_short_script.py <game-slug> <stage-id> --out-dir <dir>` 一键导出。

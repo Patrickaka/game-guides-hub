@@ -265,6 +265,42 @@
     return mapObj.hash ? `${base}?v=${encodeURIComponent(mapObj.hash)}` : base;
   }
 
+  function mapVideoUrl(gameId, mapObj) {
+    if (!mapObj || !mapObj.video) return '';
+    const base = `/content/${encodeURIComponent(gameId)}/assets/${encodeURIComponent(mapObj.video)}`;
+    return mapObj.videoHash ? `${base}?v=${encodeURIComponent(mapObj.videoHash)}` : base;
+  }
+
+  function canAutoPlayAmbientVideo() {
+    if (window.innerWidth < 768) return false;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    if (navigator.connection && navigator.connection.saveData) return false;
+    return true;
+  }
+
+  function initHeroAmbientVideo() {
+    const vid = $('hero-art-video');
+    if (!vid) return;
+    if (!canAutoPlayAmbientVideo()) {
+      vid.pause();
+      vid.classList.remove('is-playing');
+      return;
+    }
+    const src = vid.getAttribute('data-src');
+    if (!src) return;
+    if (!vid.getAttribute('src')) {
+      vid.src = src;
+    }
+    const playNow = () => {
+      vid.play().then(() => vid.classList.add('is-playing')).catch(() => {});
+    };
+    if (vid.readyState >= 2) {
+      playNow();
+    } else {
+      vid.addEventListener('canplay', playNow, { once: true });
+    }
+  }
+
   function preloadImage(url) {
     if (!url || preloadedImageUrls.has(url)) return;
     preloadedImageUrls.add(url);
@@ -783,8 +819,12 @@
       }
 
       const kpiClass = metrics.length === 4 || metrics.length === 2 ? 'kpi-strip kpi-cols-2' : 'kpi-strip';
+      const coverVideoUrl = (game.coverVideo && game.coverVideo.file) ? mapAssetUrl(game.id, game.coverVideo) : '';
       const coverImgHtml = coverUrl
         ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(game.meta.title)} 封面插画" width="1344" height="756" decoding="async" />`
+        : '';
+      const coverVideoHtml = coverVideoUrl
+        ? `<video class="game-cover-video" data-src="${escapeHtml(coverVideoUrl)}" muted loop playsinline preload="none" aria-hidden="true"></video>`
         : '';
       const offSt = getGameOfflineStatus(game);
       const offBadgeHtml = offSt.status === 'ready'
@@ -796,6 +836,7 @@
       card.innerHTML = `
         <div class="game-cover">
           ${coverImgHtml}
+          ${coverVideoHtml}
           <div class="cover-top-bar">
             <div class="lib-chip-row">
               ${topLeftChip}
@@ -841,16 +882,39 @@
       const handleOpen = () => {
         openGame(game.id, getDefaultTargetStage(game));
       };
+      const playCardVideo = () => {
+        if (!canAutoPlayAmbientVideo()) return;
+        const cv = card.querySelector('video.game-cover-video');
+        if (!cv) return;
+        const vsrc = cv.getAttribute('data-src');
+        if (!vsrc) return;
+        if (!cv.getAttribute('src')) cv.src = vsrc;
+        cv.play().then(() => cv.classList.add('is-playing')).catch(() => {});
+      };
+      const stopCardVideo = () => {
+        const cv = card.querySelector('video.game-cover-video');
+        if (!cv) return;
+        cv.classList.remove('is-playing');
+        cv.pause();
+      };
       card.addEventListener('pointerenter', (e) => {
         if (e.pointerType === 'touch') return;
         setHomeAmbient(cardTheme, coverUrl);
+        playCardVideo();
       });
       card.addEventListener('pointerleave', (e) => {
         if (e.pointerType === 'touch') return;
+        stopCardVideo();
         scheduleHomeAmbientReset();
       });
-      card.addEventListener('focus', () => setHomeAmbient(cardTheme, coverUrl));
-      card.addEventListener('blur', scheduleHomeAmbientReset);
+      card.addEventListener('focus', () => {
+        setHomeAmbient(cardTheme, coverUrl);
+        playCardVideo();
+      });
+      card.addEventListener('blur', () => {
+        stopCardVideo();
+        scheduleHomeAmbientReset();
+      });
       card.addEventListener('click', handleOpen);
       card.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -908,6 +972,7 @@
     renderHomeHeroMeta();
     renderHomeFilters();
     renderHomeCards();
+    initHeroAmbientVideo();
   }
 
   function renderSidebar() {
@@ -1073,6 +1138,7 @@
     if (state.activeMapIdx >= maps.length) state.activeMapIdx = 0;
     const activeMap = maps[state.activeMapIdx];
 
+    const activeMapVideo = mapVideoUrl(game.id, activeMap);
     const mapsHtml = maps.length ? `
       <section class="maps-block">
         <div class="maps-head">
@@ -1087,11 +1153,28 @@
         </div>
         <div id="map-frame" class="map-frame">
           <img id="active-map-img" src="${escapeHtml(mapAssetUrl(game.id, activeMap))}" alt="${escapeHtml(activeMap.title)}" width="1344" height="756" decoding="async" fetchpriority="high" />
+          <button id="btn-map-tour" type="button" class="map-tour-btn${activeMapVideo ? '' : ' hidden'}" aria-pressed="false">▶ 动态巡礼</button>
         </div>
         <div class="map-caption">
           <span id="map-caption-text">${escapeHtml(activeMap.caption || '')}</span>
           <span>点击图片可全屏放大</span>
         </div>
+      </section>
+    ` : '';
+
+    const cel = stage.celebrationVideo;
+    const celVideoUrl = (cel && cel.file) ? mapAssetUrl(game.id, cel) : '';
+    const celPosterUrl = (cel && cel.poster) ? mapAssetUrl(game.id, { file: cel.poster, hash: cel.posterHash }) : '';
+    const celebrationHtml = celVideoUrl ? `
+      <section class="celebration-card">
+        <div class="celebration-head">
+          <strong>${escapeHtml(cel.title || '100% 毕业纪念短片')}</strong>
+          <span>${escapeHtml(cel.badge || 'Flow 动态纪念')}</span>
+        </div>
+        <div class="celebration-frame">
+          <video src="${escapeHtml(celVideoUrl)}"${celPosterUrl ? ` poster="${escapeHtml(celPosterUrl)}"` : ''} controls muted loop playsinline preload="metadata"></video>
+        </div>
+        ${cel.caption ? `<p class="stage-end-note" style="margin-top:10px;padding-top:10px;">${escapeHtml(cel.caption)}</p>` : ''}
       </section>
     ` : '';
 
@@ -1138,6 +1221,8 @@
         <div class="overview-grid">${overviewHtml}</div>
         ${stage.endPoint ? `<p class="stage-end-note"><strong>${escapeHtml(endNoteLabel)}</strong>${escapeHtml(stage.endPoint)}</p>` : ''}
       </section>
+
+      ${celebrationHtml}
 
       ${mapsHtml}
 
@@ -1190,12 +1275,28 @@
       ${nextHtml}
     `;
 
-    // Bind map tabs (swap in place without rebuilding the article DOM) & lightbox
+    // Bind map tabs (swap in place without rebuilding the article DOM), optional tour video toggle, & lightbox
+    const mapFrame = $('map-frame');
+    const tourBtn = $('btn-map-tour');
+    const clearTourVideo = () => {
+      if (!mapFrame) return;
+      const oldVid = mapFrame.querySelector('video.map-tour-video');
+      if (oldVid) {
+        oldVid.pause();
+        oldVid.remove();
+      }
+      if (tourBtn) {
+        tourBtn.classList.remove('is-active');
+        tourBtn.setAttribute('aria-pressed', 'false');
+        tourBtn.textContent = '▶ 动态巡礼';
+      }
+    };
     const tabBtns = article.querySelectorAll('[data-map-idx]');
     tabBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-map-idx'));
         if (idx === state.activeMapIdx || !maps[idx]) return;
+        clearTourVideo();
         state.activeMapIdx = idx;
         const m = maps[idx];
         tabBtns.forEach((b) => b.classList.toggle('active', Number(b.getAttribute('data-map-idx')) === idx));
@@ -1206,9 +1307,38 @@
         }
         const capEl = $('map-caption-text');
         if (capEl) capEl.textContent = m.caption || '';
+        if (tourBtn) {
+          tourBtn.classList.toggle('hidden', !mapVideoUrl(game.id, m));
+        }
       });
     });
-    const mapFrame = $('map-frame');
+    if (tourBtn && mapFrame) {
+      tourBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const existing = mapFrame.querySelector('video.map-tour-video');
+        if (existing) {
+          clearTourVideo();
+          return;
+        }
+        const m = maps[state.activeMapIdx];
+        const vurl = mapVideoUrl(game.id, m);
+        if (!vurl) return;
+        const vid = document.createElement('video');
+        vid.className = 'map-tour-video';
+        vid.src = vurl;
+        vid.poster = mapAssetUrl(game.id, m);
+        vid.muted = true;
+        vid.loop = true;
+        vid.playsInline = true;
+        vid.autoplay = true;
+        vid.addEventListener('click', (ev) => ev.stopPropagation());
+        mapFrame.insertBefore(vid, tourBtn);
+        vid.play().catch(() => {});
+        tourBtn.classList.add('is-active');
+        tourBtn.setAttribute('aria-pressed', 'true');
+        tourBtn.textContent = '■ 静态原图';
+      });
+    }
     if (mapFrame && maps.length) {
       mapFrame.addEventListener('click', () => {
         const m = maps[state.activeMapIdx];

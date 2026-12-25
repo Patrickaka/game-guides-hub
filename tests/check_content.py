@@ -33,6 +33,11 @@ def main() -> None:
             cover_path = gdir / "assets" / cover_file
             if not cover_path.is_file():
                 raise SystemExit(f"{gdir.name}/game.json: missing cover asset {cover_file}")
+        cover_video = meta.get("coverVideo")
+        if cover_video:
+            cv_path = gdir / "assets" / cover_video
+            if not cv_path.is_file():
+                raise SystemExit(f"{gdir.name}/game.json: missing coverVideo asset {cover_video}")
         seen_ids: set[str] = set()
         for sf in sorted((gdir / "stages").glob("*.json")):
             stage = json.loads(sf.read_text(encoding="utf-8"))
@@ -52,6 +57,15 @@ def main() -> None:
                 asset = gdir / "assets" / m["file"]
                 if not asset.is_file():
                     raise SystemExit(f"{gdir.name}/{sf.name}: missing map asset {m['file']}")
+                if m.get("video"):
+                    vasset = gdir / "assets" / m["video"]
+                    if not vasset.is_file():
+                        raise SystemExit(f"{gdir.name}/{sf.name}: missing map video asset {m['video']}")
+            cel = stage.get("celebrationVideo")
+            if isinstance(cel, dict) and cel.get("file"):
+                casset = gdir / "assets" / cel["file"]
+                if not casset.is_file():
+                    raise SystemExit(f"{gdir.name}/{sf.name}: missing celebrationVideo asset {cel['file']}")
             print(f"[OK] {gdir.name}/stages/{sf.name}: {len(local_ids)} checklist items, {len(stage.get('maps', []))} maps")
 
     print(f"Content validation passed: {len(game_dirs)} game(s), {total_stages} stage(s), {total_items} checklist item(s).")

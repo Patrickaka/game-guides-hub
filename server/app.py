@@ -42,6 +42,8 @@ except ImportError:
 
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("image/avif", ".avif")
+mimetypes.add_type("video/mp4", ".mp4")
+mimetypes.add_type("video/webm", ".webm")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -434,6 +436,13 @@ class ContentRepository:
                 h = self.asset_hash(game_id, fname)
                 if h:
                     item["hash"] = h
+            vname = item.get("video")
+            if isinstance(vname, str) and vname:
+                vh = self.asset_hash(game_id, vname)
+                if vh:
+                    item["videoHash"] = vh
+                else:
+                    item.pop("video", None)
             enriched.append(item)
         return enriched
 
@@ -484,11 +493,19 @@ class ContentRepository:
                 ch = self.asset_hash(entry.name, cover_file)
                 if ch:
                     cover_info = {"file": cover_file, "hash": ch}
+            cover_video_info = None
+            cv_file = meta.get("coverVideo")
+            if not (isinstance(cv_file, str) and cv_file):
+                cv_file = "cover.mp4"
+            cvh = self.asset_hash(entry.name, cv_file)
+            if cvh:
+                cover_video_info = {"file": cv_file, "hash": cvh}
             result.append(
                 {
                     "id": entry.name,
                     "meta": meta,
                     "cover": cover_info,
+                    "coverVideo": cover_video_info,
                     "publishedStages": published_stages,
                     "allChecklist": [
                         {
@@ -520,6 +537,20 @@ class ContentRepository:
         out = dict(raw)
         if isinstance(raw.get("maps"), list):
             out["maps"] = self._enrich_maps(game_id, raw["maps"])
+        cel_vid = raw.get("celebrationVideo")
+        if isinstance(cel_vid, dict) and isinstance(cel_vid.get("file"), str):
+            vh = self.asset_hash(game_id, cel_vid["file"])
+            if vh:
+                cmeta = dict(cel_vid)
+                cmeta["hash"] = vh
+                pfile = cmeta.get("poster")
+                if isinstance(pfile, str) and pfile:
+                    ph = self.asset_hash(game_id, pfile)
+                    if ph:
+                        cmeta["posterHash"] = ph
+                out["celebrationVideo"] = cmeta
+            else:
+                out.pop("celebrationVideo", None)
         return out
 
     def resolve_asset(self, game_id: str, rel_name: str) -> Path | None:
@@ -704,6 +735,24 @@ def make_handler(app: GuideApp):
             self.send_header("Referrer-Policy", "same-origin")
             self.end_headers()
 
+        def _parse_byte_range(self, range_header: str, total_size: int) -> tuple[int, int] | None:
+            m = re.match(r"^bytes=(\d*)-(\d*)$", range_header.strip())
+            if not m or total_size <= 0:
+                return None
+            start_s, end_s = m.group(1), m.group(2)
+            if not start_s and not end_s:
+                return None
+            if start_s == "":
+                suffix = int(end_s)
+                if suffix <= 0:
+                    return None
+                return max(0, total_size - suffix), total_size - 1
+            start = int(start_s)
+            end = int(end_s) if end_s else total_size - 1
+            if start >= total_size or end < start:
+                return None
+            return start, min(end, total_size - 1)
+
         def _send_file(
             self,
             path: Path,
@@ -730,7 +779,36 @@ def make_handler(app: GuideApp):
                     self._send_not_modified(cache_control, etag, last_mod)
                     return
                 headers_out.extend([("ETag", etag), ("Last-Modified", last_mod)])
+            is_media = ctype.startswith("video/")
+            if is_media:
+                headers_out.append(("Accept-Ranges", "bytes"))
             data = path.read_bytes()
+            total = len(data)
+            range_hdr = self.headers.get("Range") if is_media else None
+            if range_hdr:
+                br = self._parse_byte_range(range_hdr, total)
+                if br is None:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{total}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                start, end = br
+                chunk = data[start:end + 1]
+                self.send_response(206)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                self.send_header("Cache-Control", cache_control)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "same-origin")
+                for k, v in headers_out:
+                    self.send_header(k, v)
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(chunk)
+                return
             self._send_bytes(
                 200,
                 data,
@@ -749,7 +827,7 @@ def make_handler(app: GuideApp):
 
         def _send_index_html(self) -> None:
             html = (app.web_dir / "index.html").read_text(encoding="utf-8")
-            for asset in ("styles.css", "ai.css", "app.js", "ai.js", "home-hero.webp", "icon-180.png"):
+            for asset in ("styles.css", "ai.css", "app.js", "ai.js", "home-hero.webp", "home-hero.mp4", "icon-180.png"):
                 p = app.web_dir / asset
                 if p.is_file():
                     h, _ = app.fingerprints.get(p)
@@ -784,7 +862,23 @@ def make_handler(app: GuideApp):
                 if self._is_authenticated():
                     self._send_redirect("/")
                     return
-                self._send_file(app.web_dir / "login.html")
+                html = (app.web_dir / "login.html").read_text(encoding="utf-8")
+                for asset in ("login-bg.webp", "login-bg.mp4"):
+                    p = app.web_dir / asset
+                    if p.is_file():
+                        h, _ = app.fingerprints.get(p)
+                        html = html.replace(f'"/{asset}"', f'"/{asset}?v={h}"')
+                self._send_bytes(200, html.encode("utf-8"), "text/html; charset=utf-8", cache_control="no-store")
+                return
+
+            # Narrow public allowlist strictly for decorative login-screen ambiance (no game/private data)
+            if path in ("/login-bg.webp", "/login-bg.mp4"):
+                target = (app.web_dir / path.lstrip("/")).resolve()
+                if not target.is_file():
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                req_v = qs.get("v", [None])[0]
+                self._send_cached_file(target, req_v)
                 return
 
             # Full-site private auth gate
@@ -908,6 +1002,7 @@ def make_handler(app: GuideApp):
                             "id": gid,
                             "meta": g["meta"],
                             "cover": g.get("cover"),
+                            "coverVideo": g.get("coverVideo"),
                             "publishedStages": g["publishedStages"],
                             "allChecklist": g["allChecklist"],
                             "checked": p.get("checked", {}),
@@ -1017,6 +1112,7 @@ def make_handler(app: GuideApp):
                         "id": gid,
                         "meta": g["meta"],
                         "cover": g.get("cover"),
+                        "coverVideo": g.get("coverVideo"),
                         "publishedStages": g["publishedStages"],
                         "allChecklist": g["allChecklist"],
                         "checked": checked,
