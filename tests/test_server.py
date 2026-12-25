@@ -336,6 +336,9 @@ class TestGuideServer(unittest.TestCase):
             if sid == "11":
                 self.assertEqual(s_obj["stage"]["maps"][1].get("video"), "stage11-map2.mp4")
                 self.assertTrue(s_obj["stage"]["maps"][1].get("videoHash"))
+            if sid == "16":
+                self.assertEqual(s_obj["stage"]["maps"][1].get("video"), "stage16-map2.mp4")
+                self.assertTrue(s_obj["stage"]["maps"][1].get("videoHash"))
             if sid == "17":
                 self.assertEqual(s_obj["stage"]["celebrationVideo"]["file"], "stage17-celebrate.mp4")
                 self.assertTrue(s_obj["stage"]["celebrationVideo"].get("hash"))
