@@ -6,6 +6,10 @@
     currentStageData: null,
     homeFilter: 'all',
     ambientResetTimer: null,
+    ambientToken: 0,
+    ambientSceneUrl: '',
+    ambientKey: '',
+    paletteCache: new Map(),
     flushTimer: null,
     pollTimer: null,
     activeMapIdx: 0,
@@ -714,15 +718,163 @@
     return m ? m[1] : String(title || '');
   }
 
-  function setHomeAmbient(theme, coverUrl) {
+  function hslToRgb(h, s, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+
+  function extractAmbientPalette(url) {
+    if (!url || typeof document === 'undefined') return Promise.resolve(null);
+    if (state.paletteCache.has(url)) return Promise.resolve(state.paletteCache.get(url));
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          const sz = 24;
+          canvas.width = sz;
+          canvas.height = sz;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(null);
+          ctx.drawImage(img, 0, 0, sz, sz);
+          const data = ctx.getImageData(0, 0, sz, sz).data;
+          const bins = new Array(12).fill(0).map(() => ({ w: 0, hCos: 0, hSin: 0, s: 0 }));
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] < 180) continue;
+            const r = data[i] / 255, g = data[i + 1] / 255, b = data[i + 2] / 255;
+            const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+            const l = (mx + mn) / 2;
+            if (l < 0.08 || l > 0.90) continue;
+            const d = mx - mn;
+            const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+            if (s < 0.14) continue;
+            let h = 0;
+            if (d !== 0) {
+              if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+              else if (mx === g) h = ((b - r) / d + 2) * 60;
+              else h = ((r - g) / d + 4) * 60;
+            }
+            const midWeight = 1 - Math.abs(l - 0.50) * 1.4;
+            const w = s * Math.max(0.25, midWeight);
+            const bi = Math.floor(h / 30) % 12;
+            const rad = (h * Math.PI) / 180;
+            bins[bi].w += w;
+            bins[bi].hCos += Math.cos(rad) * w;
+            bins[bi].hSin += Math.sin(rad) * w;
+            bins[bi].s += s * w;
+          }
+          const ranked = bins
+            .map((b, i) => ({ ...b, i }))
+            .filter((b) => b.w > 0.2)
+            .sort((a, b) => b.w - a.w);
+          if (!ranked.length) {
+            state.paletteCache.set(url, null);
+            return resolve(null);
+          }
+          const binHue = (b) => ((Math.atan2(b.hSin, b.hCos) * 180) / Math.PI + 360) % 360;
+          const h1 = binHue(ranked[0]);
+          const s1 = Math.max(0.42, Math.min(0.72, ranked[0].s / ranked[0].w));
+          const alt = ranked.find((b) => {
+            const diff = Math.abs(binHue(b) - h1);
+            return Math.min(diff, 360 - diff) >= 34;
+          });
+          const h2 = alt ? binHue(alt) : (h1 + 38) % 360;
+          const s2 = alt ? Math.max(0.38, Math.min(0.68, alt.s / alt.w)) : Math.max(0.36, s1 - 0.08);
+          const pal = {
+            a: hslToRgb(h1, s1, 0.50),
+            b: hslToRgb(h2, s2, 0.58),
+          };
+          state.paletteCache.set(url, pal);
+          resolve(pal);
+        } catch (_) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+  }
+
+  function applyCustomAmbientPalette(backdrop, pal) {
+    if (!backdrop) return;
+    if (pal && pal.a && pal.b) {
+      backdrop.style.setProperty('--amb-rgb-a', pal.a.join(', '));
+      backdrop.style.setProperty('--amb-rgb-b', pal.b.join(', '));
+      backdrop.classList.add('has-custom-palette');
+    } else {
+      backdrop.style.removeProperty('--amb-rgb-a');
+      backdrop.style.removeProperty('--amb-rgb-b');
+      backdrop.classList.remove('has-custom-palette');
+    }
+  }
+
+  function setSceneArtBackground(sceneEl, url, token, smoothSwap) {
+    if (!sceneEl) return;
+    if (!url) {
+      state.ambientSceneUrl = '';
+      sceneEl.classList.remove('active');
+      sceneEl.style.backgroundImage = '';
+      return;
+    }
+    const cssUrl = `url("${url.replace(/"/g, '%22')}")`;
+    if (state.ambientSceneUrl === url) {
+      sceneEl.style.backgroundImage = cssUrl;
+      sceneEl.classList.add('active');
+      return;
+    }
+    if (!smoothSwap || !state.ambientSceneUrl) {
+      state.ambientSceneUrl = url;
+      sceneEl.style.backgroundImage = cssUrl;
+      sceneEl.classList.add('active');
+      return;
+    }
+    // Preload before swapping so upgrading cover -> wide screenshot never flashes blank
+    const pre = new Image();
+    pre.decoding = 'async';
+    pre.onload = () => {
+      if (state.ambientToken !== token) return;
+      state.ambientSceneUrl = url;
+      sceneEl.style.backgroundImage = cssUrl;
+      sceneEl.classList.add('active');
+    };
+    pre.onerror = () => {};
+    pre.src = url;
+  }
+
+  function setHomeAmbient(theme, coverUrl, opts = {}) {
     const backdrop = $('home-backdrop');
     const wash = $('backdrop-cover-wash');
+    const sceneEl = $('backdrop-scene-art');
     if (!backdrop) return;
     if (state.ambientResetTimer) {
       clearTimeout(state.ambientResetTimer);
       state.ambientResetTimer = null;
     }
+    const token = ++state.ambientToken;
+    const mode = opts.mode === 'detail' ? 'detail' : 'shelf';
+    const nextKey = opts.key || `${mode}:${coverUrl || ''}`;
+    const sameKey = !!opts.key && state.ambientKey === opts.key;
+    state.ambientKey = nextKey;
+    const sceneUrl = mode === 'detail' ? (opts.sceneUrl || coverUrl || '') : '';
+
     backdrop.setAttribute('data-ambient-theme', theme || 'default');
+    backdrop.setAttribute('data-ambient-mode', mode);
+    if (opts.extractPalette && coverUrl && state.paletteCache.has(coverUrl)) {
+      applyCustomAmbientPalette(backdrop, state.paletteCache.get(coverUrl));
+    } else if (!sameKey) {
+      applyCustomAmbientPalette(backdrop, null);
+    }
+
     if (wash) {
       if (coverUrl) {
         wash.style.backgroundImage = `url("${coverUrl.replace(/"/g, '%22')}")`;
@@ -731,11 +883,20 @@
         wash.classList.remove('active');
       }
     }
+    setSceneArtBackground(sceneEl, sceneUrl, token, sameKey);
+
+    if (opts.extractPalette && coverUrl && !state.paletteCache.has(coverUrl)) {
+      extractAmbientPalette(coverUrl).then((pal) => {
+        if (state.ambientToken !== token || !pal) return;
+        applyCustomAmbientPalette(backdrop, pal);
+      });
+    }
   }
 
   function scheduleHomeAmbientReset() {
     if (state.ambientResetTimer) clearTimeout(state.ambientResetTimer);
     state.ambientResetTimer = setTimeout(() => {
+      if (state.currentGameId || state.library.detailGameId) return;
       setHomeAmbient('default', '');
     }, 180);
   }
@@ -1054,6 +1215,7 @@
   function renderHome() {
     state.currentGameId = null;
     state.currentStageId = null;
+    state.library.detailGameId = null;
     stopPolling();
     setGlobalBackdropVisible(true);
     $('view-home').classList.remove('hidden');
@@ -1732,7 +1894,8 @@
 
   async function openGame(gameId, stageId) {
     state.currentGameId = gameId;
-    setGlobalBackdropVisible(false);
+    state.library.detailGameId = null;
+    setGlobalBackdropVisible(true);
     $('view-home').classList.add('hidden');
     if ($('view-library')) $('view-library').classList.add('hidden');
     if ($('view-library-detail')) $('view-library-detail').classList.add('hidden');
@@ -1740,6 +1903,19 @@
     $('btn-drawer').classList.remove('hidden');
     updateTopNav('guides');
     const game = getGame(gameId);
+    if (game) {
+      const gCover = getGameCoverUrl(game);
+      const explicitTheme = game.meta && game.meta.theme;
+      const gTheme = explicitTheme || (isVersioned(game) ? 'rose' : 'emerald');
+      setHomeAmbient(gTheme, gCover, {
+        mode: 'detail',
+        key: `guide:${gameId}`,
+        sceneUrl: gCover,
+        extractPalette: !explicitTheme,
+      });
+    } else {
+      setHomeAmbient('default', '', { mode: 'detail' });
+    }
     const sid = stageId || (game && game.publishedStages[0] ? game.publishedStages[0].id : null);
     if (sid) {
       await openStage(gameId, sid);
@@ -2682,8 +2858,23 @@
     const fallbackText = (g.title || '').trim().slice(0, 14);
     const coverSrc = g.coverProxyUrl || g.coverUrl || '';
     const linkedGuide = g.guideId ? getGame(g.guideId) : null;
+    const dossier = state.library.detailDossier;
+    const stInfo = (dossier && dossier.store) || null;
+    const firstShot = stInfo && Array.isArray(stInfo.screenshots) && stInfo.screenshots[0]
+      ? (stInfo.screenshots[0].fullProxyUrl || stInfo.screenshots[0].thumbProxyUrl || '')
+      : '';
+    const detailSceneUrl = firstShot || coverSrc;
+    const detailWashUrl = coverSrc || firstShot;
+    const detailTheme = (linkedGuide && linkedGuide.meta && linkedGuide.meta.theme)
+      ? linkedGuide.meta.theme
+      : platformAmbientTheme(g.platform);
 
-    setHomeAmbient(platformAmbientTheme(g.platform), coverSrc);
+    setHomeAmbient(detailTheme, detailWashUrl, {
+      mode: 'detail',
+      key: `lib:${g.id}`,
+      sceneUrl: detailSceneUrl,
+      extractPalette: !(linkedGuide && linkedGuide.meta && linkedGuide.meta.theme) && !!detailWashUrl,
+    });
 
     const coverHtml = coverSrc
       ? `<img src="${escapeHtml(coverSrc)}" alt="${escapeHtml(g.title)}" decoding="async" fetchpriority="high" />`
@@ -2744,8 +2935,6 @@
     const bgStyle = coverSrc ? `style="background-image:url('${escapeHtml(coverSrc.replace(/'/g, '%27'))}')"` : '';
     const statusKeys = ['playing', 'backlog', 'completed', 'platinum', 'dropped'];
 
-    const dossier = state.library.detailDossier;
-    const stInfo = (dossier && dossier.store) || null;
     const devLine = stInfo && stInfo.developers && stInfo.developers.length
       ? stInfo.developers.join(' / ')
       : '';

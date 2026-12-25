@@ -360,6 +360,50 @@ html, body {
 .backdrop-cover-wash.active { opacity: 0.17; }
 [data-theme="dark"] .backdrop-cover-wash.active { opacity: 0.21; }
 
+/* Game Detail Full-Page Scenic Backdrop Layer */
+.backdrop-scene-art {
+  position: absolute;
+  inset: -18px;
+  background-position: center 22%;
+  background-size: cover;
+  background-repeat: no-repeat;
+  filter: blur(7px) saturate(1.16);
+  transform: scale(1.04);
+  opacity: 0;
+  transition: opacity .65s ease;
+  will-change: opacity;
+}
+.backdrop-scene-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 92% 72% at 50% 18%, rgba(245, 240, 230, 0.22) 0%, rgba(245, 240, 230, 0.54) 68%, rgba(245, 240, 230, 0.78) 100%),
+    linear-gradient(180deg, rgba(245, 240, 230, 0.36) 0%, rgba(245, 240, 230, 0.68) 54%, rgba(245, 240, 230, 0.90) 100%);
+}
+[data-theme="dark"] .backdrop-scene-art::after {
+  background:
+    radial-gradient(ellipse 92% 72% at 50% 18%, rgba(20, 19, 17, 0.18) 0%, rgba(20, 19, 17, 0.54) 68%, rgba(20, 19, 17, 0.80) 100%),
+    linear-gradient(180deg, rgba(20, 19, 17, 0.34) 0%, rgba(20, 19, 17, 0.68) 56%, rgba(20, 19, 17, 0.90) 100%);
+}
+.home-backdrop[data-ambient-mode="detail"] .backdrop-scene-art.active { opacity: 0.92; }
+[data-theme="dark"] .home-backdrop[data-ambient-mode="detail"] .backdrop-scene-art.active { opacity: 0.94; }
+.home-backdrop[data-ambient-mode="detail"] .backdrop-cover-wash.active { opacity: 0.28; }
+[data-theme="dark"] .home-backdrop[data-ambient-mode="detail"] .backdrop-cover-wash.active { opacity: 0.32; }
+.home-backdrop[data-ambient-mode="detail"] .backdrop-grid { opacity: 0.65; }
+.home-backdrop[data-ambient-mode="detail"] .backdrop-engraving { opacity: 0.135; }
+[data-theme="dark"] .home-backdrop[data-ambient-mode="detail"] .backdrop-engraving { opacity: 0.15; }
+.home-backdrop.has-custom-palette {
+  --amb-a: rgba(var(--amb-rgb-a), 0.25);
+  --amb-b: rgba(var(--amb-rgb-b), 0.22);
+  --engraving-color: rgb(var(--amb-rgb-a));
+}
+[data-theme="dark"] .home-backdrop.has-custom-palette {
+  --amb-a: rgba(var(--amb-rgb-a), 0.24);
+  --amb-b: rgba(var(--amb-rgb-b), 0.20);
+  --engraving-color: rgb(var(--amb-rgb-b));
+}
+
 .backdrop-grid {
   position: absolute;
   inset: 0;
@@ -1165,6 +1209,8 @@ html, body {
 
 /* Game Layout */
 .game-shell {
+  position: relative;
+  z-index: 1;
   max-width: 1320px;
   margin: 0 auto;
   display: grid;
@@ -1172,8 +1218,10 @@ html, body {
   min-height: calc(100dvh - var(--topbar-h));
 }
 .sidebar {
-  border-right: 1px solid var(--border);
-  background: var(--surface);
+  border-right: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  backdrop-filter: blur(16px) saturate(1.1);
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
   padding: 16px;
   position: sticky;
   top: var(--topbar-h);
@@ -1327,8 +1375,10 @@ html, body {
   margin: 0 auto;
 }
 .stage-hero {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   border-radius: 16px;
   padding: 22px 24px;
   margin-bottom: 22px;
@@ -1364,8 +1414,10 @@ html, body {
 
 /* Map Gallery */
 .maps-block {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   border-radius: 16px;
   padding: 16px;
   margin-bottom: 24px;
@@ -1484,14 +1536,20 @@ html, body {
   color: var(--muted);
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 12px;
+}
+.map-caption > span:last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Prose Typography */
 .prose {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 93%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   border-radius: 16px;
   padding: 24px 26px;
   margin-bottom: 24px;
@@ -1606,8 +1664,10 @@ html, body {
 
 /* Master Checklist Panel */
 .checklist-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 93%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   border-radius: 16px;
   padding: 22px 24px;
   margin-bottom: 24px;
@@ -1687,8 +1747,10 @@ html, body {
 
 /* Cumulative Summary & Next Stage */
 .next-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   border-radius: 16px;
   padding: 18px 22px;
   display: flex;
@@ -2931,8 +2993,10 @@ html, body {
   animation: cardRise .45s cubic-bezier(.22, 1, .36, 1) .02s both;
 }
 .dossier-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 91%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   border-radius: 22px;
   padding: 22px 24px;
   box-shadow: var(--shadow-lg);
@@ -2945,7 +3009,7 @@ html, body {
 .dossier-card-ppx {
   background:
     radial-gradient(circle at 100% 0%, rgba(215, 177, 91, 0.13), transparent 54%),
-    var(--surface);
+    color-mix(in srgb, var(--surface) 91%, transparent);
 }
 .dossier-card-head {
   display: flex;
@@ -3445,8 +3509,10 @@ html, body {
 
 /* Awards / Trophies / Achievements Panel — 2-Column Artwork Card Grid */
 .lib-awards-panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   border-radius: 24px;
   padding: 24px 26px 26px;
   box-shadow: var(--shadow-lg);
@@ -4056,6 +4122,7 @@ html, body {
     width: 84vw;
     max-width: 320px;
     z-index: 50;
+    background: var(--surface);
     transform: translateX(-105%);
     transition: transform .22s ease;
   }
@@ -4078,5 +4145,5 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .home-hero, .game-card, .sync-pill.syncing::before { animation: none; }
   .game-card, .game-cover img, .hero-art-img, .progress-fill,
-  .ambient-orb, .backdrop-cover-wash, .backdrop-engraving { transition: none; }
+  .ambient-orb, .backdrop-cover-wash, .backdrop-scene-art, .backdrop-engraving { transition: none; }
 }
