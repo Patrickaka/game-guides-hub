@@ -1054,7 +1054,7 @@
       card.setAttribute('aria-label', `打开 ${game.meta.title}`);
       card.style.animationDelay = `${Math.min(idx * 70, 280)}ms`;
 
-      let topLeftChip = `<span class="cover-chip">✦ ${escapeHtml(game.meta.version || '全收集')} 全收集流程</span>`;
+      let topLeftChip = '<span class="cover-chip">✦ 全收集流程</span>';
       let bottomMeta = '';
       let progressLeftText = `已上线 ${game.publishedStages.length} / ${(game.meta.stagePlan || []).length} 阶段`;
       let footLeftText = game.lastStage ? `继续第 ${game.lastStage} 阶段` : '从第 01 阶段开始';
