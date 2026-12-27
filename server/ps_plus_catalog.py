@@ -15,7 +15,9 @@ Categories:
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import csv
 from datetime import datetime, timedelta, timezone
+import io
 import json
 import re
 import threading
@@ -54,7 +56,12 @@ except ImportError:
 
 
 PS_PLUS_GAMESLIST_URL = "https://www.playstation.com/bin/imagic/gameslist"
+PS_PLUS_ADDED_DATES_URL = "https://raw.githubusercontent.com/misterhundoah-code/Psplusorganizer/main/data/added.json"
+PS_PLUS_ORGANIZER_GAMES_URL = "https://raw.githubusercontent.com/misterhundoah-code/Psplusorganizer/main/data/games.json"
+PS_PLUS_MASTER_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/19RorxFhWc2lHocg4c9zrVssSwZq1u2nPcpTsAvzdJQw/export?format=csv"
 PS_PLUS_CACHE_TTL_MS = 12 * 3600 * 1000  # 12 hours
+PS_PLUS_ADDED_CACHE_TTL_MS = 24 * 3600 * 1000  # 24 hours
+PS_PLUS_ADDED_CACHE_KEY = "__added_dates__"
 PS_PLUS_COVER_MAX_WIDTH = 480
 
 PS_PLUS_LOCALES: tuple[dict[str, str], ...] = (
@@ -105,6 +112,41 @@ GENRE_ZH_MAP: dict[str, str] = {
 
 TITLE_ID_RE = re.compile(r"(?<![0-9A-Za-z])((?:PPSA|CUSA|NPUB|NPEB|NPJB|PCSE|PCSH|PCSD|PCSB|PCSA|PCSG)\d{5})(?![0-9A-Za-z])", re.IGNORECASE)
 CONCEPT_ID_RE = re.compile(r"^[0-9]{1,20}$")
+ISO_ADDED_DATE_RE = re.compile(r"^(\d{4}-\d{2}(?:-\d{2})?)")
+MONTH_YEAR_RE = re.compile(
+    r"^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s,-]+(\d{4})$",
+    re.IGNORECASE,
+)
+MONTH_NAME_TO_NUM: dict[str, str] = {
+    "jan": "01", "feb": "02", "mar": "03", "apr": "04",
+    "may": "05", "jun": "06", "jul": "07", "aug": "08",
+    "sep": "09", "sept": "09", "oct": "10", "nov": "11", "dec": "12",
+}
+LOOSE_SUFFIX_RE = re.compile(
+    r"\b(?:standard|deluxe|ultimate|complete|definitive|goty|director'?s\s+cut|"
+    r"enhanced|cross[- ]?gen|digital|game\s+of\s+the\s+year|edition|bundle)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_added_date(raw: Any) -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    m_iso = ISO_ADDED_DATE_RE.match(s)
+    if m_iso:
+        return m_iso.group(1)
+    m_my = MONTH_YEAR_RE.match(s)
+    if m_my:
+        mon = MONTH_NAME_TO_NUM.get(m_my.group(1).lower()[:3], "")
+        if mon:
+            return f"{m_my.group(2)}-{mon}"
+    return ""
+
+
+def normalize_loose_title(title: str) -> str:
+    s = LOOSE_SUFFIX_RE.sub(" ", str(title or ""))
+    return normalize_title(s)
 
 
 def sanitize_ps_plus_locale(raw: str | None) -> str:
@@ -256,6 +298,7 @@ class PSPlusCatalogService:
         self.guides_provider = guides_provider
         self._locale_locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
+        self._added_lock = threading.Lock()
         self._cover_index: dict[str, dict[str, str]] = {}
         self._cover_index_lock = threading.Lock()
 
@@ -389,9 +432,163 @@ class PSPlusCatalogService:
             "catalog": catalog,
         }
 
+    def _fetch_added_dates_index(self) -> dict[str, Any]:
+        """Fetches optional community PS Plus catalog added-date indexes (best-effort, never fails main flow)."""
+        by_cid: dict[str, str] = {}
+        by_title: dict[str, str] = {}
+        by_loose: dict[str, str] = {}
+
+        def _get_text(url: str) -> str:
+            try:
+                st, _, raw = self.http_req("GET", url, {"Accept": "*/*"}, None, 12.0, True)
+                if st == 200 and raw:
+                    return raw.decode("utf-8", "ignore")
+            except Exception:
+                return ""
+            return ""
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            f_added = pool.submit(_get_text, PS_PLUS_ADDED_DATES_URL)
+            f_games = pool.submit(_get_text, PS_PLUS_ORGANIZER_GAMES_URL)
+            f_sheet = pool.submit(_get_text, PS_PLUS_MASTER_SHEET_CSV_URL)
+            raw_added = f_added.result()
+            raw_games = f_games.result()
+            raw_sheet = f_sheet.result()
+
+        # 1. Primary source: Psplusorganizer added.json + games.json (exact YYYY-MM-DD)
+        d_map: dict[str, str] = {}
+        titles_map: dict[str, str] = {}
+        if raw_added:
+            try:
+                parsed_added = json.loads(raw_added)
+                if isinstance(parsed_added, dict):
+                    raw_d = parsed_added.get("d")
+                    if isinstance(raw_d, dict):
+                        for slug, val in raw_d.items():
+                            dt = parse_added_date(val)
+                            if dt:
+                                d_map[str(slug)] = dt
+                    raw_t = parsed_added.get("titles")
+                    if isinstance(raw_t, dict):
+                        titles_map = {str(k): str(v) for k, v in raw_t.items() if v}
+            except Exception:
+                pass
+
+        for slug, dt in d_map.items():
+            for cand in (slug.replace("-", " "), titles_map.get(slug, "")):
+                nt = normalize_title(cand)
+                if nt and (nt not in by_title or len(dt) > len(by_title[nt])):
+                    by_title[nt] = dt
+                lt = normalize_loose_title(cand)
+                if lt and (lt not in by_loose or len(dt) > len(by_loose[lt])):
+                    by_loose[lt] = dt
+
+        if raw_games and d_map:
+            try:
+                parsed_games = json.loads(raw_games)
+                if isinstance(parsed_games, list):
+                    for entry in parsed_games:
+                        if not isinstance(entry, dict):
+                            continue
+                        slug = str(entry.get("id") or "")
+                        dt = d_map.get(slug)
+                        if not dt:
+                            continue
+                        u = str(entry.get("u") or "")
+                        m = re.search(r"/concept/(\d+)", u)
+                        if m:
+                            cid = m.group(1)
+                            if cid not in by_cid or len(dt) > len(by_cid[cid]):
+                                by_cid[cid] = dt
+                        title = str(entry.get("t") or "")
+                        nt = normalize_title(title)
+                        if nt and (nt not in by_title or len(dt) > len(by_title[nt])):
+                            by_title[nt] = dt
+                        lt = normalize_loose_title(title)
+                        if lt and (lt not in by_loose or len(dt) > len(by_loose[lt])):
+                            by_loose[lt] = dt
+            except Exception:
+                pass
+
+        # 2. Secondary source: r/PlayStationPlus Master List CSV (YYYY-MM coverage back to 2022)
+        if raw_sheet:
+            try:
+                rows = list(csv.reader(io.StringIO(raw_sheet)))
+                for row in rows[2:]:
+                    if len(row) < 5:
+                        continue
+                    game_name = row[0].strip()
+                    added_dt = parse_added_date(row[4])
+                    if not game_name or not added_dt:
+                        continue
+                    nt = normalize_title(game_name)
+                    if nt and nt not in by_title:
+                        by_title[nt] = added_dt
+                    lt = normalize_loose_title(game_name)
+                    if lt and lt not in by_loose:
+                        by_loose[lt] = added_dt
+            except Exception:
+                pass
+
+        return {
+            "fetchedAt": now_ms(),
+            "byConceptId": by_cid,
+            "byTitle": by_title,
+            "byLooseTitle": by_loose,
+        }
+
+    def _get_added_dates_index(self, force_refresh: bool = False) -> dict[str, Any]:
+        cached = self.db.get_ps_plus_cache(PS_PLUS_ADDED_CACHE_KEY)
+        now = now_ms()
+        if (
+            not force_refresh
+            and cached
+            and (now - int(cached.get("fetchedAt") or 0)) < PS_PLUS_ADDED_CACHE_TTL_MS
+        ):
+            return cached["payload"]
+
+        with self._added_lock:
+            if not force_refresh:
+                cached2 = self.db.get_ps_plus_cache(PS_PLUS_ADDED_CACHE_KEY)
+                if cached2 and (now_ms() - int(cached2.get("fetchedAt") or 0)) < PS_PLUS_ADDED_CACHE_TTL_MS:
+                    return cached2["payload"]
+                cached = cached2 or cached
+
+            fresh = self._fetch_added_dates_index()
+            if fresh.get("byConceptId") or fresh.get("byTitle"):
+                self.db.save_ps_plus_cache(PS_PLUS_ADDED_CACHE_KEY, fresh)
+                return fresh
+            if cached and isinstance(cached.get("payload"), dict):
+                return cached["payload"]
+            return fresh
+
     def _enrich_with_library_and_guides(
-        self, payload: dict[str, Any], locale: str, from_cache: bool, stale: bool, stale_reason: str
+        self,
+        payload: dict[str, Any],
+        locale: str,
+        from_cache: bool,
+        stale: bool,
+        stale_reason: str,
+        added_index: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        idx = added_index if isinstance(added_index, dict) else {}
+        added_by_cid = idx.get("byConceptId") if isinstance(idx.get("byConceptId"), dict) else {}
+        added_by_title = idx.get("byTitle") if isinstance(idx.get("byTitle"), dict) else {}
+        added_by_loose = idx.get("byLooseTitle") if isinstance(idx.get("byLooseTitle"), dict) else {}
+
+        def _lookup_added_date(item: dict[str, Any]) -> str:
+            cid = str(item.get("conceptId") or "")
+            if cid and cid in added_by_cid:
+                return str(added_by_cid[cid])
+            for raw_t in (item.get("nameEn"), item.get("name")):
+                nt = normalize_title(raw_t or "")
+                if nt and nt in added_by_title:
+                    return str(added_by_title[nt])
+            for raw_t in (item.get("nameEn"), item.get("name")):
+                lt = normalize_loose_title(raw_t or "")
+                if lt and lt in added_by_loose:
+                    return str(added_by_loose[lt])
+            return ""
         # Index user's PS5/PS4 library games for instant "In My Library" badges
         ps_games = [
             g for g in self.db.list_games(include_hidden=False) if g.get("platform") == "ps5"
@@ -443,6 +640,7 @@ class PSPlusCatalogService:
 
         def _decorate(item: dict[str, Any]) -> dict[str, Any]:
             out = dict(item)
+            out["addedDate"] = _lookup_added_date(out) or str(out.get("addedDate") or "")
             tid = str(out.get("titleId") or "")
             matched_owned = None
             if tid and tid in owned_by_title_id:
@@ -480,6 +678,7 @@ class PSPlusCatalogService:
         deluxe_cnt = 0
         ubisoft_cnt = 0
         owned_cnt = 0
+        with_added_cnt = 0
         for g in catalog:
             tiers = g.get("tiers") or []
             if "extra" in tiers:
@@ -490,8 +689,16 @@ class PSPlusCatalogService:
                 ubisoft_cnt += 1
             if g.get("ownedGameId"):
                 owned_cnt += 1
+            if g.get("addedDate"):
+                with_added_cnt += 1
             for code in g.get("genres") or []:
                 genre_counts[code] = genre_counts.get(code, 0) + 1
+
+        # Default backend ordering: newest catalog addedDate first, then releaseDate, PS5, name
+        catalog.sort(key=lambda g: str(g.get("name") or "").lower())
+        catalog.sort(key=lambda g: 0 if "PS5" in (g.get("devices") or []) else 1)
+        catalog.sort(key=lambda g: str(g.get("releaseDate") or ""), reverse=True)
+        catalog.sort(key=lambda g: str(g.get("addedDate") or ""), reverse=True)
 
         genres_summary = [
             {"key": code, "label": GENRE_ZH_MAP.get(code, code.replace("_", " ").title()), "count": cnt}
@@ -516,6 +723,7 @@ class PSPlusCatalogService:
                 "deluxe": deluxe_cnt,
                 "ubisoft": ubisoft_cnt,
                 "ownedInCatalog": owned_cnt,
+                "withAddedDate": with_added_cnt,
             },
             "genres": genres_summary,
             "monthly": monthly,
@@ -596,8 +804,14 @@ class PSPlusCatalogService:
             and (now - int(cached.get("fetchedAt") or 0)) < PS_PLUS_CACHE_TTL_MS
         ):
             self._update_cover_index(loc, cached["payload"])
+            added_index = self._get_added_dates_index(force_refresh=False)
             return self._enrich_with_library_and_guides(
-                cached["payload"], loc, from_cache=True, stale=False, stale_reason=""
+                cached["payload"],
+                loc,
+                from_cache=True,
+                stale=False,
+                stale_reason="",
+                added_index=added_index,
             )
 
         lock = self._get_locale_lock(loc)
@@ -607,13 +821,20 @@ class PSPlusCatalogService:
                 cached2 = self.db.get_ps_plus_cache(loc)
                 if cached2 and (now_ms() - int(cached2.get("fetchedAt") or 0)) < PS_PLUS_CACHE_TTL_MS:
                     self._update_cover_index(loc, cached2["payload"])
+                    added_index = self._get_added_dates_index(force_refresh=False)
                     return self._enrich_with_library_and_guides(
-                        cached2["payload"], loc, from_cache=True, stale=False, stale_reason=""
+                        cached2["payload"],
+                        loc,
+                        from_cache=True,
+                        stale=False,
+                        stale_reason="",
+                        added_index=added_index,
                     )
                 cached = cached2 or cached
 
             try:
                 fresh = self._fetch_remote_catalog(loc)
+                added_index = self._get_added_dates_index(force_refresh=force_refresh)
                 partial_errors = fresh.get("partialErrors") or {}
                 if partial_errors:
                     failed_names = "、".join(TIER_LABELS.get(t, t) for t in partial_errors.keys())
@@ -626,6 +847,7 @@ class PSPlusCatalogService:
                             from_cache=False,
                             stale=True,
                             stale_reason=f"部分分类（{failed_names}）拉取失败，已使用缓存回填并保留完整旧缓存",
+                            added_index=added_index,
                         )
                     # Do NOT persist incomplete response for 12h when no full cache exists
                     self._update_cover_index(loc, fresh)
@@ -635,22 +857,30 @@ class PSPlusCatalogService:
                         from_cache=False,
                         stale=True,
                         stale_reason=f"部分分类（{failed_names}）暂不可用，稍后刷新将自动重试",
+                        added_index=added_index,
                     )
 
                 self.db.save_ps_plus_cache(loc, fresh)
                 self._update_cover_index(loc, fresh)
                 return self._enrich_with_library_and_guides(
-                    fresh, loc, from_cache=False, stale=False, stale_reason=""
+                    fresh,
+                    loc,
+                    from_cache=False,
+                    stale=False,
+                    stale_reason="",
+                    added_index=added_index,
                 )
             except Exception as exc:
                 if cached and isinstance(cached.get("payload"), dict):
                     self._update_cover_index(loc, cached["payload"])
+                    added_index = self._get_added_dates_index(force_refresh=False)
                     return self._enrich_with_library_and_guides(
                         cached["payload"],
                         loc,
                         from_cache=True,
                         stale=True,
                         stale_reason=f"官方目录刷新暂不可用，已展示缓存数据（{exc}）",
+                        added_index=added_index,
                     )
                 raise SyncError(str(exc)) from exc
 
@@ -679,7 +909,7 @@ class PSPlusCatalogService:
 
         for row in self.db.list_all_ps_plus_caches():
             rloc = row["locale"]
-            if rloc == locale:
+            if rloc == locale or rloc == PS_PLUS_ADDED_CACHE_KEY:
                 continue
             self._update_cover_index(rloc, row["payload"])
             with self._cover_index_lock:

@@ -48,7 +48,7 @@
         ownership: 'all',
         genre: 'all',
         search: '',
-        sort: 'release',
+        sort: 'added',
         visibleLimit: 24,
         pageSize: 24,
         reqSeq: 0,
@@ -2360,12 +2360,14 @@
               <span class="provider-name">${escapeHtml(d.name)}</span>
               ${tagHtml}
             </div>
-            <span class="provider-count">${count} 款</span>
+            <div class="provider-head-right">
+              ${d.key === 'ps5' ? `<button type="button" class="provider-psplus-pill" data-open-psplus="catalog" title="查看本月会免与 PSN 会员游戏库">${PS_PLUS_ICON_SVG}<span>PS+ 会员库</span></button>` : ''}
+              <span class="provider-count">${count} 款</span>
+            </div>
           </div>
           <div class="provider-foot">
             <span class="${metaClass}" title="${escapeHtml(pst.message || metaText)}">${escapeHtml(metaText)}</span>
             <div class="provider-btns">
-              ${d.key === 'ps5' ? '<button type="button" class="mini-btn" data-open-psplus="catalog" title="查看本月会免与 PSN 会员游戏库">PS+ 会员库</button>' : ''}
               ${d.allowManual ? `<button type="button" class="mini-btn" data-quick-add="${d.key}">+ 补录</button>` : ''}
               <button type="button" class="mini-btn" data-open-cfg="${d.key}">设置</button>
               <button type="button" class="mini-btn mini-btn-primary" data-sync-one="${d.key}"${isSyncing ? ' disabled' : ''}>${isSyncing ? '同步中' : '同步'}</button>
@@ -3090,6 +3092,22 @@
       ? `<button type="button" class="mini-btn mini-btn-primary" data-ps-owned="${escapeHtml(item.ownedGameId)}">查看藏馆档案 →</button>`
       : `<button type="button" class="mini-btn" data-ps-add="${escapeHtml(item.conceptId)}">+ 收录到藏馆</button>`;
 
+    const sortMode = state.library.psPlus.sort;
+    const addedDate = item.addedDate || '';
+    const relDate = item.releaseDate || '';
+    let dateLabel = '';
+    if (sortMode === 'release' && relDate) {
+      dateLabel = `上架 ${relDate.slice(0, 7)}`;
+    } else if (addedDate) {
+      dateLabel = `入库 ${addedDate}`;
+    } else if (relDate) {
+      dateLabel = `上架 ${relDate.slice(0, 7)}`;
+    }
+    const dateTooltipParts = [];
+    if (addedDate) dateTooltipParts.push(`进入会员库：${addedDate}`);
+    if (relDate) dateTooltipParts.push(`商店上架/发售：${relDate}`);
+    const dateTooltip = dateTooltipParts.join(' ｜ ');
+
     card.innerHTML = `
       <div class="ps-plus-cover">
         ${coverSrc
@@ -3115,7 +3133,7 @@
         ${guideHtml}
         <div class="ps-plus-meta-row">
           ${genres.map((g) => `<span class="ps-genre-pill">${escapeHtml(g)}</span>`).join('')}
-          ${item.releaseDate ? `<span class="ps-date-tag">${escapeHtml(item.releaseDate.slice(0, 7))}</span>` : ''}
+          ${dateLabel ? `<span class="ps-date-tag${addedDate && sortMode !== 'release' ? ' is-added' : ''}" title="${escapeHtml(dateTooltip)}">${escapeHtml(dateLabel)}</span>` : ''}
         </div>
         <div class="ps-plus-foot">
           <div class="ps-plus-foot-left">${actionHtml}</div>
@@ -3180,7 +3198,8 @@
         <div class="lib-compact-sub">
           ${item.nameEn ? `<span>${escapeHtml(item.nameEn)}</span>` : ''}
           ${genres ? `<span>${escapeHtml(genres)}</span>` : ''}
-          ${item.releaseDate ? `<span>发售 ${escapeHtml(item.releaseDate)}</span>` : ''}
+          ${item.addedDate ? `<span>入库 ${escapeHtml(item.addedDate)}</span>` : ''}
+          ${item.releaseDate ? `<span>上架 ${escapeHtml(item.releaseDate)}</span>` : ''}
         </div>
       </div>
       <div class="lib-compact-actions">
@@ -3326,6 +3345,15 @@
 
     const tierRank = { essential: 0, extra: 1, deluxe: 2, ubisoft: 3 };
     filtered.sort((a, b) => {
+      if (pp.sort === 'added') {
+        const aCmp = String(b.addedDate || '').localeCompare(String(a.addedDate || ''));
+        if (aCmp !== 0) return aCmp;
+        const dCmp = String(b.releaseDate || '').localeCompare(String(a.releaseDate || ''));
+        if (dCmp !== 0) return dCmp;
+        const pCmp = ((b.devices || []).includes('PS5') ? 1 : 0) - ((a.devices || []).includes('PS5') ? 1 : 0);
+        if (pCmp !== 0) return pCmp;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+      }
       if (pp.sort === 'title') {
         return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
       }
@@ -3333,9 +3361,11 @@
         const ra = a.isMonthly ? 0 : (tierRank[a.primaryTier] ?? 9);
         const rb = b.isMonthly ? 0 : (tierRank[b.primaryTier] ?? 9);
         if (ra !== rb) return ra - rb;
+        const aCmp = String(b.addedDate || '').localeCompare(String(a.addedDate || ''));
+        if (aCmp !== 0) return aCmp;
         return String(b.releaseDate || '').localeCompare(String(a.releaseDate || ''));
       }
-      // default: release date desc, PS5 first, name asc
+      // release: store release date desc, PS5 first, name asc
       const dCmp = String(b.releaseDate || '').localeCompare(String(a.releaseDate || ''));
       if (dCmp !== 0) return dCmp;
       const pCmp = ((b.devices || []).includes('PS5') ? 1 : 0) - ((a.devices || []).includes('PS5') ? 1 : 0);
@@ -3545,7 +3575,8 @@
           ${genres.map((g) => `<option value="${escapeHtml(g.key)}"${pp.genre === g.key ? ' selected' : ''}>${escapeHtml(g.label)} (${g.count})</option>`).join('')}
         </select>
         <select id="ps-cat-sort" class="lib-select" aria-label="排序方式">
-          <option value="release"${pp.sort === 'release' ? ' selected' : ''}>最新发布</option>
+          <option value="added"${pp.sort === 'added' ? ' selected' : ''}>最新入库</option>
+          <option value="release"${pp.sort === 'release' ? ' selected' : ''}>商店上架日期</option>
           <option value="tier"${pp.sort === 'tier' ? ' selected' : ''}>按档位排序</option>
           <option value="title"${pp.sort === 'title' ? ' selected' : ''}>按名称排序</option>
         </select>
@@ -3618,7 +3649,7 @@
     }
     if ($('ps-cat-sort')) {
       $('ps-cat-sort').addEventListener('change', (e) => {
-        pp.sort = e.target.value || 'release';
+        pp.sort = e.target.value || 'added';
         pp.visibleLimit = pp.pageSize;
         renderPsCatalogGridOnly();
       });

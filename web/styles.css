@@ -2121,11 +2121,58 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.provider-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.provider-psplus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(31, 83, 158, 0.28);
+  background: rgba(31, 83, 158, 0.09);
+  color: #1f539e;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.provider-psplus-pill svg {
+  width: 11px;
+  height: 11px;
+  color: #c4922c;
+  flex-shrink: 0;
+}
+.provider-psplus-pill:hover {
+  background: #1f539e;
+  border-color: #1f539e;
+  color: #fffaf0;
+}
+.provider-psplus-pill:hover svg { color: #f6d57f; }
+[data-theme="dark"] .provider-psplus-pill {
+  background: rgba(109, 165, 242, 0.14);
+  border-color: rgba(143, 162, 255, 0.30);
+  color: #a6c4ff;
+}
+[data-theme="dark"] .provider-psplus-pill:hover {
+  background: #2f68c7;
+  border-color: #2f68c7;
+  color: #fffaf0;
+}
 .provider-count {
   font-size: 12.5px;
   font-weight: 800;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .provider-meta {
   font-size: 12px;
@@ -2163,6 +2210,7 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
 }
 .mini-btn {
   font: inherit;
@@ -2174,6 +2222,8 @@ html, body {
   background: var(--surface-elevated);
   color: var(--text);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: border-color .15s, color .15s, background .15s;
 }
 .mini-btn:hover { border-color: var(--primary); color: var(--primary); background: var(--surface); }
@@ -4439,6 +4489,14 @@ html, body {
   color: var(--muted);
   margin-left: auto;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ps-date-tag.is-added {
+  color: #1f539e;
+  font-weight: 700;
+}
+[data-theme="dark"] .ps-date-tag.is-added {
+  color: #93b8ff;
 }
 .ps-plus-foot {
   display: flex;

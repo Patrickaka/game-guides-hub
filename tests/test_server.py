@@ -2472,6 +2472,37 @@ class TestPSPlusCatalog(unittest.TestCase):
             if url.startswith("https://image.api.playstation.com/"):
                 return 200, {"content-type": "image/png"}, self.sample_png
 
+            if url.endswith("/data/added.json"):
+                return 200, {"content-type": "application/json"}, json.dumps(
+                    {
+                        "d": {
+                            "anno-1800": "2024-06-18",
+                            "alone-in-the-dark-2-1996": "2025-04-10",
+                        },
+                        "titles": {
+                            "anno-1800": "Anno 1800",
+                            "alone-in-the-dark-2-1996": "Alone in the Dark 2 (1996)",
+                        },
+                    }
+                ).encode("utf-8")
+
+            if url.endswith("/data/games.json"):
+                return 200, {"content-type": "application/json"}, json.dumps(
+                    [
+                        {"id": "anno-1800", "t": "Anno 1800", "u": "https://store.playstation.com/en-ca/concept/10003143"},
+                        {"id": "alone-in-the-dark-2-1996", "t": "Alone in the Dark 2 (1996)", "u": "https://store.playstation.com/en-ca/concept/10011762"},
+                    ]
+                ).encode("utf-8")
+
+            if "docs.google.com/spreadsheets/" in url:
+                csv_body = (
+                    "Header\n"
+                    "Game,System,Tier,Status,Added\n"
+                    "Persona 5 Royal,PS5,Extra,Active,Dec 2026\n"
+                    "Anno 1800,PS5,Extra,Active,Jun 2024\n"
+                )
+                return 200, {"content-type": "text/csv"}, csv_body.encode("utf-8")
+
             return 404, {"content-type": "text/plain"}, b"Not Found"
 
         self.app = GuideApp(
@@ -2572,9 +2603,13 @@ class TestPSPlusCatalog(unittest.TestCase):
         self.assertIn("UNIQUE", anno["genres"])
         self.assertIn("w=440", anno["imageUrl"])
 
-        # Verify Persona 5 Royal auto-matched existing site guide p5r
+        # Verify Persona 5 Royal auto-matched existing site guide p5r & CSV addedDate, and default ordering puts newest added first
         p5r = cat_by_cid["10004499"]
         self.assertEqual(p5r["guideId"], "p5r")
+        self.assertEqual(p5r["addedDate"], "2026-12")
+        self.assertEqual(anno["addedDate"], "2024-06-18")  # exact day from added.json overrides CSV month
+        self.assertEqual(data["catalog"][0]["conceptId"], "10004499")  # newest addedDate first!
+        self.assertEqual(data["counts"]["withAddedDate"], 3)
 
         # 3. Second fetch hits SQLite cache (zero additional upstream HTTP calls)
         calls_after_first = len(self.http_calls)
