@@ -36,6 +36,23 @@
       visibleLimit: 24,
       pageSize: 24,
       viewMode: localStorage.getItem('guide_lib_view') === 'compact' ? 'compact' : 'grid',
+      psSubView: 'owned',
+      psPlus: {
+        locale: localStorage.getItem('guide_ps_plus_locale') || 'zh-hans-hk',
+        loading: false,
+        loadingLocale: '',
+        error: '',
+        data: null,
+        tier: 'all',
+        device: 'all',
+        ownership: 'all',
+        genre: 'all',
+        search: '',
+        sort: 'release',
+        visibleLimit: 24,
+        pageSize: 24,
+        reqSeq: 0,
+      },
       detailGameId: null,
       detailGame: null,
       detailAwards: null,
@@ -2348,6 +2365,7 @@
           <div class="provider-foot">
             <span class="${metaClass}" title="${escapeHtml(pst.message || metaText)}">${escapeHtml(metaText)}</span>
             <div class="provider-btns">
+              ${d.key === 'ps5' ? '<button type="button" class="mini-btn" data-open-psplus="catalog" title="查看本月会免与 PSN 会员游戏库">PS+ 会员库</button>' : ''}
               ${d.allowManual ? `<button type="button" class="mini-btn" data-quick-add="${d.key}">+ 补录</button>` : ''}
               <button type="button" class="mini-btn" data-open-cfg="${d.key}">设置</button>
               <button type="button" class="mini-btn mini-btn-primary" data-sync-one="${d.key}"${isSyncing ? ' disabled' : ''}>${isSyncing ? '同步中' : '同步'}</button>
@@ -2359,6 +2377,20 @@
 
     strip.querySelectorAll('[data-open-cfg]').forEach((btn) => {
       btn.addEventListener('click', () => openLibrarySyncModal(btn.getAttribute('data-open-cfg')));
+    });
+    strip.querySelectorAll('[data-open-psplus]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.library.platformFilter = 'ps5';
+        state.library.psSubView = btn.getAttribute('data-open-psplus') || 'catalog';
+        state.library.visibleLimit = state.library.pageSize;
+        renderLibraryPlatformTabs();
+        renderPsPlusSections();
+        renderLibraryGrid();
+        const anchor = $('lib-ps-subtabs') || $('lib-ps-catalog-panel');
+        if (anchor && anchor.scrollIntoView) {
+          anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
     });
     strip.querySelectorAll('[data-quick-add]').forEach((btn) => {
       btn.addEventListener('click', () => openLibraryGameModal({ presetPlatform: btn.getAttribute('data-quick-add') }));
@@ -2400,9 +2432,14 @@
     `).join('');
     wrap.querySelectorAll('[data-lib-plat]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.library.platformFilter = btn.getAttribute('data-lib-plat') || 'all';
+        const nextPlat = btn.getAttribute('data-lib-plat') || 'all';
+        if (nextPlat !== 'ps5') {
+          state.library.psSubView = 'owned';
+        }
+        state.library.platformFilter = nextPlat;
         state.library.visibleLimit = state.library.pageSize;
         renderLibraryPlatformTabs();
+        renderPsPlusSections();
         renderLibraryGrid();
       });
     });
@@ -2527,6 +2564,10 @@
   function renderLibraryGrid() {
     const grid = $('lib-games-grid');
     if (!grid) return;
+    if (state.library.platformFilter === 'ps5' && state.library.psSubView === 'catalog') {
+      renderLibraryPagination(0, 0);
+      return;
+    }
     const allItems = getFilteredLibraryGames();
     const isCompact = state.library.viewMode === 'compact';
     grid.classList.toggle('is-compact', isCompact);
@@ -2785,11 +2826,856 @@
     });
   }
 
+  // =========================================================================
+  // PlayStation Plus Monthly Games Showcase & Membership Catalog Browser
+  // =========================================================================
+
+  const PS_PLUS_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10.5 3h3v7.5H21v3h-7.5V21h-3v-7.5H3v-3h7.5V3z"/></svg>';
+  const PS_REFRESH_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>';
+  const PS_EXT_LINK_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+  const PS_LOCALES_FALLBACK = [
+    { code: 'zh-hans-hk', label: '港服（简中）', short: '港服' },
+    { code: 'zh-hant-tw', label: '台服（繁中）', short: '台服' },
+    { code: 'ja-jp', label: '日服', short: '日服' },
+    { code: 'en-us', label: '美服', short: '美服' },
+  ];
+  const PS_TIER_META = {
+    essential: { label: '一档会免', cls: 'ps-tier-essential' },
+    extra: { label: '二档 · 游戏目录', cls: 'ps-tier-extra' },
+    deluxe: { label: '三档 · 经典目录', cls: 'ps-tier-deluxe' },
+    ubisoft: { label: 'Ubisoft+ 经典', cls: 'ps-tier-ubisoft' },
+  };
+
+  function normalizeLibTitleClient(raw) {
+    return String(raw || '')
+      .toLowerCase()
+      .replace(/[™®©]/g, '')
+      .replace(/\b(ps5|ps4|playstation\s*5|playstation\s*4)\b/g, ' ')
+      .replace(/[^0-9a-z\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+/g, '');
+  }
+
+  function extractTitleIdClient(raw) {
+    const m = String(raw || '').toUpperCase().match(/(?:^|[^0-9A-Z])((?:PPSA|CUSA|NPUB|NPEB|NPJB|PCSE|PCSH|PCSD|PCSB|PCSA|PCSG)\d{5})(?=$|[^0-9A-Z])/);
+    return m ? m[1] : '';
+  }
+
+  function syncPsPlusOwnedMarkers() {
+    const data = state.library.psPlus.data;
+    if (!data) return;
+    const psGames = state.library.games.filter((g) => !g.hidden && g.platform === 'ps5');
+    const byTid = new Map();
+    const byNorm = new Map();
+    psGames.forEach((g) => {
+      const tid = extractTitleIdClient(g.externalId);
+      if (tid && !byTid.has(tid)) byTid.set(tid, g);
+      [g.title, g.altTitle].forEach((t) => {
+        const nt = normalizeLibTitleClient(t);
+        if (nt && !byNorm.has(nt)) byNorm.set(nt, g);
+      });
+    });
+
+    const applyList = (arr) => {
+      let ownedCnt = 0;
+      (arr || []).forEach((item) => {
+        const tid = extractTitleIdClient(item.titleId || item.productId);
+        let matched = (tid && byTid.get(tid)) || null;
+        if (!matched) {
+          for (const t of [item.name, item.nameEn]) {
+            const nt = normalizeLibTitleClient(t);
+            if (nt && byNorm.has(nt)) {
+              matched = byNorm.get(nt);
+              break;
+            }
+          }
+        }
+        if (matched) {
+          item.ownedGameId = matched.id;
+          item.ownedStatus = matched.status || '';
+          item.ownedPlaytimeMinutes = Number(matched.playtimeMinutes) || 0;
+          item.ownedTrophyProgress = matched.trophyProgress;
+          if (matched.guideId && !item.guideId) item.guideId = matched.guideId;
+          ownedCnt++;
+        } else {
+          item.ownedGameId = '';
+          item.ownedStatus = '';
+          item.ownedPlaytimeMinutes = 0;
+          item.ownedTrophyProgress = null;
+        }
+      });
+      return ownedCnt;
+    };
+
+    applyList(data.monthly);
+    const ownedInCatalog = applyList(data.catalog);
+    if (data.counts) {
+      data.counts.ownedInCatalog = ownedInCatalog;
+    }
+  }
+
+  async function loadPsPlusCatalog(forceRefresh = false) {
+    const pp = state.library.psPlus;
+    if (!forceRefresh && pp.data && pp.data.locale === pp.locale && !pp.error) {
+      // Invalidate any stale in-flight request for another locale and sync UI
+      pp.reqSeq++;
+      pp.loading = false;
+      pp.loadingLocale = '';
+      renderPsPlusSections();
+      return;
+    }
+    if (pp.loading && !forceRefresh && pp.loadingLocale === pp.locale) return;
+    const reqId = ++pp.reqSeq;
+    const reqLocale = pp.locale;
+    pp.loading = true;
+    pp.loadingLocale = reqLocale;
+    pp.error = '';
+    renderPsPlusSections();
+    try {
+      const qs = new URLSearchParams({ locale: reqLocale });
+      if (forceRefresh) qs.set('refresh', '1');
+      const res = await apiFetch(`/api/library/ps-plus?${qs.toString()}`);
+      const payload = await res.json().catch(() => ({}));
+      if (reqId !== pp.reqSeq) return;
+      if (!res.ok) {
+        throw new Error(payload.message || payload.error || `HTTP ${res.status}`);
+      }
+      if (payload.locale && payload.locale !== pp.locale) {
+        pp.locale = payload.locale;
+        localStorage.setItem('guide_ps_plus_locale', payload.locale);
+      }
+      pp.data = payload;
+      pp.error = '';
+      syncPsPlusOwnedMarkers();
+    } catch (err) {
+      if (reqId !== pp.reqSeq) return;
+      const offline = state.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+      pp.error = offline
+        ? '当前处于离线模式，恢复网络后即可查看本月会免与 PSN 会员库。'
+        : `加载 PlayStation Plus 目录失败：${err.message || '请稍后重试'}`;
+    } finally {
+      if (reqId === pp.reqSeq) {
+        pp.loading = false;
+        pp.loadingLocale = '';
+        renderPsPlusSections();
+      }
+    }
+  }
+
+  function switchPsPlusLocale(nextLocale) {
+    const pp = state.library.psPlus;
+    if (!nextLocale || nextLocale === pp.locale) return;
+    pp.locale = nextLocale;
+    pp.genre = 'all';
+    pp.visibleLimit = pp.pageSize;
+    localStorage.setItem('guide_ps_plus_locale', nextLocale);
+    loadPsPlusCatalog(false);
+  }
+
+  function openPsPlusQuickAdd(item, isMonthly) {
+    const data = state.library.psPlus.data;
+    const monthLabel = (data && data.monthLabel) || '';
+    const locLabel = (data && data.localeLabel) || '';
+    const devices = Array.isArray(item.devices) ? item.devices : [];
+    const subPlatform = devices.includes('PS5') ? 'PS5' : (devices[0] || 'PS5');
+    const tierNote = isMonthly
+      ? `PS Plus 本月会免${monthLabel ? `（${monthLabel}）` : ''}${locLabel ? ` · ${locLabel}` : ''}`
+      : `PS Plus ${item.tierLabel || '会员库'}${locLabel ? ` · ${locLabel}` : ''}`;
+    openLibraryGameModal({
+      presetPlatform: 'ps5',
+      prefill: {
+        title: item.name || item.nameEn || '',
+        subPlatform,
+        ownership: 'subscription',
+        status: 'backlog',
+        coverUrl: item.imageUrl || '',
+        guideId: item.guideId || '',
+        notes: tierNote,
+      },
+    });
+  }
+
+  function renderPsLocalePillsHtml() {
+    const pp = state.library.psPlus;
+    const locales = (pp.data && Array.isArray(pp.data.supportedLocales) && pp.data.supportedLocales.length)
+      ? pp.data.supportedLocales
+      : PS_LOCALES_FALLBACK;
+    return `
+      <div class="ps-locale-pills" role="group" aria-label="切换 PlayStation Store 区服">
+        ${locales.map((loc) => `
+          <button
+            type="button"
+            class="ps-locale-pill${pp.locale === loc.code ? ' active' : ''}"
+            data-ps-locale="${escapeHtml(loc.code)}"
+            title="${escapeHtml(loc.label)}"
+          >${escapeHtml(loc.short || loc.label)}</button>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderPsSubtabs() {
+    const bar = $('lib-ps-subtabs');
+    if (!bar) return;
+    const isPs5 = state.library.platformFilter === 'ps5';
+    bar.classList.toggle('hidden', !isPs5);
+    if (!isPs5) {
+      bar.innerHTML = '';
+      return;
+    }
+    const stats = state.library.stats || { byPlatform: {} };
+    const ownedPsCount = (stats.byPlatform && stats.byPlatform.ps5) || 0;
+    const ppData = state.library.psPlus.data;
+    const catalogCount = ppData && ppData.counts ? ppData.counts.catalogTotal : null;
+    const sub = state.library.psSubView;
+
+    bar.innerHTML = `
+      <div class="ps-subtabs-group">
+        <button type="button" role="tab" aria-selected="${sub === 'owned' ? 'true' : 'false'}" class="ps-subtab-btn${sub === 'owned' ? ' active' : ''}" data-ps-sub="owned">
+          <span>我的 PS5 藏品</span>
+          <span class="ps-subtab-count">${ownedPsCount}</span>
+        </button>
+        <button type="button" role="tab" aria-selected="${sub === 'catalog' ? 'true' : 'false'}" class="ps-subtab-btn${sub === 'catalog' ? ' active' : ''}" data-ps-sub="catalog">
+          ${PS_PLUS_ICON_SVG}
+          <span>PSN 会员库</span>
+          ${catalogCount !== null ? `<span class="ps-subtab-count">${catalogCount}</span>` : ''}
+        </button>
+      </div>
+      ${renderPsLocalePillsHtml()}
+    `;
+
+    bar.querySelectorAll('[data-ps-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.library.psSubView = btn.getAttribute('data-ps-sub') || 'owned';
+        state.library.psPlus.visibleLimit = state.library.psPlus.pageSize;
+        renderPsPlusSections();
+        renderLibraryGrid();
+      });
+    });
+    bar.querySelectorAll('[data-ps-locale]').forEach((btn) => {
+      btn.addEventListener('click', () => switchPsPlusLocale(btn.getAttribute('data-ps-locale')));
+    });
+  }
+
+  function buildPsPlusCardElement(item, { isMonthly = false } = {}) {
+    const card = document.createElement('article');
+    card.className = 'ps-plus-card' + (isMonthly ? ' is-monthly' : '');
+    const tierKey = isMonthly ? 'essential' : (item.primaryTier || 'extra');
+    const tierMeta = PS_TIER_META[tierKey] || PS_TIER_META.extra;
+    const devices = Array.isArray(item.devices) ? item.devices : [];
+    const deviceText = devices.length ? devices.join(' / ') : 'PS5';
+    const coverSrc = item.coverProxyUrl || item.imageUrl || '';
+    const fallbackText = (item.name || '').trim().slice(0, 12);
+    const linkedGuide = item.guideId ? getGame(item.guideId) : null;
+    const genres = (item.genreLabels || []).slice(0, 2);
+    const extraTags = [];
+    if (!isMonthly && item.isMonthly) {
+      extraTags.push('<span class="ps-tier-chip ps-tier-essential">本月会免</span>');
+    }
+    if (!isMonthly && item.isUbisoft && tierKey !== 'ubisoft') {
+      extraTags.push('<span class="ps-tier-chip ps-tier-ubisoft">Ubisoft+</span>');
+    }
+
+    let guideHtml = '';
+    if (linkedGuide) {
+      const curVer = isVersioned(linkedGuide) ? getCurrentVersionObj(linkedGuide) : null;
+      const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
+      guideHtml = `
+        <button type="button" class="lib-guide-link" data-ps-guide="${escapeHtml(linkedGuide.id)}">
+          <span>站内攻略 · ${escapeHtml(shortGameTitle(linkedGuide.meta.title))}</span>
+          <span>${comp.pct}% →</span>
+        </button>
+      `;
+    }
+
+    const actionHtml = item.ownedGameId
+      ? `<button type="button" class="mini-btn mini-btn-primary" data-ps-owned="${escapeHtml(item.ownedGameId)}">查看藏馆档案 →</button>`
+      : `<button type="button" class="mini-btn" data-ps-add="${escapeHtml(item.conceptId)}">+ 收录到藏馆</button>`;
+
+    card.innerHTML = `
+      <div class="ps-plus-cover">
+        ${coverSrc
+          ? `<img class="ps-plus-cover-bg" src="${escapeHtml(coverSrc)}" alt="" aria-hidden="true" loading="lazy" decoding="async" /><img class="ps-plus-cover-art" src="${escapeHtml(coverSrc)}" alt="${escapeHtml(item.name)}" loading="lazy" decoding="async" />`
+          : `<span class="lib-cover-fallback">${escapeHtml(fallbackText)}</span>`}
+        <div class="ps-plus-cover-top">
+          <div class="lib-chip-row">
+            <span class="ps-tier-chip ${tierMeta.cls}">${escapeHtml(tierMeta.label)}</span>
+            ${extraTags.join('')}
+          </div>
+          ${item.ownedGameId ? '<span class="ps-owned-chip">已在藏馆</span>' : ''}
+        </div>
+        <div class="ps-plus-cover-bottom">
+          <span class="ps-device-chip">${escapeHtml(deviceText)}</span>
+          ${item.ownedGameId && item.ownedTrophyProgress !== null && item.ownedTrophyProgress !== undefined
+            ? `<span class="cover-pct-badge${item.ownedTrophyProgress === 100 ? ' done' : ''}">${item.ownedTrophyProgress}%</span>`
+            : ''}
+        </div>
+      </div>
+      <div class="ps-plus-body">
+        <h4 class="ps-plus-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</h4>
+        ${item.nameEn ? `<p class="ps-plus-subtitle" title="${escapeHtml(item.nameEn)}">${escapeHtml(item.nameEn)}</p>` : ''}
+        ${guideHtml}
+        <div class="ps-plus-meta-row">
+          ${genres.map((g) => `<span class="ps-genre-pill">${escapeHtml(g)}</span>`).join('')}
+          ${item.releaseDate ? `<span class="ps-date-tag">${escapeHtml(item.releaseDate.slice(0, 7))}</span>` : ''}
+        </div>
+        <div class="ps-plus-foot">
+          <div class="ps-plus-foot-left">${actionHtml}</div>
+          ${item.storeUrl
+            ? `<a class="ps-store-link" href="${escapeHtml(item.storeUrl)}" target="_blank" rel="noopener noreferrer">${isMonthly ? '商店领取' : 'PS Store'} ${PS_EXT_LINK_SVG}</a>`
+            : ''}
+        </div>
+      </div>
+    `;
+
+    const img = card.querySelector('.ps-plus-cover-art');
+    if (img) {
+      img.addEventListener('error', () => {
+        const bg = card.querySelector('.ps-plus-cover-bg');
+        if (bg) bg.remove();
+        const span = document.createElement('span');
+        span.className = 'lib-cover-fallback';
+        span.textContent = fallbackText;
+        img.replaceWith(span);
+      });
+    }
+    const ownedBtn = card.querySelector('[data-ps-owned]');
+    if (ownedBtn) {
+      ownedBtn.addEventListener('click', () => openLibraryDetail(item.ownedGameId));
+    }
+    const addBtn = card.querySelector('[data-ps-add]');
+    if (addBtn) {
+      addBtn.addEventListener('click', () => openPsPlusQuickAdd(item, isMonthly));
+    }
+    const guideBtn = card.querySelector('[data-ps-guide]');
+    if (guideBtn && linkedGuide) {
+      guideBtn.addEventListener('click', () => openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide)));
+    }
+    return card;
+  }
+
+  function buildPsPlusCompactRow(item) {
+    const row = document.createElement('article');
+    row.className = 'lib-compact-row';
+    const isMonthly = !!item.isMonthly && (state.library.psPlus.tier === 'essential' || item.primaryTier === 'essential');
+    const tierKey = isMonthly ? 'essential' : (item.primaryTier || 'extra');
+    const tierMeta = PS_TIER_META[tierKey] || PS_TIER_META.extra;
+    const devices = (item.devices || []).join('/') || 'PS5';
+    const genres = (item.genreLabels || []).slice(0, 2).join(' · ');
+    const linkedGuide = item.guideId ? getGame(item.guideId) : null;
+    let guideChip = '';
+    if (linkedGuide) {
+      const curVer = isVersioned(linkedGuide) ? getCurrentVersionObj(linkedGuide) : null;
+      const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
+      guideChip = `<button type="button" class="lib-compact-guide" data-ps-guide="${escapeHtml(linkedGuide.id)}">攻略 ${comp.pct}% →</button>`;
+    }
+
+    row.innerHTML = `
+      <div class="lib-compact-main">
+        <div class="lib-compact-top">
+          <span class="ps-tier-chip ${tierMeta.cls}">${escapeHtml(tierMeta.label)}</span>
+          <span class="provider-tag">${escapeHtml(devices)}</span>
+          ${item.ownedGameId ? '<span class="ps-owned-chip">已在藏馆</span>' : ''}
+          <span class="lib-compact-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
+          ${guideChip}
+        </div>
+        <div class="lib-compact-sub">
+          ${item.nameEn ? `<span>${escapeHtml(item.nameEn)}</span>` : ''}
+          ${genres ? `<span>${escapeHtml(genres)}</span>` : ''}
+          ${item.releaseDate ? `<span>发售 ${escapeHtml(item.releaseDate)}</span>` : ''}
+        </div>
+      </div>
+      <div class="lib-compact-actions">
+        ${item.ownedGameId
+          ? `<button type="button" class="mini-btn mini-btn-primary" data-ps-owned="${escapeHtml(item.ownedGameId)}">藏馆档案 →</button>`
+          : `<button type="button" class="mini-btn" data-ps-add="${escapeHtml(item.conceptId)}">+ 收录</button>`}
+        ${item.storeUrl
+          ? `<a class="ps-store-link" href="${escapeHtml(item.storeUrl)}" target="_blank" rel="noopener noreferrer">PS Store ${PS_EXT_LINK_SVG}</a>`
+          : ''}
+      </div>
+    `;
+
+    const ownedBtn = row.querySelector('[data-ps-owned]');
+    if (ownedBtn) ownedBtn.addEventListener('click', () => openLibraryDetail(item.ownedGameId));
+    const addBtn = row.querySelector('[data-ps-add]');
+    if (addBtn) addBtn.addEventListener('click', () => openPsPlusQuickAdd(item, isMonthly));
+    const guideBtn = row.querySelector('[data-ps-guide]');
+    if (guideBtn && linkedGuide) {
+      guideBtn.addEventListener('click', () => openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide)));
+    }
+    return row;
+  }
+
+  function renderPsMonthlyShelf() {
+    const shelf = $('lib-ps-monthly-shelf');
+    if (!shelf) return;
+    const show = state.library.platformFilter === 'ps5' && state.library.psSubView === 'owned';
+    shelf.classList.toggle('hidden', !show);
+    if (!show) {
+      shelf.innerHTML = '';
+      return;
+    }
+    const pp = state.library.psPlus;
+    const data = pp.data;
+    const monthLabel = (data && data.monthLabel) || '本月';
+    const counts = (data && data.counts) || {};
+    const catalogCountText = counts.catalogTotal ? ` (${counts.catalogTotal} 款)` : '';
+
+    let bodyHtml = '';
+    if (pp.loading && (!data || data.locale !== pp.locale)) {
+      bodyHtml = '<div class="ps-skeleton-grid"><div class="ps-skeleton-card"></div><div class="ps-skeleton-card"></div><div class="ps-skeleton-card"></div></div>';
+    } else if (pp.error && (!data || data.locale !== pp.locale)) {
+      bodyHtml = `
+        <div class="lib-empty" style="padding:22px 16px;">
+          <p>${escapeHtml(pp.error)}</p>
+          <button type="button" class="secondary-btn" id="btn-ps-monthly-retry">重新加载</button>
+        </div>
+      `;
+    } else if (data && Array.isArray(data.monthly) && data.monthly.length) {
+      bodyHtml = '<div id="ps-monthly-cards" class="ps-monthly-grid"></div>';
+    } else {
+      bodyHtml = '<div class="lib-empty" style="padding:20px 16px;"><p>当前区服暂未拉取到本月会免名单，请稍后点击刷新。</p></div>';
+    }
+
+    shelf.innerHTML = `
+      <div class="ps-monthly-head">
+        <div>
+          <div class="ps-monthly-title-row">
+            <span class="ps-plus-emblem">${PS_PLUS_ICON_SVG}</span>
+            <h3>本月 PS Plus 会免游戏</h3>
+            <span class="ps-month-badge">${escapeHtml(monthLabel)}</span>
+            ${data ? `<span class="provider-tag">${escapeHtml(data.localeLabel || pp.locale)}</span>` : ''}
+          </div>
+          <p class="ps-monthly-sub">
+            PlayStation 官方实时名单 · 一档/二档/三档会员均可限期入库${data && data.fetchedAt ? ` · 更新于 ${escapeHtml(formatRelativeTime(data.fetchedAt))}` : ''}
+          </p>
+        </div>
+        <div class="ps-monthly-actions">
+          <button type="button" class="mini-btn" id="btn-ps-monthly-refresh"${pp.loading ? ' disabled' : ''} title="强制刷新官方会免与会员库">
+            <span class="${pp.loading ? 'ps-spin' : ''}" style="display:inline-flex;vertical-align:middle;">${PS_REFRESH_SVG}</span>
+            <span>${pp.loading ? '刷新中' : '刷新'}</span>
+          </button>
+          <button type="button" class="ps-catalog-cta" id="btn-ps-open-catalog">
+            <span>浏览 PSN 会员库${escapeHtml(catalogCountText)} →</span>
+          </button>
+        </div>
+      </div>
+      ${data && data.stale && data.staleReason ? `<div class="ps-stale-note" style="margin-bottom:12px;">${escapeHtml(data.staleReason)}</div>` : ''}
+      ${bodyHtml}
+    `;
+
+    const cardsWrap = $('ps-monthly-cards');
+    if (cardsWrap && data && Array.isArray(data.monthly)) {
+      data.monthly.forEach((item) => {
+        cardsWrap.appendChild(buildPsPlusCardElement(item, { isMonthly: true }));
+      });
+    }
+    if ($('btn-ps-monthly-refresh')) {
+      $('btn-ps-monthly-refresh').addEventListener('click', () => loadPsPlusCatalog(true));
+    }
+    if ($('btn-ps-monthly-retry')) {
+      $('btn-ps-monthly-retry').addEventListener('click', () => loadPsPlusCatalog(true));
+    }
+    if ($('btn-ps-open-catalog')) {
+      $('btn-ps-open-catalog').addEventListener('click', () => {
+        state.library.psSubView = 'catalog';
+        state.library.psPlus.visibleLimit = state.library.psPlus.pageSize;
+        renderPsPlusSections();
+        renderLibraryGrid();
+      });
+    }
+  }
+
+  function getFilteredPsCatalogItems() {
+    const pp = state.library.psPlus;
+    const data = pp.data;
+    if (!data) return [];
+    let source = [];
+    if (pp.tier === 'essential') {
+      source = (data.monthly || []).slice();
+    } else if (pp.tier === 'all') {
+      // Combine monthly + catalog without duplicating by conceptId
+      const seen = new Set();
+      source = [];
+      (data.monthly || []).forEach((g) => {
+        seen.add(g.conceptId);
+        source.push(g);
+      });
+      (data.catalog || []).forEach((g) => {
+        if (!seen.has(g.conceptId)) source.push(g);
+      });
+    } else {
+      source = (data.catalog || []).filter((g) => {
+        const tiers = Array.isArray(g.tiers) ? g.tiers : [];
+        if (pp.tier === 'ubisoft') return tiers.includes('ubisoft') || g.isUbisoft;
+        return tiers.includes(pp.tier);
+      });
+    }
+
+    const kw = (pp.search || '').trim().toLowerCase();
+    const filtered = source.filter((g) => {
+      if (pp.device !== 'all' && !(g.devices || []).includes(pp.device)) return false;
+      if (pp.genre !== 'all' && !(g.genres || []).includes(pp.genre)) return false;
+      if (pp.ownership === 'owned' && !g.ownedGameId) return false;
+      if (pp.ownership === 'unowned' && g.ownedGameId) return false;
+      if (pp.ownership === 'guided' && !g.guideId) return false;
+      if (kw) {
+        const hay = `${g.name || ''} ${g.nameEn || ''} ${(g.genreLabels || []).join(' ')} ${(g.devices || []).join(' ')}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+
+    const tierRank = { essential: 0, extra: 1, deluxe: 2, ubisoft: 3 };
+    filtered.sort((a, b) => {
+      if (pp.sort === 'title') {
+        return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+      }
+      if (pp.sort === 'tier') {
+        const ra = a.isMonthly ? 0 : (tierRank[a.primaryTier] ?? 9);
+        const rb = b.isMonthly ? 0 : (tierRank[b.primaryTier] ?? 9);
+        if (ra !== rb) return ra - rb;
+        return String(b.releaseDate || '').localeCompare(String(a.releaseDate || ''));
+      }
+      // default: release date desc, PS5 first, name asc
+      const dCmp = String(b.releaseDate || '').localeCompare(String(a.releaseDate || ''));
+      if (dCmp !== 0) return dCmp;
+      const pCmp = ((b.devices || []).includes('PS5') ? 1 : 0) - ((a.devices || []).includes('PS5') ? 1 : 0);
+      if (pCmp !== 0) return pCmp;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+    });
+    return filtered;
+  }
+
+  function renderPsCatalogGridOnly() {
+    const grid = $('ps-catalog-grid');
+    const pag = $('ps-catalog-pagination');
+    const countLabel = $('ps-catalog-result-count');
+    if (!grid) return;
+
+    const pp = state.library.psPlus;
+    const isCompact = state.library.viewMode === 'compact';
+    grid.className = 'lib-grid' + (isCompact ? ' is-compact' : '');
+
+    const allItems = getFilteredPsCatalogItems();
+    if (countLabel) {
+      countLabel.textContent = `共匹配 ${allItems.length} 款会员库作品`;
+    }
+    if (!allItems.length) {
+      grid.innerHTML = '<div class="lib-empty"><p>当前筛选条件下暂无匹配的 PSN 会员库游戏，可尝试清空搜索词或切换档位。</p></div>';
+      if (pag) {
+        pag.classList.add('hidden');
+        pag.innerHTML = '';
+      }
+      return;
+    }
+
+    const limit = isCompact ? Math.max(pp.visibleLimit, 60) : pp.visibleLimit;
+    const items = allItems.slice(0, limit);
+    grid.innerHTML = '';
+    items.forEach((item) => {
+      const isMonthlyCard = pp.tier === 'essential' || (item.isMonthly && item.primaryTier === 'essential');
+      grid.appendChild(isCompact ? buildPsPlusCompactRow(item) : buildPsPlusCardElement(item, { isMonthly: isMonthlyCard }));
+    });
+
+    if (pag) {
+      if (allItems.length <= items.length) {
+        pag.classList.add('hidden');
+        pag.innerHTML = '';
+      } else {
+        const remaining = allItems.length - items.length;
+        const nextBatch = Math.min(pp.pageSize, remaining);
+        pag.classList.remove('hidden');
+        pag.innerHTML = `
+          <span>当前展示 <strong>${items.length}</strong> / ${allItems.length} 款（按需分页加载以节省图片流量）</span>
+          <div class="lib-pagination-btns">
+            <button id="btn-ps-cat-more" type="button" class="primary-btn">加载更多 (+${nextBatch})</button>
+            <button id="btn-ps-cat-all" type="button" class="secondary-btn">展开全部 (${allItems.length})</button>
+          </div>
+        `;
+        if ($('btn-ps-cat-more')) {
+          $('btn-ps-cat-more').addEventListener('click', () => {
+            pp.visibleLimit += pp.pageSize;
+            renderPsCatalogGridOnly();
+          });
+        }
+        if ($('btn-ps-cat-all')) {
+          $('btn-ps-cat-all').addEventListener('click', () => {
+            pp.visibleLimit = allItems.length;
+            renderPsCatalogGridOnly();
+          });
+        }
+      }
+    }
+  }
+
+  function renderPsCatalogPanel() {
+    const panel = $('lib-ps-catalog-panel');
+    if (!panel) return;
+    const show = state.library.platformFilter === 'ps5' && state.library.psSubView === 'catalog';
+    panel.classList.toggle('hidden', !show);
+    if (!show) {
+      panel.innerHTML = '';
+      return;
+    }
+
+    const pp = state.library.psPlus;
+    const data = pp.data;
+
+    if (pp.loading && (!data || data.locale !== pp.locale)) {
+      panel.innerHTML = `
+        <div class="ps-catalog-banner">
+          <div class="ps-monthly-title-row">
+            <span class="ps-plus-emblem">${PS_PLUS_ICON_SVG}</span>
+            <h3>正在从 PlayStation 官方同步会员库目录...</h3>
+          </div>
+          <div class="ps-skeleton-grid"><div class="ps-skeleton-card"></div><div class="ps-skeleton-card"></div><div class="ps-skeleton-card"></div></div>
+        </div>
+      `;
+      return;
+    }
+    if (pp.error && (!data || data.locale !== pp.locale)) {
+      panel.innerHTML = `
+        <div class="lib-empty">
+          <h3>无法加载 PSN 会员库</h3>
+          <p>${escapeHtml(pp.error)}</p>
+          <button type="button" class="primary-btn" id="btn-ps-cat-retry">重新加载</button>
+        </div>
+      `;
+      if ($('btn-ps-cat-retry')) {
+        $('btn-ps-cat-retry').addEventListener('click', () => loadPsPlusCatalog(true));
+      }
+      return;
+    }
+    if (!data) {
+      panel.innerHTML = '<div class="lib-empty"><p>正在准备 PSN 会员游戏库...</p></div>';
+      return;
+    }
+
+    const counts = data.counts || {};
+    const totalWithMonthly = (counts.catalogTotal || 0) + (data.monthly || []).filter(
+      (m) => !(data.catalog || []).some((c) => c.conceptId === m.conceptId)
+    ).length;
+    const tierTabs = [
+      { key: 'all', label: '全部会员库', count: totalWithMonthly },
+      { key: 'essential', label: '本月会免', count: counts.monthly || 0 },
+      { key: 'extra', label: '二档 · 游戏目录', count: counts.extra || 0 },
+      { key: 'deluxe', label: '三档 · 经典目录', count: counts.deluxe || 0 },
+      { key: 'ubisoft', label: 'Ubisoft+ 经典', count: counts.ubisoft || 0 },
+    ];
+    const genres = Array.isArray(data.genres) ? data.genres : [];
+    const isCompact = state.library.viewMode === 'compact';
+
+    panel.innerHTML = `
+      <div class="ps-catalog-banner">
+        <div class="ps-catalog-banner-top">
+          <div>
+            <div class="ps-monthly-title-row">
+              <span class="ps-plus-emblem">${PS_PLUS_ICON_SVG}</span>
+              <h3>PlayStation Plus 会员游戏库</h3>
+              <span class="ps-month-badge">${escapeHtml(data.localeLabel || pp.locale)}</span>
+            </div>
+            <p class="ps-monthly-sub">
+              同步自 PlayStation 官方目录，自动标注你已玩过的藏馆作品与站内攻略 · 上次同步 ${escapeHtml(formatRelativeTime(data.fetchedAt))}
+            </p>
+          </div>
+          <div class="ps-monthly-actions">
+            <button type="button" class="mini-btn" id="btn-ps-cat-refresh"${pp.loading ? ' disabled' : ''}>
+              <span class="${pp.loading ? 'ps-spin' : ''}" style="display:inline-flex;vertical-align:middle;">${PS_REFRESH_SVG}</span>
+              <span>${pp.loading ? '刷新中' : '刷新官方目录'}</span>
+            </button>
+            <button type="button" class="mini-btn" id="btn-ps-back-owned">← 返回我的 PS5 藏品</button>
+          </div>
+        </div>
+        ${data.stale && data.staleReason ? `<div class="ps-stale-note">${escapeHtml(data.staleReason)}</div>` : ''}
+        <div class="ps-catalog-stats">
+          <div class="hero-stat">
+            <span class="hero-stat-label">会员库总计</span>
+            <div class="hero-stat-val">${counts.catalogTotal || 0}<span class="hero-stat-sub">款</span></div>
+          </div>
+          <div class="hero-stat">
+            <span class="hero-stat-label">二档 · 游戏目录</span>
+            <div class="hero-stat-val">${counts.extra || 0}<span class="hero-stat-sub">款</span></div>
+          </div>
+          <div class="hero-stat">
+            <span class="hero-stat-label">三档 · 经典目录</span>
+            <div class="hero-stat-val">${counts.deluxe || 0}<span class="hero-stat-sub">款</span></div>
+          </div>
+          <div class="hero-stat">
+            <span class="hero-stat-label">已在我的藏馆</span>
+            <div class="hero-stat-val">${counts.ownedInCatalog || 0}<span class="hero-stat-sub">款</span></div>
+          </div>
+        </div>
+        <div class="ps-catalog-tier-tabs" role="tablist" aria-label="按会员档位筛选">
+          ${tierTabs.map((t) => `
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${pp.tier === t.key ? 'true' : 'false'}"
+              class="filter-pill${pp.tier === t.key ? ' active' : ''}"
+              data-ps-tier="${t.key}"
+            >
+              <span>${escapeHtml(t.label)}</span>
+              <span class="filter-pill-count">${t.count}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="ps-catalog-controls">
+        <div class="lib-search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="ps-cat-search" class="lib-input lib-search" type="search" value="${escapeHtml(pp.search)}" placeholder="搜索中英文游戏名或类型（如 战神 / Persona / 角色扮演）..." aria-label="搜索 PSN 会员库" />
+        </div>
+        <div class="ps-chip-group" role="group" aria-label="按主机世代筛选">
+          ${[
+            { key: 'all', label: '全世代' },
+            { key: 'PS5', label: 'PS5' },
+            { key: 'PS4', label: 'PS4' },
+          ].map((d) => `<button type="button" class="ps-chip-btn${pp.device === d.key ? ' active' : ''}" data-ps-device="${d.key}">${d.label}</button>`).join('')}
+        </div>
+        <div class="ps-chip-group" role="group" aria-label="按藏馆匹配状态筛选">
+          ${[
+            { key: 'all', label: '全部' },
+            { key: 'unowned', label: '未入库' },
+            { key: 'owned', label: '已在藏馆' },
+            { key: 'guided', label: '有本站攻略' },
+          ].map((o) => `<button type="button" class="ps-chip-btn${pp.ownership === o.key ? ' active' : ''}" data-ps-own="${o.key}">${o.label}</button>`).join('')}
+        </div>
+        <select id="ps-cat-genre" class="lib-select" aria-label="按游戏类型筛选">
+          <option value="all"${pp.genre === 'all' ? ' selected' : ''}>全部类型</option>
+          ${genres.map((g) => `<option value="${escapeHtml(g.key)}"${pp.genre === g.key ? ' selected' : ''}>${escapeHtml(g.label)} (${g.count})</option>`).join('')}
+        </select>
+        <select id="ps-cat-sort" class="lib-select" aria-label="排序方式">
+          <option value="release"${pp.sort === 'release' ? ' selected' : ''}>最新发布</option>
+          <option value="tier"${pp.sort === 'tier' ? ' selected' : ''}>按档位排序</option>
+          <option value="title"${pp.sort === 'title' ? ' selected' : ''}>按名称排序</option>
+        </select>
+        <div class="lib-view-switch" role="group" aria-label="视图切换">
+          <button type="button" class="lib-view-btn${!isCompact ? ' active' : ''}" data-ps-view="grid">画廊</button>
+          <button type="button" class="lib-view-btn${isCompact ? ' active' : ''}" data-ps-view="compact">无图</button>
+        </div>
+      </div>
+
+      <div id="ps-catalog-result-count" class="ps-monthly-sub" style="padding:0 4px;"></div>
+      <div id="ps-catalog-grid" class="lib-grid"></div>
+      <div id="ps-catalog-pagination" class="lib-pagination hidden"></div>
+    `;
+
+    if ($('btn-ps-cat-refresh')) {
+      $('btn-ps-cat-refresh').addEventListener('click', () => loadPsPlusCatalog(true));
+    }
+    if ($('btn-ps-back-owned')) {
+      $('btn-ps-back-owned').addEventListener('click', () => {
+        state.library.psSubView = 'owned';
+        renderPsPlusSections();
+        renderLibraryGrid();
+      });
+    }
+    panel.querySelectorAll('[data-ps-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pp.tier = btn.getAttribute('data-ps-tier') || 'all';
+        pp.visibleLimit = pp.pageSize;
+        panel.querySelectorAll('[data-ps-tier]').forEach((b) => {
+          const active = b.getAttribute('data-ps-tier') === pp.tier;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        renderPsCatalogGridOnly();
+      });
+    });
+    panel.querySelectorAll('[data-ps-device]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pp.device = btn.getAttribute('data-ps-device') || 'all';
+        pp.visibleLimit = pp.pageSize;
+        panel.querySelectorAll('[data-ps-device]').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-ps-device') === pp.device);
+        });
+        renderPsCatalogGridOnly();
+      });
+    });
+    panel.querySelectorAll('[data-ps-own]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pp.ownership = btn.getAttribute('data-ps-own') || 'all';
+        pp.visibleLimit = pp.pageSize;
+        panel.querySelectorAll('[data-ps-own]').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-ps-own') === pp.ownership);
+        });
+        renderPsCatalogGridOnly();
+      });
+    });
+    if ($('ps-cat-search')) {
+      $('ps-cat-search').addEventListener('input', (e) => {
+        pp.search = e.target.value;
+        pp.visibleLimit = pp.pageSize;
+        renderPsCatalogGridOnly();
+      });
+    }
+    if ($('ps-cat-genre')) {
+      $('ps-cat-genre').addEventListener('change', (e) => {
+        pp.genre = e.target.value || 'all';
+        pp.visibleLimit = pp.pageSize;
+        renderPsCatalogGridOnly();
+      });
+    }
+    if ($('ps-cat-sort')) {
+      $('ps-cat-sort').addEventListener('change', (e) => {
+        pp.sort = e.target.value || 'release';
+        pp.visibleLimit = pp.pageSize;
+        renderPsCatalogGridOnly();
+      });
+    }
+    panel.querySelectorAll('[data-ps-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-ps-view') === 'compact' ? 'compact' : 'grid';
+        if (state.library.viewMode === mode) return;
+        state.library.viewMode = mode;
+        pp.visibleLimit = pp.pageSize;
+        localStorage.setItem('guide_lib_view', mode);
+        renderLibraryPlatformTabs();
+        panel.querySelectorAll('[data-ps-view]').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-ps-view') === mode);
+        });
+        renderPsCatalogGridOnly();
+      });
+    });
+
+    renderPsCatalogGridOnly();
+  }
+
+  function renderPsPlusSections() {
+    const isPs5 = state.library.platformFilter === 'ps5';
+    const isCatalogMode = isPs5 && state.library.psSubView === 'catalog';
+    const controlsBar = $('lib-controls-bar');
+    const ownedGrid = $('lib-games-grid');
+    const ownedPag = $('lib-pagination');
+    const aiFilterBanner = $('lib-ai-filter-banner');
+    if (controlsBar) controlsBar.classList.toggle('hidden', isCatalogMode);
+    if (ownedGrid) ownedGrid.classList.toggle('hidden', isCatalogMode);
+    if (ownedPag && isCatalogMode) ownedPag.classList.add('hidden');
+    if (aiFilterBanner) {
+      if (isCatalogMode) {
+        aiFilterBanner.classList.add('hidden');
+      } else if (aiFilterBanner.innerHTML.trim()) {
+        aiFilterBanner.classList.remove('hidden');
+      }
+    }
+
+    if (isPs5) {
+      syncPsPlusOwnedMarkers();
+      if (!state.library.psPlus.data && !state.library.psPlus.loading && !state.library.psPlus.error) {
+        loadPsPlusCatalog(false);
+      }
+    }
+    renderPsSubtabs();
+    renderPsMonthlyShelf();
+    renderPsCatalogPanel();
+  }
+
   function renderLibraryView() {
     renderLibraryStats();
     renderLibraryHeroSpotlight();
     renderProvidersStrip();
     renderLibraryPlatformTabs();
+    renderPsPlusSections();
     renderLibraryGrid();
   }
 
@@ -3906,30 +4792,31 @@
     )).join('');
   }
 
-  function openLibraryGameModal({ presetPlatform = 'ps5', game = null } = {}) {
+  function openLibraryGameModal({ presetPlatform = 'ps5', game = null, prefill = null } = {}) {
     const isEdit = !!game;
     const isManual = !game || game.source === 'manual';
     const plat = game ? game.platform : (LIB_PLATFORMS[presetPlatform] ? presetPlatform : 'ps5');
     const pMeta = LIB_PLATFORMS[plat] || LIB_PLATFORMS.ps5;
+    const pf = !isEdit && prefill && typeof prefill === 'object' ? prefill : {};
 
     $('lib-game-modal-title').textContent = isEdit
       ? (isManual ? '编辑手动补录游戏' : '编辑同步游戏信息')
-      : `手动补录 ${pMeta.badge} 游戏`;
+      : (pf.title ? `收录 ${pMeta.badge} 会员库游戏` : `手动补录 ${pMeta.badge} 游戏`);
     $('lib-field-id').value = game ? game.id : '';
     $('lib-field-source').value = game ? game.source : 'manual';
     $('lib-field-platform').value = plat;
     $('lib-field-platform').disabled = isEdit && !isManual;
-    $('lib-field-subplatform').value = game ? (game.subPlatform || '') : pMeta.defaultSub;
-    $('lib-field-title').value = game ? (game.title || '') : '';
-    $('lib-field-ownership').value = game ? (game.ownership || 'unknown') : pMeta.defaultOwnership;
-    $('lib-field-status').value = game ? (game.status || 'backlog') : 'backlog';
+    $('lib-field-subplatform').value = game ? (game.subPlatform || '') : (pf.subPlatform || pMeta.defaultSub);
+    $('lib-field-title').value = game ? (game.title || '') : (pf.title || '');
+    $('lib-field-ownership').value = game ? (game.ownership || 'unknown') : (pf.ownership || pMeta.defaultOwnership);
+    $('lib-field-status').value = game ? (game.status || 'backlog') : (pf.status || 'backlog');
     const hoursVal = game && game.playtimeMinutes ? String(Math.round((game.playtimeMinutes / 60) * 10) / 10) : '';
     $('lib-field-hours').value = hoursVal;
     $('lib-field-hours').dataset.initialHours = hoursVal;
-    $('lib-field-cover').value = game ? (game.coverUrl || '') : '';
+    $('lib-field-cover').value = game ? (game.coverUrl || '') : (pf.coverUrl || '');
     if ($('lib-field-powerpyx')) $('lib-field-powerpyx').value = game ? (game.powerpyxUrl || '') : '';
-    $('lib-field-notes').value = game ? (game.notes || '') : '';
-    populateGuideSelect(game ? (game.guideId || '') : '');
+    $('lib-field-notes').value = game ? (game.notes || '') : (pf.notes || '');
+    populateGuideSelect(game ? (game.guideId || '') : (pf.guideId || ''));
 
     const noteEl = $('lib-edit-source-note');
     if (isEdit && !isManual) {

@@ -732,6 +732,12 @@ class LibraryDB:
                     payload_json TEXT NOT NULL,
                     fetched_at INTEGER NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS ps_plus_catalog_cache (
+                    locale TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    fetched_at INTEGER NOT NULL
+                );
                 """
             )
             # Safe additive column migrations for existing DBs
@@ -877,6 +883,62 @@ class LibraryDB:
                 """,
                 [(tid, np_id or "", ts) for tid, np_id in mapping.items() if tid],
             )
+
+    def get_ps_plus_cache(self, locale: str) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT locale, payload_json, fetched_at FROM ps_plus_catalog_cache WHERE locale = ?",
+                (locale,),
+            ).fetchone()
+            if not row:
+                return None
+            try:
+                payload = json.loads(row["payload_json"])
+                if not isinstance(payload, dict):
+                    return None
+            except Exception:
+                return None
+            return {
+                "locale": row["locale"],
+                "payload": payload,
+                "fetchedAt": int(row["fetched_at"] or 0),
+            }
+
+    def save_ps_plus_cache(self, locale: str, payload: dict[str, Any]) -> None:
+        ts = int(payload.get("fetchedAt") or now_ms())
+        raw = json.dumps(payload, ensure_ascii=False)
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO ps_plus_catalog_cache (locale, payload_json, fetched_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(locale) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    fetched_at = excluded.fetched_at
+                """,
+                (locale, raw, ts),
+            )
+
+    def list_all_ps_plus_caches(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT locale, payload_json, fetched_at FROM ps_plus_catalog_cache ORDER BY fetched_at DESC"
+            ).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                try:
+                    payload = json.loads(r["payload_json"])
+                    if isinstance(payload, dict):
+                        out.append(
+                            {
+                                "locale": r["locale"],
+                                "payload": payload,
+                                "fetchedAt": int(r["fetched_at"] or 0),
+                            }
+                        )
+                except Exception:
+                    continue
+            return out
 
     def merge_duplicate_games(self, pairs: list[tuple[str, str]]) -> int:
         """Merges stale duplicate rows (old_id -> canonical_id), preserving user edits, then removes old_id."""
@@ -3606,6 +3668,21 @@ class LibrarySyncManager:
             self.data_dir / "media_cache",
             http_req=http_req,
             enforce_public_ip=(http_req is default_http_request),
+        )
+        self.ps_plus_covers = LibraryCoverCache(
+            self.data_dir / "ps_plus_cover_cache",
+            http_req=http_req,
+            enforce_public_ip=(http_req is default_http_request),
+        )
+        try:
+            from ps_plus_catalog import PSPlusCatalogService
+        except ImportError:
+            from server.ps_plus_catalog import PSPlusCatalogService
+        self.ps_plus = PSPlusCatalogService(
+            db=self.db,
+            cover_cache=self.ps_plus_covers,
+            http_req=http_req,
+            guides_provider=guides_provider,
         )
         try:
             from library_dossier import AITranslator, PowerPyxClient, SteamStoreDossierClient

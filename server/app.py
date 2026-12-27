@@ -1099,6 +1099,23 @@ def make_handler(app: GuideApp):
                 self._send_file(media_path, cache_control=cc, use_etag=True)
                 return
 
+            m_ps_plus_cover = re.match(r"^/ps-plus-covers/([0-9]+)$", path)
+            if m_ps_plus_cover:
+                concept_id = m_ps_plus_cover.group(1)
+                locale = qs.get("locale", [None])[0]
+                cover_path, actual_key = app.library.ps_plus.get_cover(concept_id, locale=locale)
+                if not cover_path or not cover_path.is_file():
+                    self._send_json(404, {"error": "cover_unavailable"})
+                    return
+                req_v = qs.get("v", [None])[0]
+                cc = (
+                    "private, max-age=31536000, immutable"
+                    if (req_v and req_v == actual_key)
+                    else "private, no-cache"
+                )
+                self._send_file(cover_path, cache_control=cc, use_etag=True)
+                return
+
             if path == "/api/bootstrap":
                 games = app.content.list_games()
                 all_prog = app.db.get_all_progress()
@@ -1180,6 +1197,17 @@ def make_handler(app: GuideApp):
                         "syncState": app.library.db.get_sync_state(),
                     },
                 )
+                return
+
+            if path == "/api/library/ps-plus":
+                locale = qs.get("locale", [None])[0]
+                force_refresh = qs.get("refresh", ["0"])[0] == "1"
+                try:
+                    data = app.library.ps_plus.get_catalog(locale=locale, force_refresh=force_refresh)
+                except SyncError as e:
+                    self._send_json(502, {"error": "ps_plus_fetch_failed", "message": str(e)})
+                    return
+                self._send_json(200, data)
                 return
 
             m_lib_detail = re.match(r"^/api/library/games/([^/]+)/detail$", path)

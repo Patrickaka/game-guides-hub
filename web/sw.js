@@ -158,7 +158,8 @@ self.addEventListener('fetch', (event) => {
     p.startsWith('/api/logout') ||
     p.startsWith('/api/progress/') ||
     p.startsWith('/api/library') ||
-    p.startsWith('/library-')
+    p.startsWith('/library-') ||
+    p.startsWith('/ps-plus-covers/')
   ) {
     return;
   }

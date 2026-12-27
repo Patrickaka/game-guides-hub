@@ -221,7 +221,8 @@
         <h2>藏品画廊</h2>
         <div id="lib-platform-tabs" class="shelf-filters" role="tablist" aria-label="按平台筛选"></div>
       </div>
-      <div class="library-controls">
+      <div id="lib-ps-subtabs" class="ps-subtabs hidden" role="tablist" aria-label="PlayStation 内容视图"></div>
+      <div id="lib-controls-bar" class="library-controls">
         <div class="lib-search-wrap">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input id="lib-search" class="lib-input lib-search" type="search" placeholder="搜索游戏名，或输入自然语言点 AI 筛选..." aria-label="搜索游戏" />
@@ -262,6 +263,8 @@
     </section>
 
     <div id="lib-sync-banner" class="lib-banner hidden" role="status"></div>
+    <section id="lib-ps-monthly-shelf" class="ps-monthly-shelf hidden" aria-label="PlayStation Plus 本月会免游戏"></section>
+    <section id="lib-ps-catalog-panel" class="ps-catalog-panel hidden" aria-label="PlayStation Plus 会员游戏库"></section>
     <div id="lib-ai-filter-banner" class="lib-ai-filter-banner hidden" role="status"></div>
     <section id="lib-games-grid" class="lib-grid"></section>
     <div id="lib-pagination" class="lib-pagination hidden"></div>

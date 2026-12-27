@@ -2339,5 +2339,357 @@ class MobileOfflineStatusTest(unittest.TestCase):
         self.assertEqual(capped["deviceCount"], 16)
 
 
+class TestPSPlusCatalog(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.tmpdir.name) / "data"
+        self.http_calls: list[tuple[str, str]] = []
+        self.fail_upstream = False
+        self.fail_categories: set[str] = set()
+
+        # Minimal valid 1x1 PNG for cover proxy tests
+        self.sample_png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc`\x00\x00"
+            b"\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+
+        def mock_http(method, url, headers=None, body=None, timeout=20.0, follow_redirects=True):
+            self.http_calls.append((method, url))
+            if self.fail_upstream and "bin/imagic/gameslist" in url:
+                return 503, {"content-type": "text/plain"}, b"Service Unavailable"
+
+            if "bin/imagic/gameslist" in url:
+                import urllib.parse as _urlparse
+                qs = _urlparse.parse_qs(_urlparse.urlparse(url).query)
+                loc = (qs.get("locale") or ["zh-hans-hk"])[0]
+                cat = (qs.get("categoryList") or [""])[0]
+                if cat in self.fail_categories:
+                    return 503, {"content-type": "text/plain"}, b"Category Unavailable"
+                if cat == "plus-monthly-games-list":
+                    payload = [
+                        {
+                            "letter": "D",
+                            "games": [
+                                {
+                                    "conceptId": 217012,
+                                    "name": "七龙珠 异战2" if loc == "zh-hans-hk" else "DRAGON BALL XENOVERSE 2",
+                                    "nameEn": "DRAGON BALL XENOVERSE 2",
+                                    "conceptUrl": f"https://store.playstation.com/{loc}/concept/217012",
+                                    "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/mock-dbxv2.png",
+                                    "genre": ["FIGHTING", "ACTION"],
+                                    "device": ["PS4", "PS5"],
+                                    "releaseDate": "2024-05-22T16:00:00Z",
+                                    "productId": "HP0700-PPSA08585_00-DRAGONBALLXV2002",
+                                },
+                                {
+                                    "conceptId": 231096,
+                                    "name": "Hello Neighbor",
+                                    "nameEn": "Hello Neighbor",
+                                    "conceptUrl": f"https://store.playstation.com/{loc}/concept/231096",
+                                    "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/mock-hn.png",
+                                    "genre": ["HORROR", "PUZZLE"],
+                                    "device": ["PS5"],
+                                    "releaseDate": "2026-03-26T16:00:00Z",
+                                    "productId": "EP0096-PPSA35154_00-HNREMASTERED0000",
+                                },
+                            ],
+                        }
+                    ]
+                elif cat == "plus-games-list":
+                    payload = [
+                        {
+                            "letter": "P",
+                            "games": [
+                                {
+                                    "conceptId": 10003143,
+                                    "name": "纪元1800",
+                                    "nameEn": "Anno 1800",
+                                    "conceptUrl": f"https://store.playstation.com/{loc}/concept/10003143",
+                                    "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/mock-anno.png",
+                                    "genre": ["STRATEGY", "SIMULATION"],
+                                    "device": ["PS5"],
+                                    "releaseDate": "2023-03-16T00:00:00Z",
+                                    "productId": "UP0001-PPSA05555_00-ANNO180000000000",
+                                },
+                                {
+                                    "conceptId": 10004499,
+                                    "name": "女神异闻录5 皇家版",
+                                    "nameEn": "Persona 5 Royal",
+                                    "conceptUrl": f"https://store.playstation.com/{loc}/concept/10004499",
+                                    "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/mock-p5r.png",
+                                    "genre": ["ROLE_PLAYING_GAMES"],
+                                    "device": ["PS5", "PS4"],
+                                    "releaseDate": "2022-10-21T00:00:00Z",
+                                    "productId": "HP0177-PPSA05109_00-P5R0000000000000",
+                                },
+                            ],
+                        }
+                    ]
+                elif cat == "plus-classics-list":
+                    payload = [
+                        {
+                            "letter": "A",
+                            "games": [
+                                {
+                                    "conceptId": 10011762,
+                                    "name": "Alone in the Dark 2",
+                                    "nameEn": "Alone in the Dark 2 (1996)",
+                                    "conceptUrl": f"https://store.playstation.com/{loc}/concept/10011762",
+                                    "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/mock-aitd2.png",
+                                    "genre": ["ACTION"],
+                                    "device": ["PS4", "PS5"],
+                                    "releaseDate": "2024-11-19T00:00:00Z",
+                                    "productId": "UP0002-CUSA49999_00-AITD2CLASSIC0000",
+                                }
+                            ],
+                        }
+                    ]
+                elif cat == "ubisoft-classics-list":
+                    # Deliberately shares conceptId 10003143 with plus-games-list to verify deduplication & tier merge
+                    payload = [
+                        {
+                            "letter": "A",
+                            "games": [
+                                {
+                                    "conceptId": 10003143,
+                                    "name": "纪元1800",
+                                    "nameEn": "Anno 1800",
+                                    "conceptUrl": f"https://store.playstation.com/{loc}/concept/10003143",
+                                    "imageUrl": "https://image.api.playstation.com/vulcan/ap/rnd/mock-anno.png",
+                                    "genre": ["STRATEGY", "SIMULATION", "UNIQUE"],
+                                    "device": ["PS5"],
+                                    "releaseDate": "2023-03-16T00:00:00Z",
+                                    "productId": "UP0001-PPSA05555_00-ANNO180000000000",
+                                }
+                            ],
+                        }
+                    ]
+                else:
+                    payload = []
+                return 200, {"content-type": "application/json"}, json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+            if url.startswith("https://image.api.playstation.com/"):
+                return 200, {"content-type": "image/png"}, self.sample_png
+
+            return 404, {"content-type": "text/plain"}, b"Not Found"
+
+        self.app = GuideApp(
+            root_dir=ROOT,
+            data_dir=self.data_dir,
+            secure_cookie=False,
+            initial_passcode="test-psplus-password",
+            http_req=mock_http,
+            start_library_scheduler=False,
+        )
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.app.close()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmpdir.cleanup()
+
+    def request(self, method: str, path: str, body=None, cookie: str | None = None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        hdrs = dict(headers or {})
+        if cookie:
+            hdrs["Cookie"] = cookie
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        conn.request(method, path, body=payload, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        resp_headers = dict(resp.getheaders())
+        conn.close()
+        return resp.status, resp_headers, raw
+
+    def login_cookie(self) -> str:
+        st, headers, _ = self.request("POST", "/api/login", {"passcode": "test-psplus-password"})
+        self.assertEqual(st, 200)
+        return headers["Set-Cookie"].split(";", 1)[0]
+
+    def test_ps_plus_auth_catalog_dedup_cache_stale_and_cover_proxy(self) -> None:
+        # 1. Private auth gate blocks unauthenticated access to API and cover proxy
+        st, _, _ = self.request("GET", "/api/library/ps-plus")
+        self.assertEqual(st, 401)
+        st, _, _ = self.request("GET", "/ps-plus-covers/217012")
+        self.assertEqual(st, 303)
+
+        cookie = self.login_cookie()
+
+        # Seed a matching PS5 game in the user's library (matches DBXV2 by titleId PPSA08585)
+        self.app.library.db.upsert_synced_games(
+            [
+                {
+                    "id": "ps5:PPSA08585_00",
+                    "platform": "ps5",
+                    "source": "psn",
+                    "external_id": "PPSA08585_00",
+                    "title": "七龙珠 异战2",
+                    "sub_platform": "PS5",
+                    "ownership": "digital",
+                    "playtime_minutes": 420,
+                    "last_played_at": 1760000000000,
+                    "trophy_progress": 64,
+                }
+            ]
+        )
+
+        # 2. First fetch pulls all 4 PlayStation categories and returns no-store JSON
+        st, headers, raw = self.request("GET", "/api/library/ps-plus?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        data = json.loads(raw)
+        self.assertEqual(data["locale"], "zh-hans-hk")
+        self.assertFalse(data["fromCache"])
+        self.assertFalse(data["stale"])
+        self.assertEqual(data["counts"]["monthly"], 2)
+        self.assertEqual(data["counts"]["catalogTotal"], 3)  # Anno 1800 deduplicated across extra + ubisoft
+        self.assertEqual(data["counts"]["extra"], 2)
+        self.assertEqual(data["counts"]["deluxe"], 1)
+        self.assertEqual(data["counts"]["ubisoft"], 1)
+
+        # Verify monthly game matched user's owned PS5 game via titleId
+        monthly_by_cid = {g["conceptId"]: g for g in data["monthly"]}
+        dbxv2 = monthly_by_cid["217012"]
+        self.assertEqual(dbxv2["ownedGameId"], "ps5:PPSA08585_00")
+        self.assertEqual(dbxv2["ownedTrophyProgress"], 64)
+        self.assertEqual(dbxv2["devices"], ["PS5", "PS4"])  # PS5 sorted first
+        self.assertIn("格斗", dbxv2["genreLabels"])
+        self.assertTrue(dbxv2["coverProxyUrl"].startswith("/ps-plus-covers/217012?v="))
+
+        # Verify Anno 1800 merged both extra & ubisoft tiers and extra genres cleanly
+        cat_by_cid = {g["conceptId"]: g for g in data["catalog"]}
+        anno = cat_by_cid["10003143"]
+        self.assertEqual(anno["tiers"], ["extra", "ubisoft"])
+        self.assertTrue(anno["isUbisoft"])
+        self.assertIn("UNIQUE", anno["genres"])
+        self.assertIn("w=440", anno["imageUrl"])
+
+        # Verify Persona 5 Royal auto-matched existing site guide p5r
+        p5r = cat_by_cid["10004499"]
+        self.assertEqual(p5r["guideId"], "p5r")
+
+        # 3. Second fetch hits SQLite cache (zero additional upstream HTTP calls)
+        calls_after_first = len(self.http_calls)
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        cached_data = json.loads(raw)
+        self.assertTrue(cached_data["fromCache"])
+        self.assertEqual(len(self.http_calls), calls_after_first)
+
+        # 3b. Partial category outage during refresh backfills from full cache, reports stale=True, and does NOT overwrite cache
+        self.fail_categories.add("plus-monthly-games-list")
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=zh-hans-hk&refresh=1", cookie=cookie)
+        self.assertEqual(st, 200)
+        partial_data = json.loads(raw)
+        self.assertTrue(partial_data["stale"])
+        self.assertIn("本月会免", partial_data["staleReason"])
+        self.assertEqual(partial_data["counts"]["monthly"], 2)  # backfilled from previous full cache
+        self.fail_categories.clear()
+        # Next non-refresh request still hits intact full cache cleanly with stale=False
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        intact_data = json.loads(raw)
+        self.assertTrue(intact_data["fromCache"])
+        self.assertFalse(intact_data["stale"])
+        self.assertEqual(intact_data["counts"]["monthly"], 2)
+
+        # 3c. Invalid locale falls back to zh-hans-hk; switching to en-us caches independently; cold outage returns 502
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=invalid-xx", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["locale"], "zh-hans-hk")
+
+        self.fail_upstream = True
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=ja-jp", cookie=cookie)
+        self.assertEqual(st, 502)
+        self.assertEqual(json.loads(raw)["error"], "ps_plus_fetch_failed")
+        self.fail_upstream = False
+
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=en-us", cookie=cookie)
+        self.assertEqual(st, 200)
+        us_data = json.loads(raw)
+        self.assertEqual(us_data["locale"], "en-us")
+        self.assertFalse(us_data["fromCache"])
+        self.assertEqual(
+            {g["conceptId"]: g["name"] for g in us_data["monthly"]}["217012"],
+            "DRAGON BALL XENOVERSE 2",
+        )
+
+        # 3d. Classic CUSA titleId match + manual title match both resolve ownedGameId
+        self.app.library.db.upsert_synced_games(
+            [
+                {
+                    "id": "ps5:CUSA49999_00",
+                    "platform": "ps5",
+                    "source": "psn",
+                    "external_id": "CUSA49999_00",
+                    "title": "Ghost in the Dark Classic",
+                    "sub_platform": "PS4",
+                    "ownership": "digital",
+                    "playtime_minutes": 90,
+                    "last_played_at": 1760000000000,
+                }
+            ]
+        )
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/games",
+            {"platform": "ps5", "title": "Hello Neighbor", "ownership": "subscription"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 201)
+        manual_hn_id = json.loads(raw)["game"]["id"]
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        matched_data = json.loads(raw)
+        self.assertEqual(
+            {g["conceptId"]: g["ownedGameId"] for g in matched_data["monthly"]}["231096"],
+            manual_hn_id,
+        )
+        self.assertEqual(
+            {g["conceptId"]: g["ownedGameId"] for g in matched_data["catalog"]}["10011762"],
+            "ps5:CUSA49999_00",
+        )
+
+        # 4. Upstream outage during forced refresh gracefully falls back to stale cache
+        self.fail_upstream = True
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=zh-hans-hk&refresh=1", cookie=cookie)
+        self.assertEqual(st, 200)
+        stale_data = json.loads(raw)
+        self.assertTrue(stale_data["stale"])
+        self.assertEqual(stale_data["counts"]["monthly"], 2)
+        self.fail_upstream = False
+
+        # 5. Cover proxy enforces private immutable caching on matching ?v=, ETag/304, no-cache on mismatch, and rejects invalid IDs
+        cover_url = dbxv2["coverProxyUrl"]
+        st, c_headers, body = self.request("GET", cover_url, cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertTrue(len(body) > 0)
+        self.assertEqual(c_headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        etag = c_headers.get("ETag")
+        self.assertTrue(etag)
+
+        st, _, _ = self.request("GET", cover_url, cookie=cookie, headers={"If-None-Match": etag})
+        self.assertEqual(st, 304)
+
+        st, stale_headers, _ = self.request("GET", "/ps-plus-covers/217012?v=wronghash&locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(stale_headers.get("Cache-Control"), "private, no-cache")
+
+        st, _, _ = self.request("GET", "/ps-plus-covers/999999999?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 404)
+        st, _, _ = self.request("GET", "/ps-plus-covers/..%2Fsecret", cookie=cookie)
+        self.assertEqual(st, 404)
+        st, _, _ = self.request("GET", "/ps-plus-covers/abc123", cookie=cookie)
+        self.assertEqual(st, 404)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
