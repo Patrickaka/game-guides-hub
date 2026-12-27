@@ -133,15 +133,19 @@ class TestGuideServer(unittest.TestCase):
 
         p5r = games_by_id["p5r"]
         self.assertEqual(p5r["meta"].get("theme"), "crimson")
-        self.assertEqual([s["id"] for s in p5r["publishedStages"]], ["01", "02"])
-        self.assertEqual(len(p5r["allChecklist"]), 51)  # 25 (S1) + 26 (S2)
-        self.assertEqual(len(p5r["publishedStages"][0]["maps"]), 3)
-        self.assertEqual(len(p5r["publishedStages"][1]["maps"]), 3)
-        self.assertEqual(p5r["cover"]["file"], "cover.webp")
-        self.assertTrue(p5r["cover"].get("hash"))
-        for stage_meta in p5r["publishedStages"]:
+        self.assertEqual(
+            [s["id"] for s in p5r["publishedStages"]],
+            ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"],
+        )
+        p5r_expected_counts = [25, 26, 22, 13, 16, 20, 12, 17, 27, 6, 14, 8]
+        p5r_expected_maps = [3, 3, 3, 2, 3, 3, 2, 3, 3, 2, 3, 2]
+        self.assertEqual(len(p5r["allChecklist"]), sum(p5r_expected_counts))
+        for idx, stage_meta in enumerate(p5r["publishedStages"]):
+            self.assertEqual(len(stage_meta["maps"]), p5r_expected_maps[idx])
             for map_meta in stage_meta["maps"]:
                 self.assertTrue(map_meta.get("hash"))
+        self.assertEqual(p5r["cover"]["file"], "cover.webp")
+        self.assertTrue(p5r["cover"].get("hash"))
 
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
         st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
@@ -432,11 +436,22 @@ class TestGuideServer(unittest.TestCase):
             self.assertEqual(st, 304)
             self.assertEqual(raw, b"")
 
-        # 6c. Verify P5R Stage 01 & 02 WebP assets, immutable cache & ETag/304
-        for sid, expected_count, expected_files in (
-            ("01", 25, ("stage01-map1.webp", "stage01-map2.webp", "stage01-map3.webp")),
-            ("02", 26, ("stage02-map1.webp", "stage02-map2.webp", "stage02-map3.webp")),
+        # 6c. Verify all 12 P5R stages & 32 WebP map assets, immutable cache & ETag/304
+        for sid, expected_count, map_count in (
+            ("01", 25, 3),
+            ("02", 26, 3),
+            ("03", 22, 3),
+            ("04", 13, 2),
+            ("05", 16, 3),
+            ("06", 20, 3),
+            ("07", 12, 2),
+            ("08", 17, 3),
+            ("09", 27, 3),
+            ("10", 6, 2),
+            ("11", 14, 3),
+            ("12", 8, 2),
         ):
+            expected_files = tuple(f"stage{sid}-map{i}.webp" for i in range(1, map_count + 1))
             st, _, raw = self.request("GET", f"/api/games/p5r/stages/{sid}", cookie=cookie_a)
             self.assertEqual(st, 200)
             p5r_stage = json.loads(raw)["stage"]
