@@ -2206,6 +2206,65 @@
   // Bespoke inline SVG medals & icons (zero external image requests, crisp in light & dark modes)
   const EDIT_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
   const LOCK_ICON_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+  const GEMINI_SPARK_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.5L20.7 10.7l-6.5 2.2L12 19.4l-2.2-6.5-6.5-2.2 6.5-2.2L12 2z"/></svg>';
+
+  function buildPsGeminiAskPrompt({ title, altTitle = '', devices = [], tierDesc = '', playtimeMinutes = 0, trophyProgress = null } = {}) {
+    const t = String(title || '').trim();
+    const alt = String(altTitle || '').trim();
+    const gameLabel = (alt && alt !== t) ? `${t}（${alt}）` : t;
+    const platText = Array.isArray(devices) && devices.length ? devices.join('/') : 'PS5';
+    const extras = [platText];
+    if (tierDesc) extras.push(tierDesc);
+    if (playtimeMinutes > 0) extras.push(`已游玩 ${formatPlaytime(playtimeMinutes)}`);
+    if (trophyProgress !== null && trophyProgress !== undefined) extras.push(`当前奖杯进度 ${trophyProgress}%`);
+    return `请用中文介绍一下 PlayStation 游戏《${gameLabel}》（${extras.join('，')}）：核心玩法与优缺点、媒体和玩家口碑、通关与白金大概需要多少小时、白金难度及有没有容易错过的奖杯，值不值得玩？`;
+  }
+
+  function renderGeminiAskLinkHtml(promptText, labelText = '问 Gemini') {
+    const geminiUrl = `https://gemini.google.com/app?prompt=${encodeURIComponent(promptText)}`;
+    return `<a class="award-lookup-btn award-gemini-btn" href="${escapeHtml(geminiUrl)}" data-gemini-prompt="${escapeHtml(promptText)}" data-gemini-label="${escapeHtml(labelText)}" target="_blank" rel="noopener noreferrer" title="打开 Gemini 自动提问（桌面端配油猴脚本自动填入发送，未安装时已复制提示词）">${GEMINI_SPARK_SVG}<span>${escapeHtml(labelText)}</span></a>`;
+  }
+
+  function bindGeminiPromptLinks(container) {
+    if (!container) return;
+    container.querySelectorAll('.award-gemini-btn[data-gemini-prompt]').forEach((link) => {
+      if (link.dataset.geminiBound === '1') return;
+      link.dataset.geminiBound = '1';
+      link.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const promptText = link.getAttribute('data-gemini-prompt') || '';
+        if (!promptText) return;
+        const origLabel = link.getAttribute('data-gemini-label') || '问 Gemini';
+        const label = link.querySelector('span');
+        const markCopied = () => {
+          link.classList.add('copied');
+          if (label) label.textContent = '已复制';
+          clearTimeout(link._copyTimer);
+          link._copyTimer = setTimeout(() => {
+            link.classList.remove('copied');
+            if (label) label.textContent = origLabel;
+          }, 1600);
+        };
+        const fallbackCopy = () => {
+          const ta = document.createElement('textarea');
+          ta.value = promptText;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          let copied = false;
+          try { copied = document.execCommand('copy'); } catch (_) {}
+          document.body.removeChild(ta);
+          if (copied) markCopied();
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(promptText).then(markCopied).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+      });
+    });
+  }
 
   function trophyIconSvg(type, size = 14) {
     if (type === 'achievement') {
@@ -2652,10 +2711,12 @@
             <select class="lib-status-select" data-status-id="${escapeHtml(g.id)}" data-status="${escapeHtml(g.status)}" aria-label="修改游玩状态">
               ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
             </select>
+            ${g.platform === 'ps5' ? renderGeminiAskLinkHtml(buildPsGeminiAskPrompt({ title: g.title, altTitle: g.altTitle, devices: [subLabel], playtimeMinutes: g.playtimeMinutes, trophyProgress: g.trophyProgress })) : ''}
             <button type="button" class="mini-btn" data-open-detail="${escapeHtml(g.id)}">详情 →</button>
             <button type="button" class="lib-icon-edit" data-edit-lib="${escapeHtml(g.id)}" title="编辑游戏信息" aria-label="编辑游戏信息">${EDIT_ICON_SVG}</button>
           </div>
         `;
+        bindGeminiPromptLinks(row);
         const mainClick = row.querySelector('.lib-compact-main-click');
         if (mainClick) {
           mainClick.addEventListener('click', (e) => {
@@ -2762,6 +2823,7 @@
               ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
             </select>
             <div class="provider-btns">
+              ${g.platform === 'ps5' ? renderGeminiAskLinkHtml(buildPsGeminiAskPrompt({ title: g.title, altTitle: g.altTitle, devices: [subLabel], playtimeMinutes: g.playtimeMinutes, trophyProgress: g.trophyProgress })) : ''}
               <button type="button" class="lib-icon-edit" data-edit-lib="${escapeHtml(g.id)}" title="编辑信息" aria-label="编辑信息">${EDIT_ICON_SVG}</button>
               <button type="button" class="lib-card-enter" data-open-detail="${escapeHtml(g.id)}">详情 →</button>
             </div>
@@ -2807,6 +2869,7 @@
       }
 
       bindStatusSelect(card.querySelector('[data-status-id]'), g);
+      bindGeminiPromptLinks(card);
 
       const detBtn = card.querySelector('[data-open-detail]');
       if (detBtn) {
@@ -3088,9 +3151,18 @@
       `;
     }
 
+    const geminiPrompt = buildPsGeminiAskPrompt({
+      title: item.name,
+      altTitle: item.nameEn,
+      devices,
+      tierDesc: isMonthly ? 'PS Plus 本月会免' : `PS Plus ${tierMeta.label}`,
+      playtimeMinutes: item.ownedPlaytimeMinutes || 0,
+      trophyProgress: item.ownedGameId ? item.ownedTrophyProgress : null,
+    });
+
     const actionHtml = item.ownedGameId
-      ? `<button type="button" class="mini-btn mini-btn-primary" data-ps-owned="${escapeHtml(item.ownedGameId)}">查看藏馆档案 →</button>`
-      : `<button type="button" class="mini-btn" data-ps-add="${escapeHtml(item.conceptId)}">+ 收录到藏馆</button>`;
+      ? `<button type="button" class="mini-btn mini-btn-primary" data-ps-owned="${escapeHtml(item.ownedGameId)}">藏馆档案 →</button>`
+      : `<button type="button" class="mini-btn" data-ps-add="${escapeHtml(item.conceptId)}">+ 收录</button>`;
 
     const sortMode = state.library.psPlus.sort;
     const addedDate = item.addedDate || '';
@@ -3137,9 +3209,12 @@
         </div>
         <div class="ps-plus-foot">
           <div class="ps-plus-foot-left">${actionHtml}</div>
-          ${item.storeUrl
-            ? `<a class="ps-store-link" href="${escapeHtml(item.storeUrl)}" target="_blank" rel="noopener noreferrer">${isMonthly ? '商店领取' : 'PS Store'} ${PS_EXT_LINK_SVG}</a>`
-            : ''}
+          <div class="ps-plus-foot-right">
+            ${renderGeminiAskLinkHtml(geminiPrompt)}
+            ${item.storeUrl
+              ? `<a class="ps-store-link" href="${escapeHtml(item.storeUrl)}" target="_blank" rel="noopener noreferrer">${isMonthly ? '商店领取' : 'PS Store'} ${PS_EXT_LINK_SVG}</a>`
+              : ''}
+          </div>
         </div>
       </div>
     `;
@@ -3167,6 +3242,7 @@
     if (guideBtn && linkedGuide) {
       guideBtn.addEventListener('click', () => openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide)));
     }
+    bindGeminiPromptLinks(card);
     return card;
   }
 
@@ -3185,6 +3261,15 @@
       const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
       guideChip = `<button type="button" class="lib-compact-guide" data-ps-guide="${escapeHtml(linkedGuide.id)}">攻略 ${comp.pct}% →</button>`;
     }
+
+    const compactGeminiPrompt = buildPsGeminiAskPrompt({
+      title: item.name,
+      altTitle: item.nameEn,
+      devices: item.devices || [],
+      tierDesc: isMonthly ? 'PS Plus 本月会免' : `PS Plus ${tierMeta.label}`,
+      playtimeMinutes: item.ownedPlaytimeMinutes || 0,
+      trophyProgress: item.ownedGameId ? item.ownedTrophyProgress : null,
+    });
 
     row.innerHTML = `
       <div class="lib-compact-main">
@@ -3206,6 +3291,7 @@
         ${item.ownedGameId
           ? `<button type="button" class="mini-btn mini-btn-primary" data-ps-owned="${escapeHtml(item.ownedGameId)}">藏馆档案 →</button>`
           : `<button type="button" class="mini-btn" data-ps-add="${escapeHtml(item.conceptId)}">+ 收录</button>`}
+        ${renderGeminiAskLinkHtml(compactGeminiPrompt)}
         ${item.storeUrl
           ? `<a class="ps-store-link" href="${escapeHtml(item.storeUrl)}" target="_blank" rel="noopener noreferrer">PS Store ${PS_EXT_LINK_SVG}</a>`
           : ''}
@@ -3220,6 +3306,7 @@
     if (guideBtn && linkedGuide) {
       guideBtn.addEventListener('click', () => openGame(linkedGuide.id, getDefaultTargetStage(linkedGuide)));
     }
+    bindGeminiPromptLinks(row);
     return row;
   }
 
