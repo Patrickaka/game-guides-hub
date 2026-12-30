@@ -58,14 +58,14 @@
       { "month": "6月", "date": "6/25", "question": "导致塔科马海峡大桥受风震坍塌的现象？", "answer": "颤振效应" },
       { "month": "6月", "date": "6/29", "question": "用树枝寻找地下水源的方法？", "answer": "探测术" },
       { "month": "7月", "date": "7/3", "question": "《源氏物语》等王朝物语围绕的主题？", "answer": "恋爱" },
-      { "month": "7月", "date": "7/8", "question": "英文长句语法停顿（逗号）应加在哪里？", "answer": "在 time 和 it's 之间" },
+      { "month": "7月", "date": "7/8", "question": "马德里（MADRID）写成汉字包含哪种动物？", "answer": "马", "note": "简中/日版考汉字「马德里」；仅英文版改考逗号拼接" },
       { "month": "7月", "date": "7/9", "question": "律令制崩溃后出现的阶层贫富分化？", "answer": "社会分化" },
       { "month": "7月", "date": "7/10", "question": "犹太教神秘主义典籍体系叫什么？", "answer": "卡巴拉" },
       { "month": "7月", "date": "7/11", "question": "与武士精神紧密绑定的代表兵器？", "answer": "日本刀" },
       { "month": "7月", "date": "7/14", "exam": true, "examLabel": "1学期期末", "question": "用枝条寻找水源的占卜/探测法？", "answer": "探测术" },
       { "month": "7月", "date": "7/15", "exam": true, "examLabel": "1学期期末", "question": "「阿涅西的女巫」这一怪名由来？", "answer": "误译（翻译错误）" },
       { "month": "7月", "date": "7/16", "exam": true, "examLabel": "1学期期末", "question": "平安时代被处刑并被称为怨灵的武将？", "answer": "平将门" },
-      { "month": "7月", "date": "7/17", "exam": true, "examLabel": "1学期期末", "question": "英文语法误连两个独立分句的标点错误？", "answer": "逗号拼接（逗号）" },
+      { "month": "7月", "date": "7/17", "exam": true, "examLabel": "1学期期末", "question": "汉字写作「马德里」的西班牙城市是？", "answer": "MADRID（马德里）", "note": "简中/日版考「马德里」；仅英文版改考逗号拼接" },
       { "month": "9月", "date": "9/1", "question": "超导现象中物体的电阻会怎样变化？", "answer": "变成零（电阻为零）" },
       { "month": "9月", "date": "9/10", "question": "英文习语 spill the beans 的含义？", "answer": "泄露秘密" },
       { "month": "9月", "date": "9/11", "question": "炼金术与赫尔墨斯主义的核心典籍？", "answer": "赫尔墨斯文集" },
@@ -74,11 +74,11 @@
       { "month": "10月", "date": "10/7", "question": "让人产生快感与上瘾机制的神经递质？", "answer": "多巴胺" },
       { "month": "10月", "date": "10/10", "question": "神智学会的创始人是谁？", "answer": "布拉瓦茨基夫人" },
       { "month": "10月", "date": "10/13", "exam": true, "examLabel": "2学期期中", "question": "多巴胺过度刺激易导致的症状？", "answer": "成瘾症状" },
-      { "month": "10月", "date": "10/14", "exam": true, "examLabel": "2学期期中", "question": "被视为首位数字命理学家、留下著名定理的人？", "answer": "毕达哥拉斯", "note": "P3R 重制版已改为「毕达哥拉斯」，勿照抄旧版 P3F「摩西」" },
+      { "month": "10月", "date": "10/14", "exam": true, "examLabel": "2学期期中", "question": "制定十诫的希伯来先知是谁？", "answer": "摩西", "note": "简中/日版题库沿用「摩西」；仅英文版改题为毕达哥拉斯" },
       { "month": "10月", "date": "10/15", "exam": true, "examLabel": "2学期期中", "question": "低温下电阻归零的物理现象？", "answer": "超导" },
       { "month": "10月", "date": "10/16", "exam": true, "examLabel": "2学期期中", "question": "spill the beans 的正确释义？", "answer": "泄露秘密" },
       { "month": "10月", "date": "10/19", "question": "阿拉伯数字与「0」概念真正起源于哪里？", "answer": "印度" },
-      { "month": "10月", "date": "10/22", "question": "被推测为四月（April）词源的罗马女神？", "answer": "维纳斯", "note": "P3R 重制版答案为「维纳斯」，旧版曾问六月（朱诺）" },
+      { "month": "10月", "date": "10/22", "question": "六月（June）词源源自哪位罗马女神？", "answer": "朱诺", "note": "简中/日版考六月「朱诺」；仅英文版改考四月维纳斯" },
       { "month": "10月", "date": "10/26", "question": "旧历十月日本诸神聚集之地「神在月」在何处？", "answer": "出云" },
       { "month": "10月", "date": "10/30", "question": "烤红薯变甜是因为哪种酶把淀粉转成麦芽糖？", "answer": "β-淀粉酶" },
       { "month": "11月", "date": "11/7", "question": "古印度哲学典籍、阐述梵我一如的经典？", "answer": "奥义书" },
@@ -86,12 +86,12 @@
       { "month": "11月", "date": "11/30", "question": "《枕草子》中对应春天的代表花木？", "answer": "山樱花" },
       { "month": "12月", "date": "12/7", "question": "阻挡宇宙紫外线的地球大气保护层？", "answer": "臭氧层" },
       { "month": "12月", "date": "12/9", "question": "邪马台国女王卑弥呼所擅长的法术称呼？", "answer": "鬼道" },
-      { "month": "12月", "date": "12/11", "question": "英文单词 life 的复数形式 / 习语含义？", "answer": "Lives（孤注一掷）" },
+      { "month": "12月", "date": "12/11", "question": "形容豁出性命拼搏的四字成语是？", "answer": "孤注一掷", "note": "简中/日版为成语题；仅英文版改考 Lives" },
       { "month": "12月", "date": "12/14", "exam": true, "examLabel": "2学期期末", "question": "起源于古印度的重要数学发明？", "answer": "数字「0」" },
       { "month": "12月", "date": "12/15", "exam": true, "examLabel": "2学期期末", "question": "红薯加热时淀粉经酶分解生成的甜味糖类？", "answer": "麦芽糖" },
-      { "month": "12月", "date": "12/16", "exam": true, "examLabel": "2学期期末", "question": "被认为与四月词源相关的罗马女神？", "answer": "维纳斯", "note": "P3R 重制版为「维纳斯」" },
+      { "month": "12月", "date": "12/16", "exam": true, "examLabel": "2学期期末", "question": "源于罗马女神朱诺（Juno）的英语月份是？", "answer": "JUNE（六月）", "note": "简中/日版考「JUNE」；仅英文版改考维纳斯" },
       { "month": "12月", "date": "12/17", "exam": true, "examLabel": "2学期期末", "question": "《源氏物语》中光源氏挚爱的理想女性？", "answer": "紫之上" },
-      { "month": "12月", "date": "12/18", "exam": true, "examLabel": "2学期期末", "question": "英语不规则复数中写法错误的一项？", "answer": "Geeses（正确应为 Geese）", "note": "简中部分题面若考习语则选对应正确项" },
+      { "month": "12月", "date": "12/18", "exam": true, "examLabel": "2学期期末", "question": "「孤注一掷 / 万死一生」的正确含义是？", "answer": "做好了拼命的心理准备", "note": "简中/日版考成语释义；仅英文版改考 Geeses" },
       { "month": "12月", "date": "12/22", "question": "冬季极端失温或情绪高涨时的欣快状态？", "answer": "欣快感" },
       { "month": "1月", "date": "1/8", "question": "「新年是通往某处旅程的里程碑」中「某处」指代？", "answer": "黄泉（冥界）" },
       { "month": "1月", "date": "1/18", "question": "希腊神话中除美狄亚外另一位著名女巫？", "answer": "喀耳刻" }
@@ -118,31 +118,31 @@
       { "roman": "XVIII", "arcana": "月亮", "name": "末光望美", "category": "town", "unlock": "魔术师 R3 + 魅力 Lv.2 · 桐叶 3 问答 + 奇怪的食物", "days": ["每日白天"], "persona": "圣达芬", "unlockCheckId": "p3r_s2_sl_moon", "maxCheckId": "p3r_s8_max_moon", "unlockStage": "02", "maxStage": "08" },
       { "roman": "XIX", "arcana": "太阳", "name": "神木秋成", "category": "town", "unlock": "8/9+ 周日 · 倒悬者 R3 + 学力 Lv.4 + 虎狼丸红钢笔", "days": ["仅限周日"], "persona": "阿修罗王", "warning": "仅限周日出现！8 月起几乎每个周日都要留给他", "unlockCheckId": "p3r_s5_sl_sun", "maxCheckId": "p3r_s7_max_sun", "unlockStage": "05", "maxStage": "07" },
       { "roman": "XX", "arcana": "审判", "name": "倪克斯讨伐队", "category": "auto", "unlock": "1/1 自动建联（需 12/31 选「不杀」），推塔自动 MAX", "days": ["1月推塔自动"], "persona": "弥赛亚（需Lv.91）", "unlockCheckId": "p3r_s10_sl_judgement", "maxCheckId": "p3r_s10_max_judgement", "unlockStage": "10", "maxStage": "10" },
-      { "roman": "永劫", "arcana": "永劫", "name": "埃癸斯", "category": "school", "unlock": "1/8 起月光馆 2F 教室（几乎每日可约，需预留 10 天！）", "days": ["一", "二", "四", "五", "六"], "persona": "梅塔特隆", "warning": "1 月仅约 19 个上学日，12 月底前务必压清校内旧社群！", "unlockCheckId": "p3r_s10_sl_aeon", "maxCheckId": "p3r_s10_max_aeon", "unlockStage": "10", "maxStage": "10" }
+      { "roman": "永劫", "arcana": "永劫", "name": "埃癸斯", "category": "school", "unlock": "1/8 起月光馆 2F 教室（周一至周六每日可约，需预留 10 天！）", "days": ["一", "二", "三", "四", "五", "六"], "persona": "梅塔特隆", "warning": "1 月仅约 19 个上学日，12 月底前务必压清校内旧社群！", "unlockCheckId": "p3r_s10_sl_aeon", "maxCheckId": "p3r_s10_max_aeon", "unlockStage": "10", "maxStage": "10" }
     ],
     "linkedEpisodes": [
       {
         "name": "荒垣真次郎",
         "persona": "地狱天使",
-        "warning": "Ep.1–4 必须在 10/2 前做完！且 10/4 前必在战斗释放一次他的神通法防漏银杯《各自的信念》！",
+        "warning": "Ep.1–4 为放学后白天经 1F 美鹤领取表格推进（不耗时间槽），须在 10/2 前做完且 Ep.4 必选「等一下」否则永久断链！10/4 前必实战放一次神通法防漏银杯《各自的信念》！",
         "doneCheckId": "p3r_s7_le_shinjiro",
         "stage": "06",
         "episodes": [
-          { "label": "Ep.1", "window": "9/4 — 10/2" },
-          { "label": "Ep.2–4", "window": "9/11 — 10/2" },
+          { "label": "Ep.1", "window": "9/4 — 10/2（放学后不耗时间）" },
+          { "label": "Ep.2–4", "window": "9/11 — 10/2（1F 找美鹤领表 · Ep.4 必选「等一下」）" },
           { "label": "Ep.5（收尾）", "window": "10/5 — 10/31 宿舍房间" }
         ]
       },
       {
         "name": "伊织顺平",
         "persona": "苏尔特",
-        "warning": "11/7–11/20 完成 Ep.3 后务必在花店买「白花（250日元）」送给顺平（不耗时间），解锁 1/21 千鸟生还彩蛋！",
+        "warning": "11/7–11/11 完成 Ep.3 后，务必最迟于 11/11（部分资料称至 11/13，勿拖至 11/17 京都修学旅行！）去花店买「白花（250日元）」送给顺平（不耗时间），解锁 1/21 千鸟生还彩蛋！",
         "doneCheckId": "p3r_s10_le_junpei",
         "stage": "08",
         "episodes": [
-          { "label": "Ep.1", "window": "5/12 — 7/3" },
+          { "label": "Ep.1", "window": "5/12 — 7/3（放学后白天）" },
           { "label": "Ep.2", "window": "8/9 — 8/28" },
-          { "label": "Ep.3 + 白花", "window": "11/7 — 11/11（白花至 11/20）" },
+          { "label": "Ep.3 + 白花", "window": "11/7 — 11/11（白花最迟约 11/11–13，勿拖至修学旅行！）" },
           { "label": "Ep.4 / Ep.5", "window": "12/19–26 · 1/15–29" }
         ]
       },
@@ -194,10 +194,10 @@
     ],
     "tartarusBlocks": [
       { "name": "1. 世俗之庭 · 台伯勒", "floors": "2F — 22F", "openDate": "4/20 开放", "border": "22F", "boss": "5/9 女教皇", "note": "首段教学区块，守门怪 5F / 11F / 17F，顺路刷出「奇怪的食物」留给月亮社群。", "checkId": "p3r_s1_block_thebel", "stage": "01" },
-      { "name": "2. 奇颜之庭 · 阿尔卡", "floors": "23F — 69F", "openDate": "5/10 & 6/10", "border": "43F / 69F", "boss": "6/8 女皇+皇帝", "note": "6/18 起开始出现失踪者（50F/56F/64F，7/6 前一次救齐）。", "checkId": "p3r_s3_block_arqa", "stage": "03" },
-      { "name": "3. 鄙俗之庭 · 亚巴扎", "floors": "70F — 118F", "openDate": "7/9 & 8/8", "border": "92F / 118F", "boss": "8/6 战车+正义 / 9/5 隐者", "note": "8/3–8/5 与 8/19–9/4 两批失踪者（79/84/101/109/114F）。", "checkId": "p3r_s5_block_yabbashah", "stage": "05" },
-      { "name": "4. 奢豪之庭 · 茨伊阿", "floors": "119F — 172F", "openDate": "9/10 & 10/6", "border": "144F / 172F", "boss": "10/4 命运+力量 / 11/3 倒悬者", "note": "高危红线：9/12–10/3 必救 120F 文吉，10/21–11/2 必救 146-149F 舞子！", "checkId": "p3r_s7_block_tziah", "stage": "07" },
-      { "name": "5. 焦炎之庭 · 哈拉瓦", "floors": "173F — 226F", "openDate": "11/6 & 12/4", "border": "198F / 226F", "boss": "12/31 望月终极抉择", "note": "高阶素材与大阿尔卡纳刷取黄金期，清空 12 月全部失踪者。", "checkId": "p3r_s9_block_harabah", "stage": "09" },
+      { "name": "2. 奇颜之庭 · 阿尔卡", "floors": "23F — 69F", "openDate": "5/10 & 6/14", "border": "43F / 69F", "boss": "6/8 女皇+皇帝", "note": "6/18 起开始出现失踪者（50F/56F/64F，7/6 前一次救齐）。", "checkId": "p3r_s3_block_arqa", "stage": "03" },
+      { "name": "3. 鄙俗之庭 · 亚巴扎", "floors": "70F — 118F", "openDate": "7/18 & 8/8", "border": "92F / 118F", "boss": "8/6 战车+正义 / 9/5 隐者", "note": "8/3–8/5 与 8/19–9/4 两批失踪者（79/84/101/109/114F）。", "checkId": "p3r_s5_block_yabbashah", "stage": "05" },
+      { "name": "4. 奢豪之庭 · 茨伊阿", "floors": "119F — 172F", "openDate": "9/10 & 10/6", "border": "144F / 172F", "boss": "10/4 命运+力量 / 11/3 倒悬者", "note": "高危红线：9/12–10/3 必救 120F 文吉，10/21–11/2 必救 146–149F 舞子、159F 中津川与 10/30 失踪的 165F 广冈武子（皆 11/2 止）！", "checkId": "p3r_s7_block_tziah", "stage": "07" },
+      { "name": "5. 焦炎之庭 · 哈拉瓦", "floors": "173F — 226F", "openDate": "11/6 & 12/10", "border": "198F / 226F", "boss": "12/31 望月终极抉择", "note": "11/27–12/1 救 177F 伊丹与 196F 杉胜江，12/22–12/30 救 209F 笹卷与 221F 福地，高阶素材与大阿尔卡纳刷取黄金期。", "checkId": "p3r_s9_block_harabah", "stage": "09" },
       { "name": "6. 忧郁之庭 · 亚达玛", "floors": "227F — 264F", "openDate": "1/1 & 1/31", "border": "256F / 264F", "boss": "1/31 倪克斯", "note": "1 月推至 256F 顺手击杀猎杀者与合成弥赛亚，1/31 登顶 264F 终战。", "checkId": "p3r_s10_block_adamah", "stage": "10" }
     ],
     "twilightFragments": [
