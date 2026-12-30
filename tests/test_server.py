@@ -337,7 +337,7 @@ class TestGuideServer(unittest.TestCase):
         st, _, raw = self.request("GET", "/api/games/oot-switch2/stages/07", cookie=cookie_a)
         self.assertEqual(st, 200)
         s7 = json.loads(raw)
-        self.assertEqual(len(s7["stage"]["checklist"]), 26)
+        self.assertEqual(len(s7["stage"]["checklist"]), 25)
         self.assertEqual(len(s7["stage"]["maps"]), 3)
         for idx, expected_file in enumerate(("stage07-map1.webp", "stage07-map2.webp", "stage07-map3.webp")):
             self.assertEqual(s7["stage"]["maps"][idx]["file"], expected_file)
@@ -364,7 +364,7 @@ class TestGuideServer(unittest.TestCase):
         st, _, raw = self.request("GET", "/api/games/oot-switch2/stages/10", cookie=cookie_a)
         self.assertEqual(st, 200)
         s10 = json.loads(raw)
-        self.assertEqual(len(s10["stage"]["checklist"]), 24)
+        self.assertEqual(len(s10["stage"]["checklist"]), 25)
         self.assertEqual(len(s10["stage"]["maps"]), 2)
         for idx, expected_file in enumerate(("stage10-map1.webp", "stage10-map2.webp")):
             self.assertEqual(s10["stage"]["maps"][idx]["file"], expected_file)
@@ -375,8 +375,8 @@ class TestGuideServer(unittest.TestCase):
             ("12", 16, ("stage12-map1.webp", "stage12-map2.webp")),
             ("13", 14, ("stage13-map1.webp", "stage13-map2.webp")),
             ("14", 15, ("stage14-map1.webp", "stage14-map2.webp")),
-            ("15", 11, ("stage15-map1.webp", "stage15-map2.webp")),
-            ("16", 6, ("stage16-map1.webp", "stage16-map2.webp")),
+            ("15", 9, ("stage15-map1.webp", "stage15-map2.webp")),
+            ("16", 8, ("stage16-map1.webp", "stage16-map2.webp")),
             ("17", 6, ("stage17-map1.webp", "stage17-map2.webp")),
         ):
             st, _, raw = self.request("GET", f"/api/games/oot-switch2/stages/{sid}", cookie=cookie_a)
