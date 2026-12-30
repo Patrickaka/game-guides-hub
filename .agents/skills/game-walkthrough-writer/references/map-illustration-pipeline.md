@@ -40,6 +40,10 @@
      - `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`：放行 Flow 新版 Agent-centric 编辑界面（`nano3` 16:9 走 UI 路径时必需，实测 0 抵用金消耗）。
      - `GFLOW_CLI_OUTPUT_DIR=<临时工作目录>`：指向当前对话 Artifact 的 `scratch/` 目录，再将 `--out-file` 放在该目录下，避免越界触发 `exit 13`（`SecurityError`）。
      - Windows PowerShell 5.1 传中文 Prompt 时，务必设置 `$env:PYTHONUTF8 = "1"` 与 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`，并将 Prompt 写入 UTF-8 临时 `.txt` 文件后用 `Get-Content -Raw -Encoding UTF8` 读入变量再传给 `gflow`，彻底防止中文编码乱码。
+     - **Windows PowerShell 5.1 传参防拆解**：当 Prompt 包含多行换行或双引号时，不要直接把 PowerShell 字符串位置参数传给 `gflow.exe`（易触发 Click CLI `Got unexpected extra arguments`），统一改由 Python `subprocess.run([gflow_exe, "image", "i2i", prompt, ...], env=...)` 调用，并设 `GFLOW_CLI_UPDATE_CHECK=0`；Prompt 描述画面时优先正面陈述，避免出现否定式敏感词（如 `NO bomb`）以减少 Flow 编排器异常报错（`rc=9`）。
+     - **局部修补 vs 局部 `i2i` 重绘决策**：
+       - **优先 2× Pillow 精校（0 额度、零画风漂移）**：插画主体准确，仅文字、数值、日期、答案或奖杯等级有误，且位于干净纯色/渐变卡片或横幅内。
+       - **走 `gflow image i2i` 局部重绘**：插画主体画错（如画错强化装备、地标或东西方位）；若其余卡片已完美，可直接把**原成品图本身作为 `--ref`**，指令明确锁定其余卡片与底图不变、仅替换出错卡片的微型场景与文案。
    - **第 3 步（串行自动出图）**：
      - **新游戏首张定调图 / 主动换新画风的第 1 张图（无旧风参考，避免污染新风格）**：
        ```powershell
@@ -75,6 +79,9 @@ AI 图像生成的小号中文字（约 12–16px）常见笔画粘连或错字�
    - **自适应底色修补**：
      - **纯色/浅纹理卡片框内**（羊皮纸框、奶油手账卡、深色 HUD 面板）：采样框内干净背景像素的中位数 RGB（避免混入文字笔画与描边），按画风叠加微弱纸纹（纸质/手账风 `sigma ≈ 1.2–1.8`；干净扁平数字 HUD 风 `sigma ≈ 0`）并做 1px 软边贴回；覆写多行清单框时下边界 `y1` 须比旧文本末行字脚多留 **5–8px**，彻底盖净残影。
      - **柔和渐变底上**：对文本框上下干净边缘做纵向线性插值；若文本紧贴上方圆角徽章/边框，顶边采样像素亮度明显偏离底边（RGB 三通道和差 `> 25`）时自动回退采用底边干净色，防止拖入阴影。
+     - **深色双向渐变横幅（防纯色补丁接缝）**：当深色顶栏/副标题条同时存在左右渐变与上下明暗变化时，严禁填充单一中位数纯色；须采样文本框上下各 5px 干净像素带的**逐列中位数**，先沿水平方向做约 21px 盒式平滑去噪，再逐列做纵向线性插值填满目标矩形，可完全隐形还原底色渐变。
+     - **斜切角卡片边框保护**：对斜切边框卡片（如 P3R 卡片）做矩形擦除时，左右边界须按卡片斜率额外内缩安全余量（约 6–14px）避免擦伤斜边描线，同时核验擦除宽度覆盖原长行末尾标点（防止残余半个括号或感叹号）。
+     - **倾斜便签/旋转文本框拟合**：遇到倾斜贴纸或旋转手账卡片时，先对原图该区域标题暗像素执行 `np.polyfit(xs, ys, 1)` 拟合斜率并反算精确倾角 `angle_deg = -degrees(atan(slope))`，在独立透明 RGBA 图层上统一渲染标题与正文后，以 `Image.Resampling.BICUBIC` 旋转贴回，确保新文字与卡片边框亚像素级平行。
    - **自适应字色与抗锯齿**：
      - 字体优先使用简体中文粗黑体——Windows 本机用 `C:\Windows\Fonts\SourceHanSansCN-Bold.otf`（回退 `NotoSansSC-VF.ttf` / `msyhbd.ttc`），Linux 沙箱用 `NotoSansCJK-Bold.ttc`（TTC `index=2` 为 `Noto Sans CJK SC`）。
      - **字色按同卡片既有干净笔画采样对齐**（不再写死羊皮纸深棕）：如羊皮纸水彩取暖深棕 `#342212`、暖暖欧式手账取深莓紫 `#3D2442` 或深玫瑰褐 `#4B2E39`、深色赛博风取高对比浅白/冰蓝 `#F2F6FF`。
