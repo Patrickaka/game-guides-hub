@@ -359,6 +359,22 @@ HttpCallable = Callable[
 ]
 
 
+AI_PROVIDERS = ("gemini", "openai")
+AI_PROVIDER_DEFAULT_MODELS: dict[str, str] = {
+    "gemini": "gemini-3.8-flash",
+    "openai": "gpt-4o-mini",
+}
+
+
+def default_ai_provider_profile(provider: str) -> dict[str, str]:
+    p = "openai" if provider == "openai" else "gemini"
+    return {
+        "api_key": "",
+        "base_url": "",
+        "model": AI_PROVIDER_DEFAULT_MODELS[p],
+    }
+
+
 def default_library_config() -> dict[str, Any]:
     return {
         "steam": {
@@ -396,7 +412,11 @@ def default_library_config() -> dict[str, Any]:
             "provider": "gemini",
             "api_key": "",
             "base_url": "",
-            "model": "gemini-3.8-flash",
+            "model": AI_PROVIDER_DEFAULT_MODELS["gemini"],
+            "profiles": {
+                "gemini": default_ai_provider_profile("gemini"),
+                "openai": default_ai_provider_profile("openai"),
+            },
         },
         "updated_at": 0,
     }
@@ -410,13 +430,65 @@ class LibraryConfigStore:
         self._lock = threading.Lock()
         self._data: dict[str, Any] | None = None
 
+    @staticmethod
+    def _normalize_ai_section(raw_ai: Any) -> dict[str, Any]:
+        base_ai = default_library_config()["ai_match"]
+        if not isinstance(raw_ai, dict):
+            return base_ai
+        if isinstance(raw_ai.get("enabled"), bool):
+            base_ai["enabled"] = raw_ai["enabled"]
+        if isinstance(raw_ai.get("auto_on_sync"), bool):
+            base_ai["auto_on_sync"] = raw_ai["auto_on_sync"]
+        if isinstance(raw_ai.get("auto_translate"), bool):
+            base_ai["auto_translate"] = raw_ai["auto_translate"]
+        raw_prov = str(raw_ai.get("provider") or "gemini").strip().lower()
+        active_prov = raw_prov if raw_prov in AI_PROVIDERS else "gemini"
+        base_ai["provider"] = active_prov
+
+        if isinstance(raw_ai.get("tts_model"), str) and raw_ai["tts_model"].strip():
+            base_ai["tts_model"] = raw_ai["tts_model"].strip()[:100]
+
+        profiles = base_ai["profiles"]
+        raw_profiles = raw_ai.get("profiles")
+        has_active_profile = isinstance(raw_profiles, dict) and isinstance(raw_profiles.get(active_prov), dict)
+        if isinstance(raw_profiles, dict):
+            for p in AI_PROVIDERS:
+                rp = raw_profiles.get(p)
+                if not isinstance(rp, dict):
+                    continue
+                if isinstance(rp.get("api_key"), str):
+                    profiles[p]["api_key"] = rp["api_key"].strip()
+                if isinstance(rp.get("base_url"), str):
+                    bu = rp["base_url"].strip()
+                    profiles[p]["base_url"] = sanitize_http_url(bu) if bu else ""
+                if isinstance(rp.get("model"), str) and rp["model"].strip():
+                    profiles[p]["model"] = rp["model"].strip()[:100]
+        if not has_active_profile:
+            # Smooth migration from legacy flat ai_match config: bind legacy fields strictly to active_prov
+            target = profiles[active_prov]
+            if isinstance(raw_ai.get("api_key"), str):
+                target["api_key"] = raw_ai["api_key"].strip()
+            if isinstance(raw_ai.get("base_url"), str):
+                bu = raw_ai["base_url"].strip()
+                target["base_url"] = sanitize_http_url(bu) if bu else ""
+            if isinstance(raw_ai.get("model"), str) and raw_ai["model"].strip():
+                target["model"] = raw_ai["model"].strip()[:100]
+
+        active_prof = profiles[active_prov]
+        base_ai["api_key"] = active_prof["api_key"]
+        base_ai["base_url"] = active_prof["base_url"]
+        base_ai["model"] = active_prof["model"]
+        return base_ai
+
     def _merge_defaults(self, raw: dict[str, Any]) -> dict[str, Any]:
         base = default_library_config()
         if not isinstance(raw, dict):
             return base
-        for section in ("steam", "ps5", "ns", "auto_sync", "ai_match"):
+        for section in ("steam", "ps5", "ns", "auto_sync"):
             if isinstance(raw.get(section), dict):
                 base[section].update(raw[section])
+        if isinstance(raw.get("ai_match"), dict):
+            base["ai_match"] = self._normalize_ai_section(raw["ai_match"])
         if isinstance(raw.get("updated_at"), (int, float)):
             base["updated_at"] = int(raw["updated_at"])
         return base
@@ -540,6 +612,10 @@ class LibraryConfigStore:
         if isinstance(patch.get("aiMatch"), dict):
             am = patch["aiMatch"]
             ai = cfg["ai_match"]
+            profiles = ai.setdefault(
+                "profiles",
+                {p: default_ai_provider_profile(p) for p in AI_PROVIDERS},
+            )
             if isinstance(am.get("enabled"), bool):
                 ai["enabled"] = am["enabled"]
             if isinstance(am.get("autoOnSync"), bool):
@@ -548,19 +624,37 @@ class LibraryConfigStore:
                 ai["auto_translate"] = am["autoTranslate"]
             if isinstance(am.get("provider"), str):
                 prov = am["provider"].strip().lower()
-                if prov in ("gemini", "openai"):
+                if prov in AI_PROVIDERS:
                     ai["provider"] = prov
-            if am.get("clearApiKey"):
-                ai["api_key"] = ""
-            elif isinstance(am.get("apiKey"), str) and am["apiKey"].strip():
-                ai["api_key"] = am["apiKey"].strip()
-            if isinstance(am.get("baseUrl"), str):
-                bu = am["baseUrl"].strip()
-                ai["base_url"] = sanitize_http_url(bu) if bu else ""
-            if isinstance(am.get("model"), str):
-                m = am["model"].strip()[:100]
-                if m:
-                    ai["model"] = m
+            active_prov = ai["provider"] if ai.get("provider") in AI_PROVIDERS else "gemini"
+            ai["provider"] = active_prov
+
+            def _apply_profile_patch(prof_key: str, pdata: dict[str, Any]) -> None:
+                prof = profiles.setdefault(prof_key, default_ai_provider_profile(prof_key))
+                if pdata.get("clearApiKey"):
+                    prof["api_key"] = ""
+                elif isinstance(pdata.get("apiKey"), str) and pdata["apiKey"].strip():
+                    prof["api_key"] = pdata["apiKey"].strip()
+                if isinstance(pdata.get("baseUrl"), str):
+                    bu = pdata["baseUrl"].strip()
+                    prof["base_url"] = sanitize_http_url(bu) if bu else ""
+                if isinstance(pdata.get("model"), str):
+                    m = pdata["model"].strip()[:100]
+                    prof["model"] = m or AI_PROVIDER_DEFAULT_MODELS[prof_key]
+
+            if isinstance(am.get("profiles"), dict):
+                for p in AI_PROVIDERS:
+                    pdata = am["profiles"].get(p)
+                    if isinstance(pdata, dict):
+                        _apply_profile_patch(p, pdata)
+            else:
+                # Backward-compatible flat patch targets only the active provider's profile
+                _apply_profile_patch(active_prov, am)
+
+            active_prof = profiles.setdefault(active_prov, default_ai_provider_profile(active_prov))
+            ai["api_key"] = active_prof["api_key"]
+            ai["base_url"] = active_prof["base_url"]
+            ai["model"] = active_prof["model"]
             if "enabled" not in am and ai["api_key"]:
                 ai["enabled"] = True
 
@@ -574,6 +668,19 @@ class LibraryConfigStore:
         ns = cfg["ns"]
         au = cfg["auto_sync"]
         ai = cfg["ai_match"]
+        active_prov = ai.get("provider") if ai.get("provider") in AI_PROVIDERS else "gemini"
+        raw_profiles = ai.get("profiles") if isinstance(ai.get("profiles"), dict) else {}
+        pub_profiles: dict[str, dict[str, Any]] = {}
+        for p in AI_PROVIDERS:
+            prof = raw_profiles.get(p) if isinstance(raw_profiles.get(p), dict) else default_ai_provider_profile(p)
+            pkey = prof.get("api_key", "")
+            pub_profiles[p] = {
+                "configured": bool(pkey),
+                "hasApiKey": bool(pkey),
+                "apiKeyMasked": mask_secret(pkey),
+                "baseUrl": prof.get("base_url", ""),
+                "model": prof.get("model") or AI_PROVIDER_DEFAULT_MODELS[p],
+            }
         return {
             "steam": {
                 "enabled": bool(st.get("enabled")),
@@ -611,11 +718,12 @@ class LibraryConfigStore:
                 "autoOnSync": bool(ai.get("auto_on_sync", True)),
                 "autoTranslate": bool(ai.get("auto_translate", True)),
                 "configured": bool(ai.get("api_key")),
-                "provider": ai.get("provider", "gemini"),
+                "provider": active_prov,
                 "hasApiKey": bool(ai.get("api_key")),
                 "apiKeyMasked": mask_secret(ai.get("api_key", "")),
                 "baseUrl": ai.get("base_url", ""),
-                "model": ai.get("model", "gemini-3.8-flash"),
+                "model": ai.get("model") or AI_PROVIDER_DEFAULT_MODELS[active_prov],
+                "profiles": pub_profiles,
             },
             "updatedAt": int(cfg.get("updated_at") or 0),
         }
@@ -4400,6 +4508,42 @@ class LibrarySyncManager:
     def get_ps_library_languages(self, locale: str | None = None) -> dict[str, Any]:
         games = self.db.list_games(include_hidden=True)
         return self.ps_languages.get_library_languages_snapshot(games, locale=locale)
+
+    def list_ai_models(
+        self,
+        provider: str,
+        *,
+        api_key: str = "",
+        base_url: str | None = None,
+    ) -> dict[str, Any]:
+        prov = "openai" if str(provider or "").strip().lower() == "openai" else "gemini"
+        ai_cfg = (self.config_store.load().get("ai_match") or {})
+        profiles = ai_cfg.get("profiles") if isinstance(ai_cfg.get("profiles"), dict) else {}
+        prof = profiles.get(prov) if isinstance(profiles.get(prov), dict) else default_ai_provider_profile(prov)
+
+        eff_key = (api_key or "").strip() or str(prof.get("api_key") or "").strip()
+        if base_url is None:
+            eff_base = str(prof.get("base_url") or "").strip()
+        else:
+            eff_base = str(base_url).strip()
+
+        try:
+            from gemini_client import GeminiClient
+        except ImportError:
+            from server.gemini_client import GeminiClient
+        client = GeminiClient(http_req=self.steam.http_req)
+        models = client.list_models(
+            {
+                "provider": prov,
+                "api_key": eff_key,
+                "base_url": eff_base,
+            }
+        )
+        return {
+            "provider": prov,
+            "models": models,
+            "total": len(models),
+        }
 
     def sync_ps_library_languages(
         self,

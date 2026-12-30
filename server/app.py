@@ -1472,6 +1472,27 @@ def make_handler(app: GuideApp):
                 )
                 return
 
+            if path == "/api/library/ai/models":
+                body = self._read_json_body()
+                if not isinstance(body, dict):
+                    self._send_json(400, {"error": "invalid_json"})
+                    return
+                provider = str(body.get("provider") or "gemini").strip().lower()
+                if provider not in ("gemini", "openai"):
+                    self._send_json(400, {"error": "invalid_provider"})
+                    return
+                api_key = body.get("apiKey") if isinstance(body.get("apiKey"), str) else ""
+                base_url = body.get("baseUrl") if isinstance(body.get("baseUrl"), str) else None
+                try:
+                    res = app.library.list_ai_models(
+                        provider=provider, api_key=api_key, base_url=base_url
+                    )
+                except SyncError as e:
+                    self._send_json(400, {"error": str(e)})
+                    return
+                self._send_json(200, {"ok": True, **res})
+                return
+
             if path == "/api/library/sync":
                 body = self._read_json_body() or {}
                 raw_providers = body.get("providers")

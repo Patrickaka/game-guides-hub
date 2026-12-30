@@ -43,6 +43,9 @@
       search: '',
       showHidden: false,
       activeCfgTab: 'steam',
+      aiProviderDrafts: null,
+      aiModelsCache: { gemini: null, openai: null },
+      aiModelsReqSeq: { gemini: 0, openai: 0 },
       visibleLimit: 24,
       pageSize: 24,
       viewMode: localStorage.getItem('guide_lib_view') === 'compact' ? 'compact' : 'grid',
@@ -6402,6 +6405,10 @@
     document.querySelectorAll('[data-cfg-pane]').forEach((pane) => {
       pane.classList.toggle('hidden', pane.getAttribute('data-cfg-pane') !== tabKey);
     });
+    if (tabKey === 'ai') {
+      const prov = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+      maybeAutoFetchAiModels(prov);
+    }
   }
 
   function populateSyncModal(cfg) {
@@ -6450,27 +6457,352 @@
       $('cfg-ai-enabled').checked = !!ai.enabled;
       $('cfg-ai-auto-on-sync').checked = ai.autoOnSync !== false;
       if ($('cfg-ai-auto-translate')) $('cfg-ai-auto-translate').checked = ai.autoTranslate !== false;
-      setAiProviderPill(ai.provider || 'gemini', false);
-      $('cfg-ai-key').value = '';
-      $('cfg-ai-clear-key').checked = false;
-      $('cfg-ai-key-hint').textContent = ai.hasApiKey
-        ? `已保存 Key：${ai.apiKeyMasked}（留空则保持不变）`
-        : '留空仍可使用内置 ID/别名自动关联；填 Key 可解锁跨语种 AI 语义关联';
-      $('cfg-ai-model').value = ai.model || (ai.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-3.8-flash');
-      $('cfg-ai-baseurl').value = ai.baseUrl || '';
+      const activeProv = ai.provider === 'openai' ? 'openai' : 'gemini';
+      const rawProfiles = (ai.profiles && typeof ai.profiles === 'object') ? ai.profiles : {};
+      const buildDraft = (prov) => {
+        const defModel = prov === 'openai' ? 'gpt-4o-mini' : 'gemini-3.8-flash';
+        const src = (rawProfiles[prov] && typeof rawProfiles[prov] === 'object')
+          ? rawProfiles[prov]
+          : (prov === activeProv ? ai : {});
+        return {
+          apiKey: '',
+          keyRev: 0,
+          clearApiKey: false,
+          hasApiKey: !!src.hasApiKey,
+          apiKeyMasked: src.apiKeyMasked || '',
+          model: src.model || defModel,
+          baseUrl: src.baseUrl || '',
+        };
+      };
+      state.library.aiProviderDrafts = {
+        gemini: buildDraft('gemini'),
+        openai: buildDraft('openai'),
+      };
+      // Invalidate any stale model list cache whose key/baseUrl no longer matches latest server config
+      ['gemini', 'openai'].forEach((p) => {
+        const entry = state.library.aiModelsCache && state.library.aiModelsCache[p];
+        if (!entry) return;
+        const nextSig = getAiModelFetchSig(p, state.library.aiProviderDrafts[p]);
+        if (entry.keySig !== nextSig || !hasUsableAiKeyInDraft(state.library.aiProviderDrafts[p])) {
+          state.library.aiModelsReqSeq[p] = (state.library.aiModelsReqSeq[p] || 0) + 1;
+          state.library.aiModelsCache[p] = null;
+        }
+      });
+      setAiProviderPill(activeProv, false);
     }
   }
 
-  function setAiProviderPill(provider, updateDefaultModel = true) {
-    const p = provider === 'openai' ? 'openai' : 'gemini';
-    if ($('cfg-ai-provider')) $('cfg-ai-provider').value = p;
+  function ensureAiProviderDrafts() {
+    if (!state.library.aiProviderDrafts) {
+      state.library.aiProviderDrafts = {
+        gemini: { apiKey: '', keyRev: 0, clearApiKey: false, hasApiKey: false, apiKeyMasked: '', model: 'gemini-3.8-flash', baseUrl: '' },
+        openai: { apiKey: '', keyRev: 0, clearApiKey: false, hasApiKey: false, apiKeyMasked: '', model: 'gpt-4o-mini', baseUrl: '' },
+      };
+    }
+    return state.library.aiProviderDrafts;
+  }
+
+  function syncCurrentAiFormToDraft() {
+    if (!$('cfg-ai-provider')) return;
+    const cur = $('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini';
+    const drafts = ensureAiProviderDrafts();
+    const d = drafts[cur];
+    if (!d) return;
+    if ($('cfg-ai-key')) d.apiKey = $('cfg-ai-key').value.trim();
+    if ($('cfg-ai-clear-key')) d.clearApiKey = $('cfg-ai-clear-key').checked;
+    if ($('cfg-ai-model')) d.model = $('cfg-ai-model').value.trim();
+    if ($('cfg-ai-baseurl')) d.baseUrl = $('cfg-ai-baseurl').value.trim();
+  }
+
+  function setAiProviderPill(provider, saveCurrent = true) {
+    const next = provider === 'openai' ? 'openai' : 'gemini';
+    const cur = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+    if (saveCurrent && cur === next) return;
+    if (saveCurrent && cur !== next) {
+      syncCurrentAiFormToDraft();
+    }
+    if ($('cfg-ai-provider')) $('cfg-ai-provider').value = next;
     document.querySelectorAll('[data-ai-provider]').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-ai-provider') === p);
+      btn.classList.toggle('active', btn.getAttribute('data-ai-provider') === next);
     });
-    if (updateDefaultModel && $('cfg-ai-model')) {
-      const cur = $('cfg-ai-model').value.trim();
-      if (!cur || cur === 'gemini-3.8-flash' || cur === 'gpt-4o-mini') {
-        $('cfg-ai-model').value = p === 'openai' ? 'gpt-4o-mini' : 'gemini-3.8-flash';
+    const drafts = ensureAiProviderDrafts();
+    const d = drafts[next];
+    const isOpenAi = next === 'openai';
+    const provLabel = isOpenAi ? 'OpenAI 兼容' : 'Gemini';
+
+    if ($('cfg-ai-key')) $('cfg-ai-key').value = d.apiKey || '';
+    if ($('cfg-ai-clear-key')) $('cfg-ai-clear-key').checked = !!d.clearApiKey;
+    if ($('cfg-ai-clear-key-label')) {
+      $('cfg-ai-clear-key-label').textContent = `清除已保存的 ${provLabel} Key`;
+    }
+    if ($('cfg-ai-key-hint')) {
+      if (d.hasApiKey) {
+        $('cfg-ai-key-hint').textContent = `已保存 ${provLabel} Key：${d.apiKeyMasked}（留空则保持不变）`;
+      } else {
+        $('cfg-ai-key-hint').textContent = isOpenAi
+          ? '尚未保存 OpenAI 兼容 Key；填 Key 可解锁跨语种 AI 语义关联与翻译'
+          : '尚未保存 Gemini Key；留空仍可使用内置 ID/别名自动关联';
+      }
+    }
+    if ($('cfg-ai-model')) {
+      $('cfg-ai-model').placeholder = isOpenAi ? '如 gpt-4o-mini、deepseek-chat' : '如 gemini-3.8-flash';
+      $('cfg-ai-model').value = d.model || (isOpenAi ? 'gpt-4o-mini' : 'gemini-3.8-flash');
+    }
+    if ($('cfg-ai-baseurl')) {
+      $('cfg-ai-baseurl').placeholder = isOpenAi ? '如 https://api.deepseek.com/v1' : '留空使用 Google 官方默认地址';
+      $('cfg-ai-baseurl').value = d.baseUrl || '';
+    }
+    if ($('cfg-ai-baseurl-hint')) {
+      $('cfg-ai-baseurl-hint').innerHTML = isOpenAi
+        ? 'OpenAI 兼容填到 <code>/v1</code>（如 <code>https://api.deepseek.com/v1</code>）'
+        : '留空默认走 Google 官方地址；使用中转网关时可填写自定义 Base URL';
+    }
+    renderAiModelPicker();
+    if (state.library.activeCfgTab === 'ai' && $('lib-sync-modal') && !$('lib-sync-modal').classList.contains('hidden')) {
+      maybeAutoFetchAiModels(next);
+    }
+  }
+
+  function getAiModelFetchSig(prov, draft) {
+    const d = draft || {};
+    const hasTmpKey = !!(d.apiKey && d.apiKey.trim());
+    const keyTag = hasTmpKey
+      ? `tmp:${Number(d.keyRev) || 0}`
+      : (d.clearApiKey ? 'cleared' : (d.hasApiKey ? `saved:${d.apiKeyMasked || '1'}` : 'none'));
+    return `${prov}|${keyTag}|${(d.baseUrl || '').trim()}`;
+  }
+
+  function hasUsableAiKeyInDraft(draft) {
+    if (!draft) return false;
+    if ((draft.apiKey || '').trim()) return true;
+    return !!draft.hasApiKey && !draft.clearApiKey;
+  }
+
+  function renderAiModelPickerChipsOnly(prov, cache) {
+    const chipsBox = $('cfg-ai-model-chips');
+    const warnBox = $('cfg-ai-model-mismatch');
+    const moreBtn = $('btn-cfg-ai-models-more');
+    const curModel = $('cfg-ai-model') ? $('cfg-ai-model').value.trim() : '';
+    const models = (cache && Array.isArray(cache.models)) ? cache.models : [];
+
+    if (warnBox) {
+      const inList = !curModel || models.some((m) => m.id === curModel);
+      warnBox.classList.toggle('hidden', inList || !models.length);
+      if (!inList && models.length) {
+        warnBox.textContent = `当前填写的「${curModel}」不在该接口可用模型列表中，请点击下方模型替换。`;
+      }
+    }
+    if (!chipsBox) return;
+
+    const kw = ((cache && cache.filter) || '').trim().toLowerCase();
+    const filtered = kw
+      ? models.filter((m) => m.id.toLowerCase().includes(kw) || (m.label || '').toLowerCase().includes(kw))
+      : models;
+    const limit = (cache && cache.expanded) ? filtered.length : 24;
+    const shown = filtered.slice(0, limit);
+
+    if (!shown.length) {
+      chipsBox.innerHTML = '<span class="ai-model-empty">未找到匹配关键词的模型，可清空筛选词或直接手填模型名。</span>';
+    } else {
+      chipsBox.innerHTML = shown.map((m) => {
+        const active = curModel && m.id === curModel;
+        const tip = (m.label && m.label !== m.id) ? `${m.label} (${m.id})` : m.id;
+        return `<button type="button" class="ai-model-chip${active ? ' active' : ''}" data-pick-ai-model="${escapeHtml(m.id)}" title="${escapeHtml(tip)}">${escapeHtml(m.id)}</button>`;
+      }).join('');
+      chipsBox.querySelectorAll('[data-pick-ai-model]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = btn.getAttribute('data-pick-ai-model') || '';
+          if (!picked || !$('cfg-ai-model')) return;
+          $('cfg-ai-model').value = picked;
+          syncCurrentAiFormToDraft();
+          renderAiModelPickerChipsOnly(prov, cache);
+        });
+      });
+    }
+
+    if (moreBtn) {
+      const hasMore = filtered.length > shown.length;
+      moreBtn.classList.toggle('hidden', !hasMore);
+      if (hasMore) {
+        moreBtn.textContent = `展开全部 (${filtered.length})`;
+      }
+    }
+  }
+
+  function renderAiModelPicker() {
+    const box = $('cfg-ai-model-picker');
+    const fetchBtn = $('btn-cfg-ai-fetch-models');
+    const prov = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+    const cache = state.library.aiModelsCache ? state.library.aiModelsCache[prov] : null;
+    const loading = !!(cache && cache.loading);
+
+    if (fetchBtn) {
+      fetchBtn.disabled = loading;
+      const icon = fetchBtn.querySelector('.ai-fetch-icon');
+      const lbl = fetchBtn.querySelector('span');
+      if (icon) icon.classList.toggle('ps-spin', loading);
+      if (lbl) lbl.textContent = loading ? '拉取中...' : '拉取模型';
+    }
+    if (!box) return;
+    const drafts = ensureAiProviderDrafts();
+    const curDraft = drafts[prov];
+    if (!cache || (!hasUsableAiKeyInDraft(curDraft) && !cache.error)) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+
+    const provLabel = prov === 'openai' ? 'OpenAI 兼容' : 'Gemini';
+    box.classList.remove('hidden');
+
+    if (loading) {
+      box.innerHTML = `<div class="ai-model-picker-status">正在通过 ${escapeHtml(provLabel)} API Key 拉取可用模型列表...</div>`;
+      return;
+    }
+    if (cache.error) {
+      box.innerHTML = `<div class="ai-model-picker-status is-error">${escapeHtml(cache.error)}</div>`;
+      return;
+    }
+    const models = Array.isArray(cache.models) ? cache.models : [];
+    if (!models.length) {
+      box.innerHTML = `<div class="ai-model-picker-status">${escapeHtml(provLabel)} 接口未返回可用文本模型，可直接在上方手动输入模型名称。</div>`;
+      return;
+    }
+
+    box.innerHTML = `
+      <div class="ai-model-picker-head">
+        <span class="ai-model-picker-title">已拉取 ${escapeHtml(provLabel)} 可用模型（${models.length} 个，点击即选）</span>
+        ${models.length > 8
+          ? `<input id="cfg-ai-model-filter" class="lib-input ai-model-filter-input" type="search" value="${escapeHtml(cache.filter || '')}" placeholder="筛选模型（如 flash / gpt / deepseek）..." aria-label="筛选可用模型" />`
+          : ''}
+      </div>
+      <div id="cfg-ai-model-mismatch" class="ai-model-mismatch hidden"></div>
+      <div id="cfg-ai-model-chips" class="ai-model-chips"></div>
+      <div class="ai-model-picker-foot">
+        <button id="btn-cfg-ai-models-more" type="button" class="mini-btn hidden"></button>
+      </div>
+    `;
+
+    const filterInput = $('cfg-ai-model-filter');
+    if (filterInput) {
+      filterInput.addEventListener('input', (e) => {
+        cache.filter = e.target.value;
+        cache.expanded = false;
+        renderAiModelPickerChipsOnly(prov, cache);
+      });
+    }
+    const moreBtn = $('btn-cfg-ai-models-more');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', () => {
+        cache.expanded = true;
+        renderAiModelPickerChipsOnly(prov, cache);
+      });
+    }
+    renderAiModelPickerChipsOnly(prov, cache);
+  }
+
+  function maybeAutoFetchAiModels(prov) {
+    if (state.isOffline) return;
+    const p = prov === 'openai' ? 'openai' : 'gemini';
+    const drafts = ensureAiProviderDrafts();
+    const d = drafts[p];
+    if (!hasUsableAiKeyInDraft(d)) return;
+    const sig = getAiModelFetchSig(p, d);
+    const prev = state.library.aiModelsCache[p];
+    // Skip auto-refetch once this exact (provider, key, baseUrl) signature has already been attempted
+    if (prev && prev.keySig === sig) {
+      return;
+    }
+    fetchAiModels(p, { force: false, silent: true });
+  }
+
+  async function fetchAiModels(provider, { force = false, silent = false } = {}) {
+    syncCurrentAiFormToDraft();
+    const p = provider === 'openai' ? 'openai' : 'gemini';
+    const drafts = ensureAiProviderDrafts();
+    const d = drafts[p];
+    if (!hasUsableAiKeyInDraft(d)) {
+      if (!silent) {
+        state.library.aiModelsCache[p] = {
+          keySig: '',
+          models: [],
+          loading: false,
+          error: `请先填写或保存 ${p === 'openai' ? 'OpenAI 兼容' : 'Gemini'} 的 API Key 后再拉取模型列表。`,
+          filter: '',
+          expanded: false,
+        };
+        renderAiModelPicker();
+      }
+      return;
+    }
+    const sig = getAiModelFetchSig(p, d);
+    const prev = state.library.aiModelsCache[p];
+    if (!force && prev && prev.keySig === sig) {
+      renderAiModelPicker();
+      return;
+    }
+
+    const reqId = (state.library.aiModelsReqSeq[p] || 0) + 1;
+    state.library.aiModelsReqSeq[p] = reqId;
+    state.library.aiModelsCache[p] = {
+      keySig: sig,
+      models: (prev && prev.models) || [],
+      loading: true,
+      error: '',
+      filter: '',
+      expanded: false,
+    };
+    renderAiModelPicker();
+
+    try {
+      const reqBody = {
+        provider: p,
+        baseUrl: (d.baseUrl || '').trim(),
+      };
+      if ((d.apiKey || '').trim()) {
+        reqBody.apiKey = d.apiKey.trim();
+      }
+      const res = await apiFetch('/api/library/ai/models', {
+        method: 'POST',
+        body: JSON.stringify(reqBody),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (reqId !== state.library.aiModelsReqSeq[p]) return;
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      const models = Array.isArray(data.models) ? data.models : [];
+      state.library.aiModelsCache[p] = {
+        keySig: sig,
+        models,
+        loading: false,
+        error: '',
+        filter: '',
+        expanded: false,
+      };
+      // Auto-select first returned model only when current model input is empty and provider is still active
+      const curProv = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+      if (curProv === p && $('cfg-ai-model') && !$('cfg-ai-model').value.trim() && models.length) {
+        $('cfg-ai-model').value = models[0].id;
+        syncCurrentAiFormToDraft();
+      }
+    } catch (err) {
+      if (reqId !== state.library.aiModelsReqSeq[p]) return;
+      state.library.aiModelsCache[p] = {
+        keySig: sig,
+        models: [],
+        loading: false,
+        error: err.message || '拉取模型列表失败，请检查 API Key 或 Base URL。',
+        filter: '',
+        expanded: false,
+      };
+    } finally {
+      if (reqId === state.library.aiModelsReqSeq[p]) {
+        const curProv = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+        const modalVisible = $('lib-sync-modal') && !$('lib-sync-modal').classList.contains('hidden');
+        if (modalVisible && state.library.activeCfgTab === 'ai' && curProv === p) {
+          renderAiModelPicker();
+        }
       }
     }
   }
@@ -6479,6 +6811,9 @@
     const stEl = $('lib-sync-modal-status');
     stEl.textContent = '';
     stEl.className = 'backup-status';
+    if (state.library.config) {
+      populateSyncModal(state.library.config);
+    }
     switchCfgTab(tab || 'steam');
     $('lib-sync-modal').classList.remove('hidden');
     try {
@@ -6488,6 +6823,8 @@
         state.library.config = data.config;
         state.library.syncState = data.syncState || state.library.syncState;
         populateSyncModal(data.config);
+      } else {
+        populateSyncModal(state.library.config);
       }
     } catch (_) {
       populateSyncModal(state.library.config);
@@ -6496,6 +6833,16 @@
 
   function closeLibrarySyncModal() {
     $('lib-sync-modal').classList.add('hidden');
+    state.library.aiProviderDrafts = null;
+    ['gemini', 'openai'].forEach((p) => {
+      state.library.aiModelsReqSeq[p] = (state.library.aiModelsReqSeq[p] || 0) + 1;
+      const entry = state.library.aiModelsCache && state.library.aiModelsCache[p];
+      if (entry && (entry.loading || entry.error || (entry.keySig || '').includes('|tmp:'))) {
+        state.library.aiModelsCache[p] = null;
+      }
+    });
+    if ($('cfg-ai-key')) $('cfg-ai-key').value = '';
+    if ($('cfg-ai-clear-key')) $('cfg-ai-clear-key').checked = false;
   }
 
   function collectSyncConfigPayload() {
@@ -6526,17 +6873,33 @@
       exophasePlayerId: $('cfg-ns-playerid').value.trim(),
     };
 
-    const aiPayload = $('cfg-ai-enabled') ? {
-      enabled: $('cfg-ai-enabled').checked,
-      autoOnSync: $('cfg-ai-auto-on-sync').checked,
-      autoTranslate: $('cfg-ai-auto-translate') ? $('cfg-ai-auto-translate').checked : true,
-      provider: $('cfg-ai-provider').value || 'gemini',
-      model: $('cfg-ai-model').value.trim(),
-      baseUrl: $('cfg-ai-baseurl').value.trim(),
-      clearApiKey: $('cfg-ai-clear-key').checked,
-    } : null;
-    if (aiPayload && $('cfg-ai-key') && $('cfg-ai-key').value.trim()) {
-      aiPayload.apiKey = $('cfg-ai-key').value.trim();
+    let aiPayload = null;
+    if ($('cfg-ai-enabled')) {
+      syncCurrentAiFormToDraft();
+      const drafts = ensureAiProviderDrafts();
+      const activeProv = $('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini';
+      const buildProfilePayload = (prov) => {
+        const d = drafts[prov] || {};
+        const out = {
+          model: (d.model || '').trim(),
+          baseUrl: (d.baseUrl || '').trim(),
+          clearApiKey: !!d.clearApiKey,
+        };
+        if (d.apiKey && d.apiKey.trim()) {
+          out.apiKey = d.apiKey.trim();
+        }
+        return out;
+      };
+      aiPayload = {
+        enabled: $('cfg-ai-enabled').checked,
+        autoOnSync: $('cfg-ai-auto-on-sync').checked,
+        autoTranslate: $('cfg-ai-auto-translate') ? $('cfg-ai-auto-translate').checked : true,
+        provider: activeProv,
+        profiles: {
+          gemini: buildProfilePayload('gemini'),
+          openai: buildProfilePayload('openai'),
+        },
+      };
     }
 
     return {
@@ -6956,7 +7319,65 @@
     });
     if ($('cfg-ai-key') && $('cfg-ai-enabled')) {
       $('cfg-ai-key').addEventListener('input', () => {
-        if ($('cfg-ai-key').value.trim()) $('cfg-ai-enabled').checked = true;
+        const p = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+        const d = ensureAiProviderDrafts()[p];
+        if (d) d.keyRev = (Number(d.keyRev) || 0) + 1;
+        if ($('cfg-ai-key').value.trim()) {
+          $('cfg-ai-enabled').checked = true;
+          if ($('cfg-ai-clear-key')) $('cfg-ai-clear-key').checked = false;
+        }
+        syncCurrentAiFormToDraft();
+        if (!hasUsableAiKeyInDraft(d)) {
+          state.library.aiModelsReqSeq[p] = (state.library.aiModelsReqSeq[p] || 0) + 1;
+          state.library.aiModelsCache[p] = null;
+          renderAiModelPicker();
+        }
+      });
+      $('cfg-ai-key').addEventListener('blur', () => {
+        syncCurrentAiFormToDraft();
+        const p = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+        const d = ensureAiProviderDrafts()[p];
+        if (hasUsableAiKeyInDraft(d)) {
+          maybeAutoFetchAiModels(p);
+        }
+      });
+    }
+    if ($('cfg-ai-baseurl')) {
+      $('cfg-ai-baseurl').addEventListener('blur', () => {
+        syncCurrentAiFormToDraft();
+        const p = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+        maybeAutoFetchAiModels(p);
+      });
+    }
+    if ($('cfg-ai-model')) {
+      $('cfg-ai-model').addEventListener('input', () => {
+        syncCurrentAiFormToDraft();
+        const p = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+        const cache = state.library.aiModelsCache && state.library.aiModelsCache[p];
+        if (cache && Array.isArray(cache.models) && cache.models.length) {
+          renderAiModelPickerChipsOnly(p, cache);
+        }
+      });
+    }
+    if ($('btn-cfg-ai-fetch-models')) {
+      $('btn-cfg-ai-fetch-models').addEventListener('click', () => {
+        const p = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+        fetchAiModels(p, { force: true, silent: false });
+      });
+    }
+    if ($('cfg-ai-clear-key') && $('cfg-ai-key')) {
+      $('cfg-ai-clear-key').addEventListener('change', () => {
+        const p = $('cfg-ai-provider') ? ($('cfg-ai-provider').value === 'openai' ? 'openai' : 'gemini') : 'gemini';
+        if ($('cfg-ai-clear-key').checked) {
+          $('cfg-ai-key').value = '';
+        }
+        syncCurrentAiFormToDraft();
+        const d = ensureAiProviderDrafts()[p];
+        if (!hasUsableAiKeyInDraft(d)) {
+          state.library.aiModelsReqSeq[p] = (state.library.aiModelsReqSeq[p] || 0) + 1;
+          state.library.aiModelsCache[p] = null;
+          renderAiModelPicker();
+        }
       });
     }
     if ($('btn-save-and-automatch')) {

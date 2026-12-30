@@ -612,22 +612,29 @@
             <input id="cfg-ai-key" class="lib-input" type="password" autocomplete="off" placeholder="输入新的 API Key（留空保持不变）" />
             <small id="cfg-ai-key-hint" class="field-hint"></small>
           </label>
-          <label class="form-field">
-            <span>模型名称</span>
-            <input id="cfg-ai-model" class="lib-input" type="text" placeholder="如 gemini-3.8-flash 或 gpt-4o-mini" />
-            <small class="field-hint">仅发送游戏名与攻略标题，单次消耗极低</small>
-          </label>
+          <div class="form-field">
+            <div class="ai-model-label-row">
+              <label for="cfg-ai-model"><span>模型名称</span></label>
+              <button id="btn-cfg-ai-fetch-models" type="button" class="mini-btn ai-fetch-models-btn" title="根据当前接口的 API Key 与 Base URL 拉取可用模型列表">
+                <svg class="ai-fetch-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                <span>拉取模型</span>
+              </button>
+            </div>
+            <input id="cfg-ai-model" class="lib-input" type="text" placeholder="点击「拉取模型」点选，或直接输入模型名" />
+            <small id="cfg-ai-model-hint" class="field-hint">填入 API Key 后自动拉取可用模型供点选，也支持自定义输入</small>
+          </div>
         </div>
         <div class="form-row-2">
           <label class="form-field">
             <span>自定义 Base URL（可选）</span>
             <input id="cfg-ai-baseurl" class="lib-input" type="url" placeholder="留空使用官方默认地址" />
-            <small class="field-hint">OpenAI 兼容填到 <code>/v1</code>（如 <code>https://api.deepseek.com/v1</code>）</small>
+            <small id="cfg-ai-baseurl-hint" class="field-hint">OpenAI 兼容填到 <code>/v1</code>（如 <code>https://api.deepseek.com/v1</code>）</small>
           </label>
           <div class="form-field form-field-align-end">
-            <label class="check-inline"><input id="cfg-ai-clear-key" type="checkbox" /><span>清除已保存的 AI Key</span></label>
+            <label class="check-inline"><input id="cfg-ai-clear-key" type="checkbox" /><span id="cfg-ai-clear-key-label">清除已保存的 AI Key</span></label>
           </div>
         </div>
+        <div id="cfg-ai-model-picker" class="ai-model-picker hidden" aria-label="可用模型列表"></div>
         <div class="sync-guide-box">
           <strong>双层智能关联说明：</strong>即使不配置 AI Key，站内也会自动用官方 ID 与中英文别名完成精准关联（如《无限暖暖》↔ <code>Infinity Nikki</code>）；配置 AI Key 后还能自动识别跨语种译名、重制版与简称（且绝不会覆盖你手动改过的攻略绑定）。
         </div>

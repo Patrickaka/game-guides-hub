@@ -11,6 +11,7 @@ import json
 import re
 import sqlite3
 import threading
+import urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ try:
         HttpCallable,
         SyncError,
         default_http_request,
+        is_safe_public_url,
         now_ms,
         sanitize_http_url,
     )
@@ -28,15 +30,25 @@ except ImportError:
         HttpCallable,
         SyncError,
         default_http_request,
+        is_safe_public_url,
         now_ms,
         sanitize_http_url,
     )
 
 GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"
 GEMINI_API_REVISION = "2026-05-20"
 DEFAULT_GEMINI_MODEL = "gemini-helium"
 DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts"
 DEPRECATED_MODEL_RE = re.compile(r"^gemini-(?:1\.5|2\.0|2\.5)-", re.IGNORECASE)
+NON_CHAT_GEMINI_MODEL_RE = re.compile(
+    r"(?:embedding|aqa|imagen|veo|lyria|-tts\b|robotics|gecko|bison|learnlm|live|transcribe|genie|audio-dialog)",
+    re.IGNORECASE,
+)
+NON_CHAT_OPENAI_MODEL_RE = re.compile(
+    r"(?:whisper|tts-|-tts\b|dall-e|embedding|moderation|babbage|davinci-002|sora|audio-preview|realtime|transcribe|rerank|image-\d)",
+    re.IGNORECASE,
+)
 ALLOWED_IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp"}
 
 
@@ -147,12 +159,20 @@ class GeminiClient:
         return bool(ai_cfg and str(ai_cfg.get("api_key") or "").strip())
 
     def _build_gemini_endpoint(self, base_url: str) -> str:
-        clean = (base_url or "").strip().rstrip("/")
+        clean = (base_url or "").strip()
         if not clean:
             return GEMINI_INTERACTIONS_URL
-        if clean.endswith("/interactions"):
-            return clean
-        return f"{clean}/v1beta/interactions"
+        parts = urllib.parse.urlsplit(clean)
+        path = (parts.path or "").rstrip("/")
+        if path.lower().endswith("/models"):
+            path = path[: -len("/models")]
+        if path.lower().endswith("/interactions"):
+            new_path = path
+        elif re.search(r"/v1(?:beta)?$", path, re.IGNORECASE):
+            new_path = f"{path}/interactions"
+        else:
+            new_path = f"{path}/v1beta/interactions"
+        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, new_path, parts.query, ""))
 
     def _call_raw(
         self,
@@ -427,6 +447,191 @@ class GeminiClient:
         except Exception:
             raise SyncError("Gemini TTS 返回音频解码失败。")
         return audio_bytes, mime_type
+
+    @staticmethod
+    def _build_gemini_models_url(base_url: str) -> str:
+        clean = (base_url or "").strip()
+        if not clean:
+            return GEMINI_MODELS_URL
+        parts = urllib.parse.urlsplit(clean)
+        path = (parts.path or "").rstrip("/")
+        if path.lower().endswith("/interactions"):
+            path = path[: -len("/interactions")]
+        if path.lower().endswith("/models"):
+            new_path = path
+        elif re.search(r"/v1(?:beta)?$", path, re.IGNORECASE):
+            new_path = f"{path}/models"
+        else:
+            new_path = f"{path}/v1beta/models"
+        q_pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if not any(k.lower() == "pagesize" for k, _ in q_pairs):
+            q_pairs.append(("pageSize", "200"))
+        return urllib.parse.urlunsplit(
+            (parts.scheme, parts.netloc, new_path, urllib.parse.urlencode(q_pairs), "")
+        )
+
+    @staticmethod
+    def _build_openai_models_url(base_url: str) -> str:
+        clean = (base_url or "").strip()
+        if not clean:
+            return "https://api.openai.com/v1/models"
+        parts = urllib.parse.urlsplit(clean)
+        path = (parts.path or "").rstrip("/")
+        if path.lower().endswith("/chat/completions"):
+            path = path[: -len("/chat/completions")]
+        new_path = path if path.lower().endswith("/models") else f"{path}/models"
+        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, new_path, parts.query, ""))
+
+    @staticmethod
+    def _sort_gemini_models(models: list[dict[str, str]]) -> list[dict[str, str]]:
+        def _rank(item: dict[str, str]) -> tuple[int, str]:
+            mid = item["id"].lower()
+            if mid == "gemini-3.8-flash":
+                return (0, mid)
+            if mid.startswith("gemini-3.8"):
+                return (1, mid)
+            if mid.startswith(("gemini-4", "gemini-helium", "gemini-neon", "gemini-carbon")):
+                return (2, mid)
+            if mid.startswith(("gemini-3.7", "gemini-3.6", "gemini-3.5", "gemini-3")):
+                return (3, mid)
+            if mid.startswith("gemini-"):
+                return (4, mid)
+            return (5, mid)
+
+        return sorted(models, key=_rank)
+
+    @staticmethod
+    def _sort_openai_models(models: list[dict[str, str]]) -> list[dict[str, str]]:
+        def _rank(item: dict[str, str]) -> tuple[int, str]:
+            mid = item["id"].lower()
+            if any(k in mid for k in ("gpt-5", "gpt-6", "gpt-4o", "o3", "o4")):
+                return (0, mid)
+            if any(k in mid for k in ("deepseek", "claude", "gemini", "doubao", "qwen")):
+                return (1, mid)
+            if mid.startswith("gpt-"):
+                return (2, mid)
+            return (3, mid)
+
+        return sorted(models, key=_rank)
+
+    def list_models(
+        self,
+        ai_cfg: dict[str, Any],
+        *,
+        timeout: float = 15.0,
+    ) -> list[dict[str, str]]:
+        """Fetches available chat/text model IDs for Gemini or OpenAI-compatible APIs."""
+        api_key = str((ai_cfg or {}).get("api_key") or "").strip()
+        if not api_key:
+            raise SyncError("请先填写或保存当前接口的 API Key 后再拉取模型列表。")
+
+        provider = str((ai_cfg or {}).get("provider") or "gemini").strip().lower()
+        raw_base = str((ai_cfg or {}).get("base_url") or "").strip()
+        base_url = sanitize_http_url(raw_base) if raw_base else ""
+        if raw_base and not base_url:
+            raise SyncError("自定义 Base URL 格式无效，请填写以 http:// 或 https:// 开头的地址。")
+
+        if provider == "gemini":
+            endpoint = self._build_gemini_models_url(base_url)
+            if self.http_req is default_http_request and base_url and not is_safe_public_url(endpoint):
+                raise SyncError("自定义 Base URL 不允许指向内网或本机地址。")
+            headers = {
+                "Accept": "application/json",
+                "x-goog-api-key": api_key,
+            }
+            # Disable auto-redirects to prevent 30x SSRF bypass & cross-origin header leakage
+            status, _, raw = self.http_req("GET", endpoint, headers, None, timeout, False)
+            if status in (401, 403):
+                raise SyncError("Gemini API Key 无效或无权限，无法拉取模型列表。")
+            if status < 200 or status >= 300:
+                detail = _extract_error_detail(raw)
+                raise SyncError(f"拉取 Gemini 模型列表失败（HTTP {status}）" + (f"：{detail}" if detail else "。"))
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except Exception as e:
+                raise SyncError("Gemini 模型列表响应解析失败。") from e
+
+            raw_items = data.get("models") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            if not isinstance(raw_items, list):
+                raw_items = []
+
+            preferred: list[dict[str, str]] = []
+            fallback_all: list[dict[str, str]] = []
+            seen: set[str] = set()
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    continue
+                raw_name = str(item.get("name") or item.get("id") or "").strip()
+                if not raw_name:
+                    continue
+                mid = raw_name[7:] if raw_name.startswith("models/") else raw_name
+                if not mid or mid in seen:
+                    continue
+                methods = item.get("supportedGenerationMethods")
+                if isinstance(methods, list) and methods:
+                    m_low = {str(x).lower() for x in methods}
+                    if not (m_low & {"generatecontent", "createinteraction", "interact"}):
+                        continue
+                seen.add(mid)
+                label = str(item.get("displayName") or "").strip() or mid
+                rec = {"id": mid, "label": label}
+                fallback_all.append(rec)
+                if not NON_CHAT_GEMINI_MODEL_RE.search(mid) and not DEPRECATED_MODEL_RE.match(mid):
+                    preferred.append(rec)
+            chosen = preferred if preferred else fallback_all
+            return self._sort_gemini_models(chosen)[:200]
+
+        # OpenAI-compatible provider
+        endpoint = self._build_openai_models_url(base_url)
+        if self.http_req is default_http_request and base_url and not is_safe_public_url(endpoint):
+            raise SyncError("自定义 Base URL 不允许指向内网或本机地址。")
+        headers = {
+            "Accept": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        }
+        status, _, raw = self.http_req("GET", endpoint, headers, None, timeout, False)
+        if status in (401, 403):
+            raise SyncError("OpenAI 兼容 API Key 无效或无权限，无法拉取模型列表。")
+        if status < 200 or status >= 300:
+            detail = _extract_error_detail(raw)
+            raise SyncError(f"拉取模型列表失败（HTTP {status}）" + (f"：{detail}" if detail else "（部分中转/方舟网关可能未开放 /models，可直接手填模型名）。"))
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except Exception as e:
+            raise SyncError("模型列表响应解析失败。") from e
+
+        raw_items = []
+        if isinstance(data, dict):
+            for key in ("data", "models"):
+                if isinstance(data.get(key), list):
+                    raw_items = data[key]
+                    break
+        elif isinstance(data, list):
+            raw_items = data
+
+        preferred = []
+        fallback_all = []
+        seen = set()
+        for item in raw_items:
+            if isinstance(item, str):
+                mid = item.strip()
+                label = mid
+            elif isinstance(item, dict):
+                mid = str(item.get("id") or item.get("name") or "").strip()
+                if mid.startswith("models/"):
+                    mid = mid[7:]
+                label = str(item.get("displayName") or item.get("name") or "").strip() or mid
+            else:
+                continue
+            if not mid or mid in seen:
+                continue
+            seen.add(mid)
+            rec = {"id": mid, "label": label}
+            fallback_all.append(rec)
+            if not NON_CHAT_OPENAI_MODEL_RE.search(mid):
+                preferred.append(rec)
+        chosen = preferred if preferred else fallback_all
+        return self._sort_openai_models(chosen)[:300]
 
 
 class AICacheStore:

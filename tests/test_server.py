@@ -3443,5 +3443,351 @@ class TestPSStoreLanguages(unittest.TestCase):
                 time.sleep(0.05)
 
 
+class TestAIProviderProfileIsolation(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.tmpdir.name)
+        self.model_http_calls: list[tuple[str, dict[str, str]]] = []
+        # Seed legacy flat library_config.json (without profiles) as OpenAI-compatible
+        (self.data_dir / "library_config.json").write_text(
+            json.dumps(
+                {
+                    "ai_match": {
+                        "enabled": True,
+                        "auto_on_sync": True,
+                        "auto_translate": True,
+                        "provider": "openai",
+                        "api_key": "sk-legacy-openai-secret-9999",
+                        "base_url": "https://api.openai.com/v1",
+                        "model": "gpt-6-luna",
+                    }
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        def mock_http(method, url, headers=None, body=None, timeout=20.0, follow_redirects=True):
+            hdrs = {k.lower(): v for k, v in (headers or {}).items()}
+            self.model_http_calls.append((url, hdrs))
+            if url.startswith("https://generativelanguage.googleapis.com/v1beta/models"):
+                if hdrs.get("x-goog-api-key") != "AIza-gemini-secret-2jjl":
+                    return 401, {"content-type": "application/json"}, b'{"error":{"message":"API key not valid"}}'
+                payload = {
+                    "models": [
+                        {
+                            "name": "models/gemini-3.8-flash",
+                            "displayName": "Gemini 3.8 Flash",
+                            "supportedGenerationMethods": ["generateContent"],
+                        },
+                        {
+                            "name": "models/gemini-3.7-flash",
+                            "displayName": "Gemini 3.7 Flash",
+                            "supportedGenerationMethods": ["generateContent"],
+                        },
+                        {
+                            "name": "models/gemini-embedding-001",
+                            "displayName": "Gemini Embedding",
+                            "supportedGenerationMethods": ["embedContent"],
+                        },
+                        {
+                            "name": "models/gemini-2.0-flash",
+                            "displayName": "Deprecated 2.0",
+                            "supportedGenerationMethods": ["generateContent"],
+                        },
+                    ]
+                }
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+            if url == "https://api.openai.com/v1/models":
+                if hdrs.get("authorization") != "Bearer sk-legacy-openai-secret-9999":
+                    return 401, {"content-type": "application/json"}, b'{"error":{"message":"Invalid key"}}'
+                payload = {
+                    "data": [
+                        {"id": "gpt-6-luna"},
+                        {"id": "gpt-4o-mini"},
+                        {"id": "gpt-4o-mini-tts"},
+                        {"id": "text-embedding-3-large"},
+                        {"id": "whisper-1"},
+                    ]
+                }
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+            if url.startswith("https://relay.example.com/v1beta/models"):
+                payload = {"models": [{"name": "models/gemini-3.8-flash", "displayName": "Gemini 3.8 Flash"}]}
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+            if url == "https://azure-compat.example.com/v1/models?api-version=2025-01-01":
+                payload = {"data": [{"id": "gpt-4o"}]}
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+            if url == "https://api.deepseek.com/v1/models":
+                if hdrs.get("authorization") != "Bearer sk-temp-deepseek-key":
+                    return 401, {"content-type": "application/json"}, b'{"error":{"message":"Unauthorized"}}'
+                payload = {"data": [{"id": "deepseek-chat"}, {"id": "deepseek-reasoner"}]}
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+            return 404, {"content-type": "application/json"}, b"{}"
+
+        self.app = GuideApp(
+            root_dir=ROOT,
+            data_dir=self.data_dir,
+            secure_cookie=False,
+            initial_passcode="test-ai-prof-pass",
+            http_req=mock_http,
+            start_library_scheduler=False,
+        )
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.app.close()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmpdir.cleanup()
+
+    def request(self, method: str, path: str, body=None, cookie: str | None = None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        hdrs = {}
+        if cookie:
+            hdrs["Cookie"] = cookie
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        conn.request(method, path, body=payload, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        resp_headers = dict(resp.getheaders())
+        conn.close()
+        return resp.status, resp_headers, raw
+
+    def test_legacy_migration_and_independent_provider_profiles(self) -> None:
+        st, hdrs, _ = self.request("POST", "/api/login", {"passcode": "test-ai-prof-pass"})
+        self.assertEqual(st, 200)
+        cookie = hdrs["Set-Cookie"].split(";", 1)[0]
+
+        # 1. Legacy flat OpenAI config migrates strictly to profiles.openai; gemini stays clean
+        st, _, raw = self.request("GET", "/api/library/config", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertNotIn("sk-legacy-openai-secret-9999", raw.decode("utf-8"))
+        ai = json.loads(raw)["config"]["aiMatch"]
+        self.assertEqual(ai["provider"], "openai")
+        self.assertTrue(ai["hasApiKey"])
+        self.assertEqual(ai["model"], "gpt-6-luna")
+        self.assertEqual(ai["baseUrl"], "https://api.openai.com/v1")
+
+        self.assertTrue(ai["profiles"]["openai"]["hasApiKey"])
+        self.assertEqual(ai["profiles"]["openai"]["model"], "gpt-6-luna")
+        self.assertEqual(ai["profiles"]["openai"]["baseUrl"], "https://api.openai.com/v1")
+
+        self.assertFalse(ai["profiles"]["gemini"]["hasApiKey"])
+        self.assertEqual(ai["profiles"]["gemini"]["model"], "gemini-3.8-flash")
+        self.assertEqual(ai["profiles"]["gemini"]["baseUrl"], "")
+
+        # 2. Switch to Gemini and save Gemini credentials while keeping OpenAI profile intact
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/config",
+            {
+                "aiMatch": {
+                    "enabled": True,
+                    "provider": "gemini",
+                    "profiles": {
+                        "gemini": {
+                            "apiKey": "AIza-gemini-secret-2jjl",
+                            "model": "gemini-3.8-flash",
+                            "baseUrl": "",
+                            "clearApiKey": False,
+                        },
+                        "openai": {
+                            "model": "gpt-6-luna",
+                            "baseUrl": "https://api.openai.com/v1",
+                            "clearApiKey": False,
+                        },
+                    },
+                }
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        text = raw.decode("utf-8")
+        self.assertNotIn("AIza-gemini-secret-2jjl", text)
+        self.assertNotIn("sk-legacy-openai-secret-9999", text)
+        ai2 = json.loads(raw)["config"]["aiMatch"]
+        self.assertEqual(ai2["provider"], "gemini")
+        self.assertTrue(ai2["hasApiKey"])
+        self.assertEqual(ai2["model"], "gemini-3.8-flash")
+        self.assertEqual(ai2["baseUrl"], "")
+        self.assertTrue(ai2["profiles"]["gemini"]["hasApiKey"])
+        self.assertTrue(ai2["profiles"]["openai"]["hasApiKey"])
+        self.assertEqual(ai2["profiles"]["openai"]["model"], "gpt-6-luna")
+        self.assertEqual(ai2["profiles"]["openai"]["baseUrl"], "https://api.openai.com/v1")
+
+        # Internal raw config mirrors active Gemini credentials to top-level
+        raw_cfg = self.app.library.config_store.load()["ai_match"]
+        self.assertEqual(raw_cfg["api_key"], "AIza-gemini-secret-2jjl")
+        self.assertEqual(raw_cfg["model"], "gemini-3.8-flash")
+        self.assertEqual(raw_cfg["profiles"]["openai"]["api_key"], "sk-legacy-openai-secret-9999")
+
+        # 3. Switch back to OpenAI and clear ONLY Gemini key -> OpenAI remains untouched
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/config",
+            {
+                "aiMatch": {
+                    "enabled": True,
+                    "provider": "openai",
+                    "profiles": {
+                        "gemini": {"clearApiKey": True, "model": "", "baseUrl": ""},
+                        "openai": {"clearApiKey": False, "model": "gpt-6-luna", "baseUrl": "https://api.openai.com/v1"},
+                    },
+                }
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        ai3 = json.loads(raw)["config"]["aiMatch"]
+        self.assertEqual(ai3["provider"], "openai")
+        self.assertTrue(ai3["hasApiKey"])
+        self.assertEqual(ai3["model"], "gpt-6-luna")
+        self.assertEqual(ai3["baseUrl"], "https://api.openai.com/v1")
+        self.assertFalse(ai3["profiles"]["gemini"]["hasApiKey"])
+        self.assertEqual(ai3["profiles"]["gemini"]["model"], "gemini-3.8-flash")
+        raw_cfg3 = self.app.library.config_store.load()["ai_match"]
+        self.assertEqual(raw_cfg3["api_key"], "sk-legacy-openai-secret-9999")
+        self.assertEqual(raw_cfg3["profiles"]["gemini"]["api_key"], "")
+
+        # 4. Legacy flat POST targeting gemini must not overwrite openai profile
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/config",
+            {
+                "aiMatch": {
+                    "provider": "gemini",
+                    "apiKey": "AIza-flat-gemini-5555",
+                    "model": "gemini-3.8-flash",
+                    "baseUrl": "https://relay.example.com",
+                }
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        ai4 = json.loads(raw)["config"]["aiMatch"]
+        self.assertEqual(ai4["provider"], "gemini")
+        self.assertEqual(ai4["baseUrl"], "https://relay.example.com")
+        self.assertTrue(ai4["profiles"]["gemini"]["hasApiKey"])
+        self.assertTrue(ai4["profiles"]["openai"]["hasApiKey"])
+        self.assertEqual(ai4["profiles"]["openai"]["model"], "gpt-6-luna")
+        self.assertEqual(ai4["profiles"]["openai"]["baseUrl"], "https://api.openai.com/v1")
+        raw_cfg4 = self.app.library.config_store.load()["ai_match"]
+        self.assertEqual(raw_cfg4["profiles"]["openai"]["api_key"], "sk-legacy-openai-secret-9999")
+
+    def test_list_ai_models_with_saved_and_unsaved_keys(self) -> None:
+        # 1. Auth gate blocks unauthenticated calls
+        st, _, _ = self.request("POST", "/api/library/ai/models", {"provider": "gemini"})
+        self.assertEqual(st, 401)
+
+        st, hdrs, _ = self.request("POST", "/api/login", {"passcode": "test-ai-prof-pass"})
+        self.assertEqual(st, 200)
+        cookie = hdrs["Set-Cookie"].split(";", 1)[0]
+
+        # 2. Gemini has no saved key yet -> 400 with clear message (must NOT leak OpenAI key)
+        st, resp_hdrs, raw = self.request("POST", "/api/library/ai/models", {"provider": "gemini"}, cookie=cookie)
+        self.assertEqual(st, 400)
+        self.assertEqual(resp_hdrs.get("Cache-Control"), "no-store")
+        self.assertIn("API Key", json.loads(raw)["error"])
+
+        # 3. Gemini with unsaved key in body -> uses x-goog-api-key header (never query), filters embedding & deprecated
+        st, resp_hdrs, raw = self.request(
+            "POST",
+            "/api/library/ai/models",
+            {"provider": "gemini", "apiKey": "AIza-gemini-secret-2jjl", "baseUrl": ""},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(resp_hdrs.get("Cache-Control"), "no-store")
+        gem_res = json.loads(raw)
+        gem_ids = [m["id"] for m in gem_res["models"]]
+        self.assertEqual(gem_ids, ["gemini-3.8-flash", "gemini-3.7-flash"])
+        last_url, last_hdrs = self.model_http_calls[-1]
+        self.assertNotIn("AIza-gemini-secret-2jjl", last_url)
+        self.assertEqual(last_hdrs.get("x-goog-api-key"), "AIza-gemini-secret-2jjl")
+
+        # 4. OpenAI using saved key (empty apiKey in body) -> filters whisper & embedding
+        st, _, raw = self.request("POST", "/api/library/ai/models", {"provider": "openai"}, cookie=cookie)
+        self.assertEqual(st, 200)
+        oa_ids = [m["id"] for m in json.loads(raw)["models"]]
+        self.assertEqual(oa_ids, ["gpt-4o-mini", "gpt-6-luna"])
+
+        # 5. OpenAI with unsaved key + custom baseUrl (even ending with /chat/completions)
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/ai/models",
+            {
+                "provider": "openai",
+                "apiKey": "sk-temp-deepseek-key",
+                "baseUrl": "https://api.deepseek.com/v1/chat/completions",
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        ds_ids = [m["id"] for m in json.loads(raw)["models"]]
+        self.assertEqual(ds_ids, ["deepseek-chat", "deepseek-reasoner"])
+
+        # 6. Invalid key returns 400 with clean Chinese error
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/ai/models",
+            {"provider": "gemini", "apiKey": "bad-key"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 400)
+        self.assertIn("无效", json.loads(raw)["error"])
+
+        # 7. Validation & URL normalization: invalid provider, invalid scheme, Gemini /v1beta relay, query preservation
+        st, _, _ = self.request("POST", "/api/library/ai/models", {"provider": "unknown"}, cookie=cookie)
+        self.assertEqual(st, 400)
+
+        st, _, _ = self.request(
+            "POST",
+            "/api/library/ai/models",
+            {"provider": "openai", "apiKey": "k", "baseUrl": "file:///etc/passwd"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 400)
+
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/ai/models",
+            {"provider": "gemini", "apiKey": "AIza-relay", "baseUrl": "https://relay.example.com/v1beta/interactions"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual([m["id"] for m in json.loads(raw)["models"]], ["gemini-3.8-flash"])
+
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/ai/models",
+            {"provider": "openai", "apiKey": "sk-az", "baseUrl": "https://azure-compat.example.com/v1?api-version=2025-01-01"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual([m["id"] for m in json.loads(raw)["models"]], ["gpt-4o"])
+
+        from gemini_client import GeminiClient
+        gc = GeminiClient()
+        self.assertEqual(
+            gc._build_gemini_endpoint("https://relay.example.com/v1beta"),
+            "https://relay.example.com/v1beta/interactions",
+        )
+        # Verify production SSRF helper rejects loopback/private hosts
+        from library_sync import is_safe_public_url
+        self.assertFalse(is_safe_public_url("http://127.0.0.1:8080/v1/models"))
+        self.assertFalse(is_safe_public_url("http://169.254.169.254/latest/meta-data"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
