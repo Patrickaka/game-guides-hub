@@ -5,7 +5,7 @@ description: Patrickaka/game-guides-hub 仓库通用工程、缓存与发布护�
 # Game Guides Hub 仓库规则
 
 1. **零依赖运行与验证**：本项目后端为 Python 3 标准库 + SQLite，前端为原生 HTML/CSS/JS，无需安装额外依赖即可直接修改代码并运行完整校验：
-   - `node --check web/app.js`
+   - `node --check web/app.js` 与 `node --check web/ai.js`
    - `python3 tests/check_content.py`（若本机无裸 `python3`，可用 `uv run --python 3.13 python`）
    - `python3 tests/test_server.py`
    - 若修改了 `web/app.js` 的 Markdown 渲染（含 `[[check:...]]` / `[[copy:...]]`）或 `mode: "versioned"` 逻辑，或向 `stages/*.json` 引入多行段落、嵌套列表等结构，须额外用 Node 实跑 `renderMarkdown` 渲染全部游戏全部阶段，确认零转义 HTML 标签、零未替换标记，且多版本指标/进度完全隔离无串扰。
@@ -29,3 +29,6 @@ description: Patrickaka/game-guides-hub 仓库通用工程、缓存与发布护�
    - 撰写或修订重制版/复刻版/新版游戏攻略时，严禁凭旧版记忆悄悄补位任何支线触发条件、NPC 站位、点位或费用；本阶段写入的每一项收集品与支线均须经当前版本权威源逐条交叉核实。
    - 涉及同区域多点收集（如寻鸡、村内蜘蛛、多处传闻）与跨建筑动线时，须拉取并目视核对当前版本**带小地图的实机截图**以确认真实罗盘方位、紧邻地标与精确总数（文字源与小地图冲突时以实机图为准），严禁仅凭搜索文字摘要或地标名望文生义拼凑“顺路”。
    - 若某细节全网暂未查到当前版本实机实锤，或权威攻略源间存在分歧，必须显式标注并给出实机兜底试错法，严禁包装为确定结论写死；所有支线条件、方位与四处编号（小节标题、收集卡片、清单、路线图）核验一致后再生成或精修路线图。
+6. **AI 联网核实与多主题前端护栏**：
+   - **防“伪联网”与降级透明**：凡同时注入本地攻略正文与 `google_search` 的联网核实接口（如 `guide_ask`），联网模式必须使用独立交叉核验 Prompt（要求对照外部权威源补充细节或标出差异，禁止写“优先照抄下文”）并保留英文/ASCII 别名（避免前 4 项中文切片截断 `p3r`/`p5r` 等英文官方名）；响应解析须同时兼容 `steps`、legacy `outputs` 顶层 `annotations` 与 `candidates[].groundingMetadata`，并在 `use_search=False` 或中转降级时严格门控状态、禁止静默伪装已联网（须向前端透出真实 `searchStatus` 与 `searchNote`）。
+   - **AI 组件多主题与并发竞态**：`web/ai.css` 中的状态/警告徽章禁止裸用 `--gold` 作警告色（`cobalt` 主题下 `--gold` 为天蓝色，警告应走 `var(--p3r-warn, var(--gold))` / `var(--p3r-warn-soft, var(--gold-soft))`，主色边框走 `color-mix(in srgb, var(--primary) ..., transparent)` 并保留兼容兜底）；`web/ai.js` 发起异步 AI 请求必须在切换阶段时复位加载态并在回调前后校验 `guideKey` 防旧响应串入。
