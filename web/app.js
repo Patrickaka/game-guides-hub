@@ -44,6 +44,12 @@
       pageSize: 24,
       viewMode: localStorage.getItem('guide_lib_view') === 'compact' ? 'compact' : 'grid',
       psSubView: 'owned',
+      psLangFilter: 'all',
+      psLangSync: null,
+      psLangPollTimer: null,
+      psLangSyncRequested: new Set(),
+      detailLangLoading: false,
+      detailLangReqSeq: 0,
       psPlus: {
         locale: localStorage.getItem('guide_ps_plus_locale') || 'zh-hans-hk',
         loading: false,
@@ -53,12 +59,16 @@
         tier: 'all',
         device: 'all',
         ownership: 'all',
+        language: 'all',
         genre: 'all',
         search: '',
         sort: 'added',
         visibleLimit: 24,
         pageSize: 24,
         reqSeq: 0,
+        langSync: null,
+        langPollTimer: null,
+        langSyncRequested: new Set(),
       },
       detailGameId: null,
       detailGame: null,
@@ -1246,6 +1256,7 @@
     state.currentStageId = null;
     state.library.detailGameId = null;
     stopPolling();
+    stopPsLanguagePolls();
     setGlobalBackdropVisible(true);
     $('view-home').classList.remove('hidden');
     $('view-game').classList.add('hidden');
@@ -2388,6 +2399,7 @@
   async function openGame(gameId, stageId) {
     state.currentGameId = gameId;
     state.library.detailGameId = null;
+    stopPsLanguagePolls();
     setGlobalBackdropVisible(true);
     $('view-home').classList.add('hidden');
     if ($('view-library')) $('view-library').classList.add('hidden');
@@ -2614,6 +2626,9 @@
     state.library.syncState = snap.syncState || {};
     state.library.config = snap.config || null;
     state.library.stats = snap.stats || null;
+    if (snap.psLanguageSync) {
+      state.library.psLangSync = snap.psLanguageSync;
+    }
     if (snap.stats) updateLibraryNavBadge(snap.stats.total);
   }
 
@@ -2641,7 +2656,8 @@
   }
 
   async function loadLibrary() {
-    const res = await apiFetch('/api/library?includeHidden=1');
+    const loc = state.library.psPlus.locale || 'zh-hans-hk';
+    const res = await apiFetch(`/api/library?includeHidden=1&psLocale=${encodeURIComponent(loc)}`);
     if (!res.ok) throw new Error('load_library_failed');
     const snap = await res.json();
     applyLibrarySnapshot(snap);
@@ -2691,13 +2707,17 @@
   const LOCK_ICON_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
   const GEMINI_SPARK_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.5L20.7 10.7l-6.5 2.2L12 19.4l-2.2-6.5-6.5-2.2 6.5-2.2L12 2z"/></svg>';
 
-  function buildPsGeminiAskPrompt({ title, altTitle = '', devices = [], tierDesc = '', playtimeMinutes = 0, trophyProgress = null } = {}) {
+  function buildPsGeminiAskPrompt({ title, altTitle = '', devices = [], tierDesc = '', playtimeMinutes = 0, trophyProgress = null, languages = null } = {}) {
     const t = String(title || '').trim();
     const alt = String(altTitle || '').trim();
     const gameLabel = (alt && alt !== t) ? `${t}（${alt}）` : t;
     const platText = Array.isArray(devices) && devices.length ? devices.join('/') : 'PS5';
     const extras = [platText];
     if (tierDesc) extras.push(tierDesc);
+    if (languages && languages.known) {
+      const langDesc = [languages.badge, languages.voiceBadge].filter(Boolean).join('+');
+      if (langDesc) extras.push(`支持语言：${langDesc}`);
+    }
     if (playtimeMinutes > 0) extras.push(`已游玩 ${formatPlaytime(playtimeMinutes)}`);
     if (trophyProgress !== null && trophyProgress !== undefined) extras.push(`当前奖杯进度 ${trophyProgress}%`);
     return `请用中文介绍一下 PlayStation 游戏《${gameLabel}》（${extras.join('，')}）：核心玩法与优缺点、媒体和玩家口碑、通关与白金大概需要多少小时、白金难度及有没有容易错过的奖杯，值不值得玩？`;
@@ -3010,6 +3030,9 @@
         return false;
       }
       if (lib.platformFilter !== 'all' && g.platform !== lib.platformFilter) return false;
+      if (lib.platformFilter === 'ps5' && lib.psLangFilter !== 'all') {
+        if (!matchesPsLanguageFilter(g.languages, lib.psLangFilter)) return false;
+      }
       if (lib.statusFilter !== 'all' && g.status !== lib.statusFilter) return false;
       if (lib.sourceFilter === 'manual' && g.source !== 'manual') return false;
       if (lib.sourceFilter === 'synced' && g.source === 'manual') return false;
@@ -3055,7 +3078,7 @@
       try {
         const res = await apiFetch(`/api/library/games/${encodeURIComponent(g.id)}`, {
           method: 'PATCH',
-          body: JSON.stringify({ status: nextStatus }),
+          body: JSON.stringify({ status: nextStatus, psLocale: state.library.psPlus.locale }),
         });
         if (!res.ok) throw new Error('status_update_failed');
         const data = await res.json();
@@ -3172,12 +3195,14 @@
           const comp = computeGameCompletion(linkedGuide, curVer ? curVer.id : null);
           guideChip = `<button type="button" class="lib-compact-guide" data-open-guide="${escapeHtml(linkedGuide.id)}">攻略 ${comp.pct}% →</button>`;
         }
+        const langBadgesCompact = g.platform === 'ps5' ? renderPsLanguageBadgesHtml(g.languages, { compact: true }) : '';
         row.innerHTML = `
           <div class="lib-compact-main lib-compact-main-click" role="button" tabindex="0">
             <div class="lib-compact-top">
               <span class="provider-badge plat-${escapeHtml(g.platform)}">${escapeHtml(subLabel)}</span>
               ${isManual ? '<span class="provider-tag">手动</span>' : ''}
               ${ownLabel ? `<span class="provider-tag">${escapeHtml(ownLabel)}</span>` : ''}
+              ${langBadgesCompact}
               <span class="lib-compact-title" title="${escapeHtml(g.title)}">${escapeHtml(g.title)}</span>
               ${guideChip}
             </div>
@@ -3194,7 +3219,7 @@
             <select class="lib-status-select" data-status-id="${escapeHtml(g.id)}" data-status="${escapeHtml(g.status)}" aria-label="修改游玩状态">
               ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
             </select>
-            ${g.platform === 'ps5' ? renderGeminiAskLinkHtml(buildPsGeminiAskPrompt({ title: g.title, altTitle: g.altTitle, devices: [subLabel], playtimeMinutes: g.playtimeMinutes, trophyProgress: g.trophyProgress })) : ''}
+            ${g.platform === 'ps5' ? renderGeminiAskLinkHtml(buildPsGeminiAskPrompt({ title: g.title, altTitle: g.altTitle, devices: [subLabel], playtimeMinutes: g.playtimeMinutes, trophyProgress: g.trophyProgress, languages: g.languages })) : ''}
             <button type="button" class="mini-btn" data-open-detail="${escapeHtml(g.id)}">详情 →</button>
             <button type="button" class="lib-icon-edit" data-edit-lib="${escapeHtml(g.id)}" title="编辑游戏信息" aria-label="编辑游戏信息">${EDIT_ICON_SVG}</button>
           </div>
@@ -3275,6 +3300,7 @@
         `;
       }
 
+      const langBadgesCard = g.platform === 'ps5' ? renderPsLanguageBadgesHtml(g.languages) : '';
       card.innerHTML = `
         <div class="lib-cover" data-plat="${escapeHtml(g.platform)}">
           ${coverHtml}
@@ -3297,6 +3323,7 @@
               <span>${escapeHtml(lastPlayedText)}</span>
               <span>${escapeHtml(LIB_SOURCE_LABELS[g.source] || '')}</span>
             </div>
+            ${langBadgesCard ? `<div class="lib-lang-row">${langBadgesCard}</div>` : ''}
           </div>
           ${progressHtml}
           ${g.notes ? `<p class="lib-notes">${escapeHtml(g.notes)}</p>` : ''}
@@ -3306,7 +3333,7 @@
               ${Object.entries(LIB_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${g.status === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
             </select>
             <div class="provider-btns">
-              ${g.platform === 'ps5' ? renderGeminiAskLinkHtml(buildPsGeminiAskPrompt({ title: g.title, altTitle: g.altTitle, devices: [subLabel], playtimeMinutes: g.playtimeMinutes, trophyProgress: g.trophyProgress })) : ''}
+              ${g.platform === 'ps5' ? renderGeminiAskLinkHtml(buildPsGeminiAskPrompt({ title: g.title, altTitle: g.altTitle, devices: [subLabel], playtimeMinutes: g.playtimeMinutes, trophyProgress: g.trophyProgress, languages: g.languages })) : ''}
               <button type="button" class="lib-icon-edit" data-edit-lib="${escapeHtml(g.id)}" title="编辑信息" aria-label="编辑信息">${EDIT_ICON_SVG}</button>
               <button type="button" class="lib-card-enter" data-open-detail="${escapeHtml(g.id)}">详情 →</button>
             </div>
@@ -3381,6 +3408,16 @@
   const PS_PLUS_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10.5 3h3v7.5H21v3h-7.5V21h-3v-7.5H3v-3h7.5V3z"/></svg>';
   const PS_REFRESH_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>';
   const PS_EXT_LINK_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+  const PS_LANG_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
+  const PS_VOICE_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  const PS_LANG_FILTER_OPTIONS = [
+    { key: 'all', label: '全部语言' },
+    { key: 'zh', label: '含中文' },
+    { key: 'zh_hans', label: '简体中文' },
+    { key: 'zh_hant', label: '繁体中文' },
+    { key: 'zh_voice', label: '中文配音' },
+    { key: 'no_zh', label: '无中文' },
+  ];
   const PS_LOCALES_FALLBACK = [
     { code: 'zh-hans-hk', label: '港服（简中）', short: '港服' },
     { code: 'zh-hant-tw', label: '台服（繁中）', short: '台服' },
@@ -3393,6 +3430,439 @@
     deluxe: { label: '三档 · 经典目录', cls: 'ps-tier-deluxe' },
     ubisoft: { label: 'Ubisoft+ 经典', cls: 'ps-tier-ubisoft' },
   };
+
+  function getPsLocaleShort(code) {
+    const pp = state.library.psPlus;
+    const list = (pp.data && Array.isArray(pp.data.supportedLocales) && pp.data.supportedLocales.length)
+      ? pp.data.supportedLocales
+      : PS_LOCALES_FALLBACK;
+    const hit = list.find((x) => x.code === code);
+    return (hit && (hit.short || hit.label)) || '港服';
+  }
+
+  function matchesPsLanguageFilter(langs, filterKey) {
+    if (!filterKey || filterKey === 'all') return true;
+    if (!langs || !langs.known) return false;
+    if (filterKey === 'zh') return !!langs.hasChinese;
+    if (filterKey === 'zh_hans') return !!langs.hasZhHans;
+    if (filterKey === 'zh_hant') return !!langs.hasZhHant;
+    if (filterKey === 'zh_voice') return !!langs.hasChineseVoice;
+    if (filterKey === 'no_zh') {
+      return Array.isArray(langs.screen) && langs.screen.length > 0 && !langs.hasChinese;
+    }
+    return true;
+  }
+
+  function formatPsLanguageTooltip(langs) {
+    if (!langs || !langs.known) return '';
+    const parts = [];
+    if (langs.locale) parts.push(`${getPsLocaleShort(langs.locale)}官方标注`);
+    if (Array.isArray(langs.screenLabels) && langs.screenLabels.length) {
+      parts.push(`屏幕语言：${langs.screenLabels.join('、')}`);
+    }
+    if (Array.isArray(langs.spokenLabels) && langs.spokenLabels.length) {
+      parts.push(`语音：${langs.spokenLabels.join('、')}`);
+    }
+    return parts.join(' ｜ ');
+  }
+
+  function renderPsLanguageBadgesHtml(langs, { compact = false } = {}) {
+    if (!langs || (!langs.badge && !langs.voiceBadge)) return '';
+    const tip = formatPsLanguageTooltip(langs);
+    const clsExtra = compact ? ' is-compact' : '';
+    const pieces = [];
+    if (langs.badge) {
+      const tone = langs.hasChinese ? 'is-zh' : 'is-nozh';
+      pieces.push(
+        `<span class="ps-lang-chip ${tone}${clsExtra}" title="${escapeHtml(tip)}">${PS_LANG_SVG}<span>${escapeHtml(langs.badge)}</span></span>`
+      );
+    }
+    if (langs.voiceBadge) {
+      pieces.push(
+        `<span class="ps-lang-chip is-voice${clsExtra}" title="${escapeHtml(tip)}">${PS_VOICE_SVG}<span>${escapeHtml(langs.voiceBadge)}</span></span>`
+      );
+    }
+    return pieces.join('');
+  }
+
+  function stopPsLanguagePolls() {
+    if (state.library.psPlus.langPollTimer) {
+      clearTimeout(state.library.psPlus.langPollTimer);
+      state.library.psPlus.langPollTimer = null;
+    }
+    if (state.library.psLangPollTimer) {
+      clearTimeout(state.library.psLangPollTimer);
+      state.library.psLangPollTimer = null;
+    }
+  }
+
+  function applyPsPlusLanguagesMap(locale, langMap, syncMeta) {
+    const pp = state.library.psPlus;
+    if (!pp.data || pp.data.locale !== locale) return;
+    pp.langSync = syncMeta;
+    pp.data.languageSync = syncMeta;
+    const map = (langMap && typeof langMap === 'object') ? langMap : {};
+    const patchList = (arr) => {
+      (arr || []).forEach((item) => {
+        if (Object.prototype.hasOwnProperty.call(map, item.conceptId)) {
+          item.languages = map[item.conceptId];
+          if (item.ownedGameId) {
+            const owned = state.library.games.find((g) => g.id === item.ownedGameId);
+            if (owned && (!owned.languages || owned.languages.locale !== locale)) {
+              owned.languages = map[item.conceptId];
+            }
+          }
+        }
+      });
+    };
+    patchList(pp.data.monthly);
+    patchList(pp.data.catalog);
+
+    if (state.library.platformFilter === 'ps5') {
+      if (state.library.psSubView === 'catalog') {
+        updatePsCatalogLangProgressUi();
+        renderPsCatalogGridOnly();
+      } else {
+        renderPsMonthlyShelf();
+        renderPsLibraryLangBar();
+        renderLibraryGrid();
+      }
+    }
+  }
+
+  function updatePsCatalogLangProgressUi() {
+    const pp = state.library.psPlus;
+    const info = pp.langSync || (pp.data && pp.data.languageSync) || null;
+    const refBtn = $('btn-ps-cat-lang-refresh');
+    if (refBtn) {
+      const runningNow = !!(info && info.running);
+      refBtn.disabled = runningNow;
+      refBtn.innerHTML = `<span class="${runningNow ? 'ps-spin' : ''}" style="display:inline-flex;vertical-align:middle;">${PS_REFRESH_SVG}</span><span>${runningNow ? '同步中' : '刷新语言'}</span>`;
+    }
+    const box = $('ps-catalog-lang-progress');
+    if (!box) return;
+    if (!info || !info.total) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    const cached = Number(info.cached) || 0;
+    const total = Number(info.total) || 0;
+    const running = !!info.running;
+    if (!running && cached >= total) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    const pct = total > 0 ? Math.min(100, Math.round((cached / total) * 100)) : 0;
+    const locShort = getPsLocaleShort(info.locale || pp.locale);
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div class="ps-lang-progress-head">
+        <span class="ps-lang-progress-text">
+          ${PS_LANG_SVG}
+          <span>${running ? `正在后台补充${escapeHtml(locShort)}官方支持语言（字幕 / 语音）` : `${escapeHtml(locShort)}语言数据已同步 ${cached} / ${total} 款`}</span>
+        </span>
+        <span class="ps-lang-progress-right">
+          <strong>${cached} / ${total}</strong>
+          ${!running ? '<button type="button" class="mini-btn" id="btn-ps-cat-lang-resume">继续补充</button>' : ''}
+        </span>
+      </div>
+      <div class="ps-lang-progress-track"><div class="ps-lang-progress-fill${running ? ' is-running' : ''}" style="width:${pct}%"></div></div>
+    `;
+    const resumeBtn = $('btn-ps-cat-lang-resume');
+    if (resumeBtn) {
+      resumeBtn.addEventListener('click', () => startPsPlusLanguageSync(pp.locale, false, { manual: true }));
+    }
+  }
+
+  function schedulePsPlusLangPoll(locale, delayMs = 2800) {
+    const pp = state.library.psPlus;
+    if (pp.langPollTimer) clearTimeout(pp.langPollTimer);
+    pp.langPollTimer = setTimeout(async () => {
+      pp.langPollTimer = null;
+      if (state.isOffline || pp.locale !== locale) return;
+      if ($('view-library') && $('view-library').classList.contains('hidden')) return;
+      try {
+        const res = await apiFetch(`/api/library/ps-plus/languages?locale=${encodeURIComponent(locale)}`);
+        if (!res.ok) return;
+        const payload = await res.json();
+        if (pp.locale !== locale) return;
+        const syncMeta = {
+          locale: payload.locale || locale,
+          cached: Number(payload.cached) || 0,
+          matched: Number(payload.matched ?? payload.cached) || 0,
+          total: Number(payload.total) || 0,
+          running: !!payload.running,
+        };
+        applyPsPlusLanguagesMap(locale, payload.languages, syncMeta);
+        if (syncMeta.running) {
+          schedulePsPlusLangPoll(locale);
+        }
+      } catch (_) {
+        // Keep silent on transient poll hiccups
+      }
+    }, delayMs);
+  }
+
+  async function startPsPlusLanguageSync(locale, force = false, { manual = false } = {}) {
+    const pp = state.library.psPlus;
+    if (!locale || state.isOffline) return;
+    if (!force && !manual && pp.langSyncRequested.has(locale) && !(pp.langSync && pp.langSync.running)) return;
+    pp.langSyncRequested.add(locale);
+    if (force && pp.langSync && pp.langSync.locale === locale) {
+      pp.langSync = { ...pp.langSync, running: true };
+      updatePsCatalogLangProgressUi();
+    }
+    try {
+      const res = await apiFetch('/api/library/ps-plus/languages/sync', {
+        method: 'POST',
+        body: JSON.stringify({ locale, force }),
+      });
+      if (!res.ok) return;
+      const payload = await res.json();
+      if (pp.locale !== locale) return;
+      const syncMeta = {
+        locale: payload.locale || locale,
+        cached: Number(payload.cached) || 0,
+        matched: Number(payload.matched ?? payload.cached) || 0,
+        total: Number(payload.total) || 0,
+        running: !!payload.running,
+      };
+      pp.langSync = syncMeta;
+      if (pp.data && pp.data.locale === locale) {
+        pp.data.languageSync = syncMeta;
+      }
+      updatePsCatalogLangProgressUi();
+      if (syncMeta.running) {
+        schedulePsPlusLangPoll(locale);
+      } else {
+        const snapRes = await apiFetch(`/api/library/ps-plus/languages?locale=${encodeURIComponent(locale)}`);
+        if (snapRes.ok) {
+          const snap = await snapRes.json();
+          if (pp.locale === locale) {
+            applyPsPlusLanguagesMap(locale, snap.languages, {
+              locale: snap.locale || locale,
+              cached: Number(snap.cached) || 0,
+              matched: Number(snap.matched ?? snap.cached) || 0,
+              total: Number(snap.total) || 0,
+              running: !!snap.running,
+            });
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore background sync failures gracefully
+    }
+  }
+
+  function applyPsLibraryLanguagesMap(locale, langMap, syncMeta) {
+    state.library.psLangSync = syncMeta;
+    const map = (langMap && typeof langMap === 'object') ? langMap : {};
+    state.library.games.forEach((g) => {
+      if (g.platform !== 'ps5') return;
+      if (Object.prototype.hasOwnProperty.call(map, g.id)) {
+        g.languages = map[g.id];
+      } else if (g.languages && g.languages.locale && g.languages.locale !== locale) {
+        g.languages = null;
+      }
+    });
+    if (state.library.detailGame && state.library.detailGame.platform === 'ps5') {
+      const gid = state.library.detailGame.id;
+      if (Object.prototype.hasOwnProperty.call(map, gid)) {
+        state.library.detailGame.languages = map[gid];
+        renderLibraryDetailHero();
+        renderLibraryDetailDossier();
+      } else if (state.library.detailGame.languages && state.library.detailGame.languages.locale !== locale) {
+        state.library.detailGame.languages = null;
+        renderLibraryDetailHero();
+        renderLibraryDetailDossier();
+      }
+    }
+    if (state.library.platformFilter === 'ps5' && state.library.psSubView === 'owned') {
+      renderPsLibraryLangBar();
+      renderLibraryGrid();
+    }
+  }
+
+  function schedulePsLibraryLangPoll(locale, delayMs = 2800) {
+    if (state.library.psLangPollTimer) clearTimeout(state.library.psLangPollTimer);
+    state.library.psLangPollTimer = setTimeout(async () => {
+      state.library.psLangPollTimer = null;
+      if (state.isOffline || state.library.psPlus.locale !== locale) return;
+      const inLib = $('view-library') && !$('view-library').classList.contains('hidden');
+      const inDetail = $('view-library-detail') && !$('view-library-detail').classList.contains('hidden');
+      if (!inLib && !inDetail) return;
+      try {
+        const res = await apiFetch(`/api/library/ps-languages?locale=${encodeURIComponent(locale)}`);
+        if (!res.ok) return;
+        const payload = await res.json();
+        if (state.library.psPlus.locale !== locale) return;
+        const syncMeta = {
+          locale: payload.locale || locale,
+          cached: Number(payload.cached) || 0,
+          matched: Number(payload.matched ?? payload.cached) || 0,
+          total: Number(payload.total) || 0,
+          running: !!payload.running,
+        };
+        applyPsLibraryLanguagesMap(locale, payload.languages, syncMeta);
+        if (syncMeta.running) {
+          schedulePsLibraryLangPoll(locale);
+        }
+      } catch (_) {
+        // Silent retry avoidance
+      }
+    }, delayMs);
+  }
+
+  async function loadPsLibraryLanguages(locale, autoSyncMissing = true) {
+    if (!locale || state.isOffline) return;
+    try {
+      const res = await apiFetch(`/api/library/ps-languages?locale=${encodeURIComponent(locale)}`);
+      if (!res.ok) return;
+      const payload = await res.json();
+      if (state.library.psPlus.locale !== locale) return;
+      const syncMeta = {
+        locale: payload.locale || locale,
+        cached: Number(payload.cached) || 0,
+        matched: Number(payload.matched ?? payload.cached) || 0,
+        total: Number(payload.total) || 0,
+        running: !!payload.running,
+      };
+      applyPsLibraryLanguagesMap(locale, payload.languages, syncMeta);
+      if (syncMeta.running) {
+        schedulePsLibraryLangPoll(locale);
+      } else if (autoSyncMissing && syncMeta.total > 0 && syncMeta.cached < syncMeta.total) {
+        startPsLibraryLanguageSync(locale, { force: false });
+      }
+    } catch (_) {
+      // Ignore network hiccup
+    }
+  }
+
+  async function startPsLibraryLanguageSync(locale, { force = false, manual = false, gameIds = null, wait = false } = {}) {
+    if (!locale || state.isOffline) return null;
+    if (!force && !manual && !gameIds && state.library.psLangSyncRequested.has(locale) && !(state.library.psLangSync && state.library.psLangSync.running)) {
+      return null;
+    }
+    if (!gameIds) state.library.psLangSyncRequested.add(locale);
+    try {
+      const body = { locale, force };
+      if (Array.isArray(gameIds) && gameIds.length) {
+        body.gameIds = gameIds;
+        if (wait) body.wait = true;
+      }
+      const res = await apiFetch('/api/library/ps-languages/sync', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) return null;
+      const payload = await res.json();
+      if (state.library.psPlus.locale !== locale) return payload;
+      const syncMeta = {
+        locale: payload.locale || locale,
+        cached: Number(payload.cached) || 0,
+        matched: Number(payload.matched ?? payload.cached) || 0,
+        total: Number(payload.total) || 0,
+        running: !!payload.running,
+      };
+      applyPsLibraryLanguagesMap(locale, payload.languages, syncMeta);
+      if (syncMeta.running && !wait) {
+        schedulePsLibraryLangPoll(locale);
+      }
+      return payload;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function refreshSinglePsGameLanguage(itemId, locale, force = false) {
+    if (!itemId || !locale || state.isOffline) return;
+    const reqId = ++state.library.detailLangReqSeq;
+    if (
+      state.library.detailGame &&
+      state.library.detailGame.id === itemId &&
+      state.library.detailGame.languages &&
+      state.library.detailGame.languages.locale !== locale
+    ) {
+      state.library.detailGame.languages = null;
+    }
+    state.library.detailLangLoading = true;
+    renderLibraryDetailHero();
+    renderLibraryDetailDossier();
+    try {
+      await startPsLibraryLanguageSync(locale, { force, manual: true, gameIds: [itemId], wait: true });
+    } finally {
+      if (reqId === state.library.detailLangReqSeq && state.library.detailGameId === itemId) {
+        state.library.detailLangLoading = false;
+        renderLibraryDetailHero();
+        renderLibraryDetailDossier();
+      }
+    }
+  }
+
+  function renderPsLibraryLangBar() {
+    const bar = $('lib-ps-lang-bar');
+    if (!bar) return;
+    const show = state.library.platformFilter === 'ps5' && state.library.psSubView === 'owned';
+    bar.classList.toggle('hidden', !show);
+    if (!show) {
+      bar.innerHTML = '';
+      return;
+    }
+    const loc = state.library.psPlus.locale || 'zh-hans-hk';
+    const locShort = getPsLocaleShort(loc);
+    const info = state.library.psLangSync || { locale: loc, cached: 0, matched: 0, total: 0, running: false };
+    const cached = Number(info.cached) || 0;
+    const matched = Number(info.matched ?? info.cached) || 0;
+    const total = Number(info.total) || 0;
+    const running = !!info.running;
+    const curFilter = state.library.psLangFilter || 'all';
+
+    let statusHtml = '';
+    if (total > 0) {
+      if (running) {
+        statusHtml = `<span class="ps-lang-status is-running">${PS_REFRESH_SVG}<span>正在补充${escapeHtml(locShort)}语言 ${cached}/${total}</span></span>`;
+      } else {
+        statusHtml = `<span class="ps-lang-status"><span>${escapeHtml(locShort)}已识别 ${matched}/${total}</span></span>`;
+      }
+    }
+
+    bar.innerHTML = `
+      <div class="ps-lang-bar-left">
+        <span class="ps-lang-bar-label">${PS_LANG_SVG}<span>${escapeHtml(locShort)}语言</span></span>
+        <div class="ps-chip-group ps-lang-chip-group" role="group" aria-label="按支持语言筛选 PS5 藏品">
+          ${PS_LANG_FILTER_OPTIONS.map((opt) => (
+            `<button type="button" class="ps-chip-btn${curFilter === opt.key ? ' active' : ''}" data-lib-ps-lang="${opt.key}">${escapeHtml(opt.label)}</button>`
+          )).join('')}
+        </div>
+      </div>
+      <div class="ps-lang-bar-right">
+        ${statusHtml}
+        <button type="button" class="mini-btn" id="btn-lib-ps-lang-refresh"${running ? ' disabled' : ''} title="刷新当前区服 PS5 藏品官方支持语言">
+          <span class="${running ? 'ps-spin' : ''}" style="display:inline-flex;vertical-align:middle;">${PS_REFRESH_SVG}</span>
+          <span>${running ? '同步中' : '刷新语言'}</span>
+        </button>
+      </div>
+    `;
+
+    bar.querySelectorAll('[data-lib-ps-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.library.psLangFilter = btn.getAttribute('data-lib-ps-lang') || 'all';
+        state.library.visibleLimit = state.library.pageSize;
+        bar.querySelectorAll('[data-lib-ps-lang]').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-lib-ps-lang') === state.library.psLangFilter);
+        });
+        renderLibraryGrid();
+      });
+    });
+    const refBtn = $('btn-lib-ps-lang-refresh');
+    if (refBtn) {
+      refBtn.addEventListener('click', () => {
+        startPsLibraryLanguageSync(loc, { force: true, manual: true });
+      });
+    }
+  }
 
   function normalizeLibTitleClient(raw) {
     return String(raw || '')
@@ -3491,8 +3961,17 @@
         localStorage.setItem('guide_ps_plus_locale', payload.locale);
       }
       pp.data = payload;
+      pp.langSync = payload.languageSync || null;
       pp.error = '';
       syncPsPlusOwnedMarkers();
+      const lsync = pp.langSync;
+      if (!state.isOffline && lsync && lsync.total > 0) {
+        if (lsync.running) {
+          schedulePsPlusLangPoll(pp.locale);
+        } else if (lsync.cached < lsync.total) {
+          startPsPlusLanguageSync(pp.locale, false);
+        }
+      }
     } catch (err) {
       if (reqId !== pp.reqSeq) return;
       const offline = state.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
@@ -3511,11 +3990,13 @@
   function switchPsPlusLocale(nextLocale) {
     const pp = state.library.psPlus;
     if (!nextLocale || nextLocale === pp.locale) return;
+    stopPsLanguagePolls();
     pp.locale = nextLocale;
     pp.genre = 'all';
     pp.visibleLimit = pp.pageSize;
     localStorage.setItem('guide_ps_plus_locale', nextLocale);
     loadPsPlusCatalog(false);
+    loadPsLibraryLanguages(nextLocale, true);
   }
 
   function openPsPlusQuickAdd(item, isMonthly) {
@@ -3537,6 +4018,8 @@
         coverUrl: item.imageUrl || '',
         guideId: item.guideId || '',
         notes: tierNote,
+        psnConceptId: item.conceptId || '',
+        psnProductId: item.productId || '',
       },
     });
   }
@@ -3641,6 +4124,7 @@
       tierDesc: isMonthly ? 'PS Plus 本月会免' : `PS Plus ${tierMeta.label}`,
       playtimeMinutes: item.ownedPlaytimeMinutes || 0,
       trophyProgress: item.ownedGameId ? item.ownedTrophyProgress : null,
+      languages: item.languages || null,
     });
 
     const actionHtml = item.ownedGameId
@@ -3687,6 +4171,7 @@
         ${item.nameEn ? `<p class="ps-plus-subtitle" title="${escapeHtml(item.nameEn)}">${escapeHtml(item.nameEn)}</p>` : ''}
         ${guideHtml}
         <div class="ps-plus-meta-row">
+          ${renderPsLanguageBadgesHtml(item.languages)}
           ${genres.map((g) => `<span class="ps-genre-pill">${escapeHtml(g)}</span>`).join('')}
           ${dateLabel ? `<span class="ps-date-tag${addedDate && sortMode !== 'release' ? ' is-added' : ''}" title="${escapeHtml(dateTooltip)}">${escapeHtml(dateLabel)}</span>` : ''}
         </div>
@@ -3752,6 +4237,7 @@
       tierDesc: isMonthly ? 'PS Plus 本月会免' : `PS Plus ${tierMeta.label}`,
       playtimeMinutes: item.ownedPlaytimeMinutes || 0,
       trophyProgress: item.ownedGameId ? item.ownedTrophyProgress : null,
+      languages: item.languages || null,
     });
 
     row.innerHTML = `
@@ -3760,6 +4246,7 @@
           <span class="ps-tier-chip ${tierMeta.cls}">${escapeHtml(tierMeta.label)}</span>
           <span class="provider-tag">${escapeHtml(devices)}</span>
           ${item.ownedGameId ? '<span class="ps-owned-chip">已在藏馆</span>' : ''}
+          ${renderPsLanguageBadgesHtml(item.languages, { compact: true })}
           <span class="lib-compact-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
           ${guideChip}
         </div>
@@ -3906,8 +4393,12 @@
       if (pp.ownership === 'owned' && !g.ownedGameId) return false;
       if (pp.ownership === 'unowned' && g.ownedGameId) return false;
       if (pp.ownership === 'guided' && !g.guideId) return false;
+      if (pp.language !== 'all' && !matchesPsLanguageFilter(g.languages, pp.language)) return false;
       if (kw) {
-        const hay = `${g.name || ''} ${g.nameEn || ''} ${(g.genreLabels || []).join(' ')} ${(g.devices || []).join(' ')}`.toLowerCase();
+        const langKw = g.languages && g.languages.known
+          ? `${g.languages.badge || ''} ${g.languages.voiceBadge || ''} ${(g.languages.screenLabels || []).join(' ')} ${(g.languages.spokenLabels || []).join(' ')}`
+          : '';
+        const hay = `${g.name || ''} ${g.nameEn || ''} ${(g.genreLabels || []).join(' ')} ${(g.devices || []).join(' ')} ${langKw}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
@@ -4156,6 +4647,22 @@
         </div>
       </div>
 
+      <div class="ps-lang-filter-row">
+        <div class="ps-lang-bar-left">
+          <span class="ps-lang-bar-label">${PS_LANG_SVG}<span>${escapeHtml(getPsLocaleShort(pp.locale))}支持语言</span></span>
+          <div class="ps-chip-group ps-lang-chip-group" role="group" aria-label="按官方支持语言筛选会员库">
+            ${PS_LANG_FILTER_OPTIONS.map((opt) => (
+              `<button type="button" class="ps-chip-btn${pp.language === opt.key ? ' active' : ''}" data-ps-lang="${opt.key}">${escapeHtml(opt.label)}</button>`
+            )).join('')}
+          </div>
+        </div>
+        <button type="button" class="mini-btn" id="btn-ps-cat-lang-refresh" title="强制重新同步当前区服官方支持语言">
+          ${PS_REFRESH_SVG}
+          <span>刷新语言</span>
+        </button>
+      </div>
+      <div id="ps-catalog-lang-progress" class="ps-lang-progress hidden"></div>
+
       <div id="ps-catalog-result-count" class="ps-monthly-sub" style="padding:0 4px;"></div>
       <div id="ps-catalog-grid" class="lib-grid"></div>
       <div id="ps-catalog-pagination" class="lib-pagination hidden"></div>
@@ -4203,6 +4710,21 @@
         renderPsCatalogGridOnly();
       });
     });
+    panel.querySelectorAll('[data-ps-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pp.language = btn.getAttribute('data-ps-lang') || 'all';
+        pp.visibleLimit = pp.pageSize;
+        panel.querySelectorAll('[data-ps-lang]').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-ps-lang') === pp.language);
+        });
+        renderPsCatalogGridOnly();
+      });
+    });
+    if ($('btn-ps-cat-lang-refresh')) {
+      $('btn-ps-cat-lang-refresh').addEventListener('click', () => {
+        startPsPlusLanguageSync(pp.locale, true, { manual: true });
+      });
+    }
     if ($('ps-cat-search')) {
       $('ps-cat-search').addEventListener('input', (e) => {
         pp.search = e.target.value;
@@ -4239,6 +4761,7 @@
       });
     });
 
+    updatePsCatalogLangProgressUi();
     renderPsCatalogGridOnly();
   }
 
@@ -4262,11 +4785,29 @@
 
     if (isPs5) {
       syncPsPlusOwnedMarkers();
-      if (!state.library.psPlus.data && !state.library.psPlus.loading && !state.library.psPlus.error) {
+      const pp = state.library.psPlus;
+      const curLoc = pp.locale || 'zh-hans-hk';
+      if ((!pp.data || pp.data.locale !== curLoc) && !pp.loading && !pp.error) {
         loadPsPlusCatalog(false);
+      } else if (pp.data && pp.data.locale === curLoc && !state.isOffline) {
+        const psInfo = pp.langSync || pp.data.languageSync;
+        if (psInfo && psInfo.running && !pp.langPollTimer) {
+          schedulePsPlusLangPoll(curLoc, 200);
+        }
+      }
+      const linfo = state.library.psLangSync;
+      if (!state.isOffline && linfo && linfo.total > 0) {
+        if (linfo.locale !== curLoc) {
+          loadPsLibraryLanguages(curLoc, true);
+        } else if (linfo.running && !state.library.psLangPollTimer) {
+          schedulePsLibraryLangPoll(curLoc, 200);
+        } else if (linfo.cached < linfo.total) {
+          startPsLibraryLanguageSync(curLoc, { force: false });
+        }
       }
     }
     renderPsSubtabs();
+    renderPsLibraryLangBar();
     renderPsMonthlyShelf();
     renderPsCatalogPanel();
   }
@@ -4442,6 +4983,7 @@
             <span class="cover-chip cover-chip-muted">${escapeHtml(LIB_SOURCE_LABELS[g.source] || g.source)}</span>
             ${ownLabel ? `<span class="cover-chip cover-chip-muted">${escapeHtml(ownLabel)}</span>` : ''}
             ${isManual ? '<span class="cover-chip lib-chip-manual">手动补录</span>' : ''}
+            ${g.platform === 'ps5' ? renderPsLanguageBadgesHtml(g.languages) : ''}
             ${metaScore ? `<span class="cover-chip">MC ${metaScore}</span>` : ''}
             ${g.hidden ? '<span class="cover-chip cover-chip-muted">已隐藏</span>' : ''}
           </div>
@@ -4492,7 +5034,7 @@
         try {
           const res = await apiFetch(`/api/library/games/${encodeURIComponent(g.id)}`, {
             method: 'PATCH',
-            body: JSON.stringify({ status: nextSt }),
+            body: JSON.stringify({ status: nextSt, psLocale: state.library.psPlus.locale }),
           });
           if (!res.ok) throw new Error('status_failed');
           const data = await res.json();
@@ -4557,6 +5099,64 @@
       { label: 'B站全收集攻略', url: `https://search.bilibili.com/all?keyword=${encodeURIComponent(`${g.title} 白金 全收集攻略`)}` },
     ];
 
+    let psLangSectionHtml = '';
+    if (g.platform === 'ps5') {
+      const curLoc = state.library.psPlus.locale || 'zh-hans-hk';
+      const locShort = getPsLocaleShort(curLoc);
+      const langs = g.languages;
+      const isLangBusy = !!state.library.detailLangLoading;
+      let langRowsHtml = '';
+      if (isLangBusy && (!langs || !langs.known)) {
+        langRowsHtml = '<p class="dossier-lang-empty">正在从 PlayStation Store 查询官方支持语言...</p>';
+      } else if (langs && langs.known) {
+        const scrLabels = Array.isArray(langs.screenLabels) ? langs.screenLabels : [];
+        const spkLabels = Array.isArray(langs.spokenLabels) ? langs.spokenLabels : [];
+        const renderTagList = (labels, isVoice = false) => {
+          if (!labels.length) return '<span class="dossier-lang-none">商店未标注</span>';
+          return labels.map((lbl) => {
+            const isZh = lbl.includes('中文');
+            const cls = isZh ? (isVoice ? 'dossier-lang-pill is-voice' : 'dossier-lang-pill is-zh') : 'dossier-lang-pill';
+            return `<span class="${cls}">${escapeHtml(lbl)}</span>`;
+          }).join('');
+        };
+        langRowsHtml = `
+          <div class="dossier-lang-row">
+            <span class="dossier-lang-key">屏幕语言</span>
+            <div class="dossier-lang-vals">${renderTagList(scrLabels, false)}</div>
+          </div>
+          <div class="dossier-lang-row">
+            <span class="dossier-lang-key">游戏语音</span>
+            <div class="dossier-lang-vals">${renderTagList(spkLabels, true)}</div>
+          </div>
+        `;
+      } else {
+        langRowsHtml = `<p class="dossier-lang-empty">未在${escapeHtml(locShort)}商店匹配到语言标注（可能已下架或为其他区服专属版本），可切换区服或点击刷新重试。</p>`;
+      }
+      psLangSectionHtml = `
+        <div class="dossier-lang-box">
+          <div class="dossier-lang-head">
+            <div class="dossier-lang-title">
+              ${PS_LANG_SVG}
+              <span>PlayStation 官方支持语言</span>
+              ${langs && (langs.badge || langs.voiceBadge) ? renderPsLanguageBadgesHtml(langs, { compact: true }) : ''}
+            </div>
+            <div class="dossier-lang-actions">
+              <div class="ps-locale-pills is-mini" role="group" aria-label="切换查询区服">
+                ${PS_LOCALES_FALLBACK.map((loc) => (
+                  `<button type="button" class="ps-locale-pill${curLoc === loc.code ? ' active' : ''}" data-detail-ps-locale="${escapeHtml(loc.code)}" title="${escapeHtml(loc.label)}"${isLangBusy ? ' disabled' : ''}>${escapeHtml(loc.short)}</button>`
+                )).join('')}
+              </div>
+              <button id="btn-detail-refresh-lang" type="button" class="mini-btn"${isLangBusy ? ' disabled' : ''}>
+                <span class="${isLangBusy ? 'ps-spin' : ''}" style="display:inline-flex;vertical-align:middle;">${PS_REFRESH_SVG}</span>
+                <span>${isLangBusy ? '查询中' : '刷新'}</span>
+              </button>
+            </div>
+          </div>
+          ${langRowsHtml}
+        </div>
+      `;
+    }
+
     const leftHtml = `
       <div class="dossier-card">
         <div class="dossier-card-head">
@@ -4574,6 +5174,7 @@
         ${store && store.shortDescription ? `<p class="dossier-desc">${escapeHtml(store.shortDescription)}</p>` : ''}
         ${metaParts.length ? `<div class="dossier-meta-bar">${metaParts.map((m) => `<span>${escapeHtml(m)}</span>`).join('')}</div>` : ''}
         ${tags.length ? `<div class="dossier-tags">${tags.map((t) => `<span class="provider-tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+        ${psLangSectionHtml}
         ${shots.length ? `
           <div class="dossier-screenshots">
             ${shots.map((sc, i) => `
@@ -4721,7 +5322,7 @@
         try {
           const res = await apiFetch(`/api/library/games/${encodeURIComponent(g.id)}`, {
             method: 'PATCH',
-            body: JSON.stringify({ notes: val }),
+            body: JSON.stringify({ notes: val, psLocale: state.library.psPlus.locale }),
           });
           if (!res.ok) throw new Error('save_failed');
           const data = await res.json();
@@ -4758,6 +5359,23 @@
       if ($(bid)) {
         $(bid).addEventListener('click', () => openLibraryGameModal({ game: g }));
       }
+    });
+
+    // Bind PlayStation Store language refresh & region switcher on detail view
+    const refLangBtn = $('btn-detail-refresh-lang');
+    if (refLangBtn) {
+      refLangBtn.addEventListener('click', () => {
+        refreshSinglePsGameLanguage(g.id, state.library.psPlus.locale || 'zh-hans-hk', true);
+      });
+    }
+    wrap.querySelectorAll('[data-detail-ps-locale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextLoc = btn.getAttribute('data-detail-ps-locale');
+        if (!nextLoc || nextLoc === state.library.psPlus.locale) return;
+        state.library.psPlus.locale = nextLoc;
+        localStorage.setItem('guide_ps_plus_locale', nextLoc);
+        refreshSinglePsGameLanguage(g.id, nextLoc, false);
+      });
     });
   }
 
@@ -5311,6 +5929,7 @@
       const qs = new URLSearchParams();
       if (forceRefresh) qs.set('refresh', '1');
       if (forceTranslateAwards) qs.set('translate', '1');
+      if (state.library.psPlus.locale) qs.set('psLocale', state.library.psPlus.locale);
       const qstr = qs.toString() ? `?${qs.toString()}` : '';
       const url = `/api/library/games/${encodeURIComponent(itemId)}/detail${qstr}`;
       const res = await apiFetch(url);
@@ -5324,6 +5943,15 @@
       state.library.detailAwards = data.awards;
       const idx = state.library.games.findIndex((g) => g.id === itemId);
       if (idx >= 0 && data.game) state.library.games[idx] = data.game;
+      if (
+        data.game &&
+        data.game.platform === 'ps5' &&
+        !data.game.languages &&
+        !state.isOffline &&
+        !forceTranslateAwards
+      ) {
+        refreshSinglePsGameLanguage(itemId, state.library.psPlus.locale || 'zh-hans-hk', false);
+      }
     } catch (_) {
       if (state.library.detailGameId !== itemId) return;
       $('lib-detail-awards').innerHTML = '<div class="awards-empty">网络异常，请点击右上角「刷新」重试。</div>';
@@ -5353,12 +5981,15 @@
     renderProvidersStrip();
 
     try {
+      const syncBody = providers ? { providers } : {};
+      syncBody.psLocale = state.library.psPlus.locale || 'zh-hans-hk';
       const res = await apiFetch('/api/library/sync', {
         method: 'POST',
-        body: JSON.stringify(providers ? { providers } : {}),
+        body: JSON.stringify(syncBody),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || '同步请求失败');
+      state.library.psLangSyncRequested.clear();
       if (data.snapshot) applyLibrarySnapshot(data.snapshot);
       const results = data.results || {};
       const entries = Object.entries(results);
@@ -5407,6 +6038,8 @@
       : (pf.title ? `收录 ${pMeta.badge} 会员库游戏` : `手动补录 ${pMeta.badge} 游戏`);
     $('lib-field-id').value = game ? game.id : '';
     $('lib-field-source').value = game ? game.source : 'manual';
+    if ($('lib-field-psn-concept')) $('lib-field-psn-concept').value = game ? (game.psnConceptId || '') : (pf.psnConceptId || '');
+    if ($('lib-field-psn-product')) $('lib-field-psn-product').value = game ? (game.psnProductId || '') : (pf.psnProductId || '');
     $('lib-field-platform').value = plat;
     $('lib-field-platform').disabled = isEdit && !isManual;
     $('lib-field-subplatform').value = game ? (game.subPlatform || '') : (pf.subPlatform || pMeta.defaultSub);
@@ -5619,7 +6252,7 @@
     try {
       const res = await apiFetch('/api/library/auto-match', {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({ psLocale: state.library.psPlus.locale || 'zh-hans-hk' }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || '自动关联失败');
@@ -5661,7 +6294,7 @@
     try {
       const res = await apiFetch('/api/library/localize-titles', {
         method: 'POST',
-        body: JSON.stringify({ platform: targetPlat, limit: 70 }),
+        body: JSON.stringify({ platform: targetPlat, limit: 70, psLocale: state.library.psPlus.locale || 'zh-hans-hk' }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'AI 中文译名失败');
@@ -5708,10 +6341,14 @@
       if (andSyncProvider) {
         const sres = await apiFetch('/api/library/sync', {
           method: 'POST',
-          body: JSON.stringify({ providers: [andSyncProvider] }),
+          body: JSON.stringify({
+            providers: [andSyncProvider],
+            psLocale: state.library.psPlus.locale || 'zh-hans-hk',
+          }),
         });
         const sdata = await sres.json();
         if (!sres.ok) throw new Error(sdata.error || '同步失败');
+        state.library.psLangSyncRequested.clear();
         if (sdata.snapshot) {
           applyLibrarySnapshot(sdata.snapshot);
           populateSyncModal(sdata.snapshot.config);
@@ -5866,7 +6503,14 @@
           coverUrl: $('lib-field-cover').value.trim(),
           powerpyxUrl: $('lib-field-powerpyx') ? $('lib-field-powerpyx').value.trim() : '',
           notes: $('lib-field-notes').value.trim(),
+          psLocale: state.library.psPlus.locale || 'zh-hans-hk',
         };
+        if (!id) {
+          const cid = $('lib-field-psn-concept') ? $('lib-field-psn-concept').value.trim() : '';
+          const pid = $('lib-field-psn-product') ? $('lib-field-psn-product').value.trim() : '';
+          if (cid) payload.psnConceptId = cid;
+          if (pid) payload.psnProductId = pid;
+        }
         if (!id || hoursRaw !== initialHours) {
           payload.playtimeHours = hoursRaw === '' ? 0 : Number(hoursRaw);
         }
@@ -5894,6 +6538,21 @@
             }
           } else {
             state.library.games.unshift(data.game);
+            if (data.game && data.game.platform === 'ps5') {
+              const curLoc = state.library.psPlus.locale || 'zh-hans-hk';
+              if (state.library.psLangSync && state.library.psLangSync.locale === curLoc) {
+                state.library.psLangSync.total = (Number(state.library.psLangSync.total) || 0) + 1;
+                if (data.game.languages) {
+                  state.library.psLangSync.cached = (Number(state.library.psLangSync.cached) || 0) + 1;
+                  if (data.game.languages.known) {
+                    state.library.psLangSync.matched = (Number(state.library.psLangSync.matched) || 0) + 1;
+                  }
+                }
+              }
+              if (!data.game.languages && !state.isOffline) {
+                startPsLibraryLanguageSync(curLoc, { manual: true, gameIds: [data.game.id] });
+              }
+            }
           }
           recomputeLocalLibraryStats();
           renderLibraryView();
@@ -5956,7 +6615,7 @@
         try {
           const res = await apiFetch(`/api/library/games/${encodeURIComponent(id)}`, {
             method: 'PATCH',
-            body: JSON.stringify({ hidden: false }),
+            body: JSON.stringify({ hidden: false, psLocale: state.library.psPlus.locale || 'zh-hans-hk' }),
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || '操作失败');
@@ -6022,7 +6681,7 @@
         try {
           const res = await apiFetch('/api/library/import/exophase', {
             method: 'POST',
-            body: JSON.stringify({ rawText }),
+            body: JSON.stringify({ rawText, psLocale: state.library.psPlus.locale || 'zh-hans-hk' }),
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || '导入失败');

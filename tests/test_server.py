@@ -2811,5 +2811,550 @@ class TestPSPlusCatalog(unittest.TestCase):
         self.assertEqual(st, 404)
 
 
+class TestPSStoreLanguages(unittest.TestCase):
+    def setUp(self) -> None:
+        import time
+        import urllib.parse
+
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.tmpdir.name)
+        self.http_calls: list[str] = []
+        self.fail_gql_pids: set[str] = set()
+        self.transient_gql_pids: set[str] = set()
+        self.slow_gql_delay: float = 0.0
+
+        def mock_http(method, url, headers=None, body=None, timeout=20.0, follow_redirects=True):
+            self.http_calls.append(url)
+            if url.startswith("https://www.playstation.com/bin/imagic/gameslist"):
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+                loc = (qs.get("locale") or ["zh-hans-hk"])[0]
+                cat = (qs.get("categoryList") or [""])[0]
+                if cat == "plus-monthly-games-list":
+                    pid_db = (
+                        "HP0700-PPSA08585_00-DRAGONBALLXV2002"
+                        if loc == "zh-hans-hk"
+                        else "UP0700-PPSA08587_00-DRAGONBALLXV2002"
+                    )
+                    payload = [
+                        {
+                            "letter": "D",
+                            "games": [
+                                {
+                                    "conceptId": 217012,
+                                    "name": "七龙珠 异战2" if loc == "zh-hans-hk" else "DRAGON BALL XENOVERSE 2",
+                                    "nameEn": "DRAGON BALL XENOVERSE 2",
+                                    "genre": ["FIGHTING"],
+                                    "device": ["PS5", "PS4"],
+                                    "releaseDate": "2024-05-22T16:00:00Z",
+                                    "productId": pid_db,
+                                },
+                                {
+                                    "conceptId": 231096,
+                                    "name": "Hello Neighbor",
+                                    "nameEn": "Hello Neighbor",
+                                    "genre": ["HORROR"],
+                                    "device": ["PS5"],
+                                    "releaseDate": "2026-03-26T16:00:00Z",
+                                    "productId": "EP0096-PPSA35154_00-HNREMASTERED0000",
+                                },
+                            ],
+                        }
+                    ]
+                elif cat == "plus-games-list":
+                    payload = [
+                        {
+                            "letter": "P",
+                            "games": [
+                                {
+                                    "conceptId": 10004499,
+                                    "name": "女神异闻录5 皇家版",
+                                    "nameEn": "Persona 5 Royal",
+                                    "genre": ["ROLE_PLAYING_GAMES"],
+                                    "device": ["PS5"],
+                                    "releaseDate": "2022-10-21T00:00:00Z",
+                                    "productId": "HP0177-PPSA05109_00-P5R0000000000000",
+                                }
+                            ],
+                        }
+                    ]
+                else:
+                    payload = []
+                return 200, {"content-type": "application/json"}, json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+            if url.startswith("https://web.np.playstation.com/api/graphql/v1/op"):
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+                vars_obj = json.loads((qs.get("variables") or ["{}"])[0])
+                pid = str(vars_obj.get("productId") or "")
+                gql_loc = ((headers or {}).get("x-psn-store-locale-override") or "").lower()
+                if self.slow_gql_delay > 0:
+                    time.sleep(self.slow_gql_delay)
+                if pid in self.transient_gql_pids:
+                    return 429, {"content-type": "application/json"}, b'{"errors":[{"message":"RateLimited"}]}'
+                if pid in self.fail_gql_pids:
+                    return 400, {"content-type": "application/json"}, b'{"errors":[{"message":"PersistedQueryNotFound"}]}'
+                table = {
+                    ("HP0700-PPSA08585_00-DRAGONBALLXV2002", "zh-hans-hk"): (["zh", "ch", "ja", "ko"], ["ja"], "217012", "PPSA08585_00"),
+                    ("UP0700-PPSA08587_00-DRAGONBALLXV2002", "en-us"): (["en", "fr", "es_MX"], ["en", "ja"], "217012", "PPSA08587_00"),
+                    ("EP0096-PPSA35154_00-HNREMASTERED0000", "zh-hans-hk"): (["en", "fr"], ["en"], "231096", "PPSA35154_00"),
+                    ("EP0096-PPSA35154_00-HNREMASTERED0000", "en-us"): (["en", "fr"], ["en"], "231096", "PPSA35154_00"),
+                    ("HP0177-PPSA05109_00-P5R0000000000000", "zh-hans-hk"): (["ch", "ko"], ["ja", "zh"], "10004499", "PPSA05109_00"),
+                    ("HP0177-PPSA05109_00-P5R0000000000000", "en-us"): (["en", "fr"], ["en", "ja"], "10004499", "PPSA05109_00"),
+                    ("HP0177-PPSA09894_00-UNICORNOVERLORD0", "zh-hans-hk"): (["zh", "ch", "ja"], ["ja", "en"], "10009001", "PPSA09894_00"),
+                }
+                hit = table.get((pid, gql_loc))
+                if not hit:
+                    return 404, {"content-type": "application/json"}, b"{}"
+                scr, spk, cid, np_tid = hit
+                resp = {
+                    "data": {
+                        "productRetrieve": {
+                            "id": pid,
+                            "npTitleId": np_tid,
+                            "concept": {"id": cid},
+                            "screenLanguages": scr,
+                            "spokenLanguages": spk,
+                        }
+                    }
+                }
+                return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+            if url.startswith("https://store.playstation.com/zh-hans-hk/product/"):
+                pid_in_url = url.rsplit("/", 1)[-1]
+                if pid_in_url in self.transient_gql_pids:
+                    return 503, {"content-type": "text/plain"}, b"Service Unavailable"
+            if url.startswith("https://store.playstation.com/zh-hans-hk/product/HP0177-PPSA05109_00-P5R0000000000000"):
+                mfe = {
+                    "cache": {
+                        "Product:HP0177-PPSA05109_00-P5R0000000000000": {
+                            "id": "HP0177-PPSA05109_00-P5R0000000000000",
+                            "platforms": ["PS5"],
+                            "screenLanguages": ["ch", "ja"],
+                            "spokenLanguages": ["ja", "zh"],
+                        }
+                    }
+                }
+                html = f'<html><script type="application/json">{json.dumps(mfe)}</script></html>'
+                return 200, {"content-type": "text/html"}, html.encode("utf-8")
+
+            if url.startswith("https://store.playstation.com/zh-hans-hk/concept/999001"):
+                mfe = {
+                    "cache": {
+                        "Product:HP9000-PPSA12345_00-CONCEPTGAME00000": {
+                            "id": "HP9000-PPSA12345_00-CONCEPTGAME00000",
+                            "platforms": ["PS5"],
+                            "screenLanguages": ["zh", "en"],
+                            "spokenLanguages": ["zh", "en"],
+                        }
+                    }
+                }
+                html = f'<html><script type="application/json">{json.dumps(mfe)}</script></html>'
+                return 200, {"content-type": "text/html"}, html.encode("utf-8")
+
+            if url.startswith("https://store.playstation.com/store/api/chihiro/00_09_000/tumbler/HK/"):
+                if "%E5%9C%A3%E5%85%BD%E4%B9%8B%E7%8E%8B" in url or "Unicorn" in url:
+                    resp = {
+                        "links": [
+                            {
+                                "id": "HP0177-PPSA09894_00-ADDONCOSTUME0001",
+                                "name": "圣兽之王 追加服装包",
+                                "top_category": "add_on",
+                                "game_contentType": "追加内容",
+                                "playable_platform": ["PS5"],
+                            },
+                            {
+                                "id": "HP0177-PPSA09894_00-UNICORNOVERLORD0",
+                                "name": "圣兽之王 PS4&PS5",
+                                "top_category": "downloadable_game",
+                                "game_contentType": "制品版游戏",
+                                "playable_platform": ["PS5", "PS4"],
+                            },
+                        ]
+                    }
+                    return 200, {"content-type": "application/json"}, json.dumps(resp, ensure_ascii=False).encode("utf-8")
+                return 200, {"content-type": "application/json"}, b'{"links":[]}'
+
+            return 404, {"content-type": "text/plain"}, b"Not Found"
+
+        self.app = GuideApp(
+            root_dir=ROOT,
+            data_dir=self.data_dir,
+            secure_cookie=False,
+            initial_passcode="test-lang-password",
+            http_req=mock_http,
+            start_library_scheduler=False,
+        )
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.app.close()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmpdir.cleanup()
+
+    def request(self, method: str, path: str, body=None, cookie: str | None = None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        hdrs = {}
+        if cookie:
+            hdrs["Cookie"] = cookie
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        conn.request(method, path, body=payload, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        resp_headers = dict(resp.getheaders())
+        conn.close()
+        return resp.status, resp_headers, raw
+
+    def login_cookie(self) -> str:
+        st, headers, _ = self.request("POST", "/api/login", {"passcode": "test-lang-password"})
+        self.assertEqual(st, 200)
+        return headers["Set-Cookie"].split(";", 1)[0]
+
+    def test_language_normalization_rules(self) -> None:
+        from ps_store_languages import normalize_ps_languages
+
+        both = normalize_ps_languages(["ja", "ch", "zh", "in", "en_CZ", "en"], ["ja"], locale="zh-hans-hk")
+        self.assertEqual(both["badge"], "简/繁中")
+        self.assertEqual(both["voiceBadge"], "")
+        self.assertTrue(both["hasZhHans"])
+        self.assertTrue(both["hasZhHant"])
+        self.assertTrue(both["hasChinese"])
+        self.assertFalse(both["hasChineseVoice"])
+        self.assertEqual(both["screenLabels"][:2], ["简体中文", "繁体中文"])
+        self.assertIn("印尼语", both["screenLabels"])
+        self.assertEqual(both["screenLabels"].count("英语"), 1)
+
+        hans_voice = normalize_ps_languages(["zh", "en"], ["zh", "en"])
+        self.assertEqual(hans_voice["badge"], "简体中文")
+        self.assertEqual(hans_voice["voiceBadge"], "中配")
+        self.assertTrue(hans_voice["hasChineseVoice"])
+
+        hant_only = normalize_ps_languages(["ch", "ko"], ["ko"])
+        self.assertEqual(hant_only["badge"], "繁体中文")
+        self.assertFalse(hant_only["hasZhHans"])
+        self.assertTrue(hant_only["hasZhHant"])
+
+        no_zh = normalize_ps_languages(["en", "fr"], ["en"])
+        self.assertEqual(no_zh["badge"], "无中文")
+        self.assertFalse(no_zh["hasChinese"])
+        self.assertTrue(no_zh["known"])
+
+        empty = normalize_ps_languages([], [])
+        self.assertEqual(empty["badge"], "")
+        self.assertFalse(empty["known"])
+
+        # Hyphenated Chinese codes (cmn-Hans / cmn-Hant / zh-yue) and DOM/platform fallback parsing
+        from ps_store_languages import _extract_languages_from_store_html, _title_match_score
+
+        hyphen = normalize_ps_languages(["cmn-Hans", "cmn-Hant"], ["zh-yue"])
+        self.assertEqual(hyphen["badge"], "简/繁中")
+        self.assertEqual(hyphen["voiceBadge"], "中配")
+
+        dom_html = (
+            '<dd data-qa="gameInfo#releaseInformation#subtitles-value">中文 (繁体), 日本語, 英语</dd>'
+            '<dd data-qa="gameInfo#releaseInformation#voice-value">中国語 (簡体字), 日语</dd>'
+        )
+        parsed_dom = _extract_languages_from_store_html(dom_html, preferred_product_id="HP0001-PPSA00001_00-TEST")
+        self.assertIsNotNone(parsed_dom)
+        dom_norm = normalize_ps_languages(parsed_dom["screen"], parsed_dom["spoken"])
+        self.assertEqual(dom_norm["badge"], "繁体中文")
+        self.assertEqual(dom_norm["voiceBadge"], "中配")
+
+        by_plat_mfe = {
+            "cache": {
+                "Product:HP0001-PPSA00002_00-PLAT": {
+                    "id": "HP0001-PPSA00002_00-PLAT",
+                    "platforms": ["PS5"],
+                    "screenLanguages": [],
+                    "spokenLanguages": [],
+                    "screenLanguagesByPlatform": [{"platform": "PS5", "screenLanguages": ["zh", "en"]}],
+                    "spokenLanguagesByPlatform": [{"platform": "PS5", "spokenLanguages": ["ja"]}],
+                }
+            }
+        }
+        parsed_plat = _extract_languages_from_store_html(
+            f'<script type="application/json">{json.dumps(by_plat_mfe)}</script>'
+        )
+        self.assertIsNotNone(parsed_plat)
+        self.assertEqual(parsed_plat["screen"], ["zh", "en"])
+        self.assertEqual(parsed_plat["spoken"], ["ja"])
+
+        # Sequel digits must not cross-match (Persona 5 vs Persona 4)
+        self.assertLess(_title_match_score("Persona 4", ["Persona 5"]), 0.72)
+        self.assertGreaterEqual(_title_match_score("Persona 5", ["Persona 5"]), 0.99)
+
+    def test_ps_plus_and_personal_library_languages_end_to_end(self) -> None:
+        import time
+        import urllib.parse
+
+        # 1. Auth gate on all 4 new language endpoints
+        for method, path in (
+            ("GET", "/api/library/ps-plus/languages"),
+            ("POST", "/api/library/ps-plus/languages/sync"),
+            ("GET", "/api/library/ps-languages"),
+            ("POST", "/api/library/ps-languages/sync"),
+        ):
+            st, _, _ = self.request(method, path, {} if method == "POST" else None)
+            self.assertEqual(st, 401, f"Expected 401 for {method} {path}")
+
+        cookie = self.login_cookie()
+
+        # 2. Load HK PS Plus catalog first (zero implicit language requests)
+        st, hdrs, raw = self.request("GET", "/api/library/ps-plus?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("Cache-Control"), "no-store")
+        cat = json.loads(raw)
+        self.assertEqual(cat["languageSync"]["cached"], 0)
+        self.assertEqual(cat["languageSync"]["total"], 3)
+
+        # Force GraphQL failure on P5R to verify automatic HTML fallback
+        self.fail_gql_pids.add("HP0177-PPSA05109_00-P5R0000000000000")
+
+        # 3. Trigger async HK PS Plus language sync and wait for completion
+        st, hdrs, raw = self.request(
+            "POST", "/api/library/ps-plus/languages/sync", {"locale": "zh-hans-hk"}, cookie=cookie
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("Cache-Control"), "no-store")
+
+        snap = {}
+        for _ in range(40):
+            st, _, raw = self.request("GET", "/api/library/ps-plus/languages?locale=zh-hans-hk", cookie=cookie)
+            self.assertEqual(st, 200)
+            snap = json.loads(raw)
+            if not snap["running"] and snap["cached"] == snap["total"]:
+                break
+            time.sleep(0.05)
+
+        self.assertFalse(snap["running"])
+        self.assertEqual(snap["cached"], 3)
+        self.assertEqual(snap["languages"]["217012"]["badge"], "简/繁中")
+        self.assertEqual(snap["languages"]["231096"]["badge"], "无中文")
+        # P5R recovered via HTML fallback with Traditional Chinese + Chinese voice
+        self.assertEqual(snap["languages"]["10004499"]["badge"], "繁体中文")
+        self.assertEqual(snap["languages"]["10004499"]["voiceBadge"], "中配")
+        self.assertEqual(snap["languages"]["10004499"]["source"], "store_html")
+        self.fail_gql_pids.clear()
+
+        # Verify subsequent catalog GET embeds cached languages directly
+        st, _, raw = self.request("GET", "/api/library/ps-plus?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        cat_enriched = json.loads(raw)
+        self.assertEqual(cat_enriched["languageSync"]["cached"], 3)
+        by_cid = {g["conceptId"]: g for g in cat_enriched["monthly"] + cat_enriched["catalog"]}
+        self.assertEqual(by_cid["217012"]["languages"]["badge"], "简/繁中")
+
+        # 4. US locale sync returns region-specific languages (DBXV2 has no Chinese on US store)
+        st, _, _ = self.request("GET", "/api/library/ps-plus?locale=en-us", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.app.library.ps_plus.sync_languages("en-us", blocking=True)
+        st, _, raw = self.request("GET", "/api/library/ps-plus/languages?locale=en-us", cookie=cookie)
+        us_snap = json.loads(raw)
+        self.assertEqual(us_snap["languages"]["217012"]["badge"], "无中文")
+        self.assertFalse(us_snap["languages"]["217012"]["hasChinese"])
+
+        # 5. Seed 3 personal PS5 library games testing Tier 1 (titleId cache), Tier 3 (conceptId), Tier 4 (Chihiro)
+        self.app.library.db.upsert_synced_games(
+            [
+                {
+                    "id": "ps5:PPSA08585_00",
+                    "platform": "ps5",
+                    "source": "psn",
+                    "external_id": "PPSA08585_00",
+                    "title": "七龙珠 异战2",
+                    "sub_platform": "PS5",
+                    "ownership": "digital",
+                    "playtime_minutes": 180,
+                    "last_played_at": 1760000000000,
+                },
+                {
+                    "id": "ps5:PPSA12345_00",
+                    "platform": "ps5",
+                    "source": "psn",
+                    "external_id": "PPSA12345_00",
+                    "psn_concept_id": "999001",
+                    "title": "Concept Direct Game",
+                    "sub_platform": "PS5",
+                    "ownership": "digital",
+                    "playtime_minutes": 60,
+                    "last_played_at": 1759000000000,
+                },
+            ]
+        )
+        # Manual physical PS5 disc resolved via Chihiro search (filters out DLC add-on)
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/games",
+            {"platform": "ps5", "title": "圣兽之王", "ownership": "physical", "psLocale": "zh-hans-hk"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 201)
+        uo_id = json.loads(raw)["game"]["id"]
+
+        # Quick-add from PS Plus carrying psnConceptId & psnProductId immediately gets cached languages
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/games",
+            {
+                "platform": "ps5",
+                "title": "女神异闻录5 皇家版",
+                "ownership": "subscription",
+                "psnConceptId": "10004499",
+                "psnProductId": "HP0177-PPSA05109_00-P5R0000000000000",
+                "psLocale": "zh-hans-hk",
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(st, 201)
+        quick_p5r = json.loads(raw)["game"]
+        self.assertEqual(quick_p5r["languages"]["badge"], "繁体中文")
+        self.assertEqual(quick_p5r["languages"]["voiceBadge"], "中配")
+
+        # Library snapshot reuses Tier-1 titleId cache for DBXV2 immediately with zero network
+        calls_before_lib = len(self.http_calls)
+        st, _, raw = self.request("GET", "/api/library?includeHidden=1&psLocale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(len(self.http_calls), calls_before_lib)
+        lib_snap = json.loads(raw)
+        games_by_id = {g["id"]: g for g in lib_snap["games"]}
+        self.assertEqual(games_by_id["ps5:PPSA08585_00"]["languages"]["badge"], "简/繁中")
+        self.assertIsNone(games_by_id["ps5:PPSA12345_00"]["languages"])
+        self.assertIsNone(games_by_id[uo_id]["languages"])
+
+        # Blocking on-demand sync for the remaining two games (conceptId + Chihiro search)
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/ps-languages/sync",
+            {"locale": "zh-hans-hk", "gameIds": ["ps5:PPSA12345_00", uo_id], "wait": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        sync_res = json.loads(raw)
+        self.assertEqual(sync_res["languages"]["ps5:PPSA12345_00"]["badge"], "简体中文")
+        self.assertEqual(sync_res["languages"]["ps5:PPSA12345_00"]["voiceBadge"], "中配")
+        self.assertEqual(sync_res["languages"][uo_id]["badge"], "简/繁中")
+        self.assertEqual(sync_res["languages"][uo_id]["productId"], "HP0177-PPSA09894_00-UNICORNOVERLORD0")
+
+        # Detail API returns cached languages for personal PS5 game
+        st, _, raw = self.request(
+            "GET", f"/api/library/games/{urllib.parse.quote(uo_id, safe='')}/detail?psLocale=zh-hans-hk", cookie=cookie
+        )
+        self.assertEqual(st, 200)
+        detail = json.loads(raw)
+        self.assertEqual(detail["game"]["languages"]["badge"], "简/繁中")
+        self.assertIn("简体中文", detail["game"]["languages"]["screenLabels"])
+
+        # 6. Regression P1-5: Synced PSN game with titleId PPSA09894 must skip Add-On DLC sharing same titleId
+        self.app.library.db.upsert_synced_games(
+            [
+                {
+                    "id": "ps5:PPSA09894_00",
+                    "platform": "ps5",
+                    "source": "psn",
+                    "external_id": "PPSA09894_00",
+                    "title": "圣兽之王",
+                    "sub_platform": "PS5",
+                    "ownership": "digital",
+                    "playtime_minutes": 300,
+                    "last_played_at": 1760000000000,
+                }
+            ]
+        )
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/ps-languages/sync",
+            {"locale": "zh-hans-hk", "gameIds": ["ps5:PPSA09894_00"], "force": True, "wait": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        uo_sync = json.loads(raw)["languages"]["ps5:PPSA09894_00"]
+        self.assertEqual(uo_sync["productId"], "HP0177-PPSA09894_00-UNICORNOVERLORD0")
+        self.assertEqual(uo_sync["badge"], "简/繁中")
+
+        # 7. Regression P1-1: Force refresh encountering 429/503 transient outage preserves existing valid cache
+        self.transient_gql_pids.add("HP0700-PPSA08585_00-DRAGONBALLXV2002")
+        self.app.library.ps_plus.sync_languages("zh-hans-hk", force=True, blocking=True)
+        self.transient_gql_pids.clear()
+        st, _, raw = self.request("GET", "/api/library/ps-plus/languages?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(st, 200)
+        preserved = json.loads(raw)["languages"]["217012"]
+        self.assertEqual(preserved["badge"], "简/繁中")
+
+        # 8. Regression P1-2: Switching same-titleId game (PPSA05109) to en-us stays isolated from zh-hans-hk
+        self.app.library.db.upsert_synced_games(
+            [
+                {
+                    "id": "ps5:PPSA05109_00",
+                    "platform": "ps5",
+                    "source": "psn",
+                    "external_id": "PPSA05109_00",
+                    "title": "Persona 5 Royal",
+                    "sub_platform": "PS5",
+                    "ownership": "digital",
+                    "playtime_minutes": 100,
+                    "last_played_at": 1760000000000,
+                }
+            ]
+        )
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/ps-languages/sync",
+            {"locale": "zh-hans-hk", "gameIds": ["ps5:PPSA05109_00"], "wait": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["languages"]["ps5:PPSA05109_00"]["badge"], "繁体中文")
+        st, _, raw = self.request(
+            "POST",
+            "/api/library/ps-languages/sync",
+            {"locale": "en-us", "gameIds": ["ps5:PPSA05109_00"], "wait": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        us_p5r = json.loads(raw)["languages"]["ps5:PPSA05109_00"]
+        self.assertEqual(us_p5r["locale"], "en-us")
+        self.assertEqual(us_p5r["badge"], "无中文")
+        # Confirm zh-hans-hk cache was not overwritten by en-us
+        st, _, raw = self.request("GET", "/api/library/ps-languages?locale=zh-hans-hk", cookie=cookie)
+        self.assertEqual(json.loads(raw)["languages"]["ps5:PPSA05109_00"]["badge"], "繁体中文")
+
+        # 9. Regression P0-1: Concurrent non-blocking POST /api/library/ps-languages/sync must NOT deadlock
+        self.slow_gql_delay = 0.25
+        try:
+            st1, _, raw1 = self.request(
+                "POST",
+                "/api/library/ps-languages/sync",
+                {"locale": "zh-hans-hk", "force": True},
+                cookie=cookie,
+            )
+            self.assertEqual(st1, 200)
+            res1 = json.loads(raw1)
+            self.assertTrue(res1["running"])
+            self.assertTrue(res1["started"])
+
+            st2, _, raw2 = self.request(
+                "POST",
+                "/api/library/ps-languages/sync",
+                {"locale": "zh-hans-hk", "force": True},
+                cookie=cookie,
+            )
+            self.assertEqual(st2, 200)
+            res2 = json.loads(raw2)
+            self.assertTrue(res2["running"])
+            self.assertFalse(res2["started"])
+        finally:
+            self.slow_gql_delay = 0.0
+            for _ in range(50):
+                st_p, _, raw_p = self.request("GET", "/api/library/ps-languages?locale=zh-hans-hk", cookie=cookie)
+                if st_p == 200 and not json.loads(raw_p)["running"]:
+                    break
+                time.sleep(0.05)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

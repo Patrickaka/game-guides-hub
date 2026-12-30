@@ -738,6 +738,39 @@ class LibraryDB:
                     payload_json TEXT NOT NULL,
                     fetched_at INTEGER NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS ps_store_language_cache (
+                    locale TEXT NOT NULL,
+                    product_id TEXT NOT NULL,
+                    concept_id TEXT NOT NULL DEFAULT '',
+                    title_id TEXT NOT NULL DEFAULT '',
+                    screen_json TEXT NOT NULL DEFAULT '[]',
+                    spoken_json TEXT NOT NULL DEFAULT '[]',
+                    source TEXT NOT NULL DEFAULT '',
+                    fetched_at INTEGER NOT NULL,
+                    PRIMARY KEY (locale, product_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_ps_lang_locale_title
+                    ON ps_store_language_cache (locale, title_id);
+                CREATE INDEX IF NOT EXISTS idx_ps_lang_title
+                    ON ps_store_language_cache (title_id);
+                CREATE INDEX IF NOT EXISTS idx_ps_lang_locale_concept
+                    ON ps_store_language_cache (locale, concept_id);
+
+                CREATE TABLE IF NOT EXISTS library_game_languages (
+                    game_id TEXT NOT NULL,
+                    locale TEXT NOT NULL,
+                    product_id TEXT NOT NULL DEFAULT '',
+                    concept_id TEXT NOT NULL DEFAULT '',
+                    title_id TEXT NOT NULL DEFAULT '',
+                    screen_json TEXT NOT NULL DEFAULT '[]',
+                    spoken_json TEXT NOT NULL DEFAULT '[]',
+                    source TEXT NOT NULL DEFAULT '',
+                    fetched_at INTEGER NOT NULL,
+                    PRIMARY KEY (game_id, locale)
+                );
+                CREATE INDEX IF NOT EXISTS idx_lib_game_lang_locale
+                    ON library_game_languages (locale);
                 """
             )
             # Safe additive column migrations for existing DBs
@@ -746,6 +779,10 @@ class LibraryDB:
                 conn.execute("ALTER TABLE library_games ADD COLUMN alt_title TEXT NOT NULL DEFAULT ''")
             if "powerpyx_url" not in cols:
                 conn.execute("ALTER TABLE library_games ADD COLUMN powerpyx_url TEXT NOT NULL DEFAULT ''")
+            if "psn_concept_id" not in cols:
+                conn.execute("ALTER TABLE library_games ADD COLUMN psn_concept_id TEXT NOT NULL DEFAULT ''")
+            if "psn_product_id" not in cols:
+                conn.execute("ALTER TABLE library_games ADD COLUMN psn_product_id TEXT NOT NULL DEFAULT ''")
             for provider in PLATFORMS:
                 conn.execute(
                     """
@@ -785,6 +822,8 @@ class LibraryDB:
             "title": row["title"],
             "altTitle": row["alt_title"] if "alt_title" in row.keys() else "",
             "powerpyxUrl": row["powerpyx_url"] if "powerpyx_url" in row.keys() else "",
+            "psnConceptId": row["psn_concept_id"] if "psn_concept_id" in row.keys() else "",
+            "psnProductId": row["psn_product_id"] if "psn_product_id" in row.keys() else "",
             "subPlatform": row["sub_platform"],
             "ownership": row["ownership"],
             "status": row["status"],
@@ -940,6 +979,230 @@ class LibraryDB:
                     continue
             return out
 
+    @staticmethod
+    def _decode_lang_row(row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            screen = json.loads(row["screen_json"] or "[]")
+            if not isinstance(screen, list):
+                screen = []
+        except Exception:
+            screen = []
+        try:
+            spoken = json.loads(row["spoken_json"] or "[]")
+            if not isinstance(spoken, list):
+                spoken = []
+        except Exception:
+            spoken = []
+        return {
+            "locale": row["locale"],
+            "productId": row["product_id"] or "",
+            "conceptId": row["concept_id"] or "",
+            "titleId": row["title_id"] or "",
+            "screen": screen,
+            "spoken": spoken,
+            "source": row["source"] or "",
+            "fetchedAt": int(row["fetched_at"] or 0),
+        }
+
+    def get_ps_store_languages_by_locale(
+        self, locale: str
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        """Returns (by_product_id, by_concept_id) cached store languages for a locale."""
+        by_pid: dict[str, dict[str, Any]] = {}
+        by_cid: dict[str, dict[str, Any]] = {}
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT locale, product_id, concept_id, title_id, screen_json, spoken_json, source, fetched_at
+                FROM ps_store_language_cache
+                WHERE locale = ?
+                ORDER BY CASE WHEN screen_json != '[]' OR spoken_json != '[]' THEN 0 ELSE 1 END, fetched_at DESC
+                """,
+                (locale,),
+            ).fetchall()
+            for r in rows:
+                item = self._decode_lang_row(r)
+                pid = item["productId"]
+                cid = item["conceptId"]
+                if pid and pid not in by_pid:
+                    by_pid[pid] = item
+                if cid and cid not in by_cid:
+                    by_cid[cid] = item
+        return by_pid, by_cid
+
+    def get_ps_store_languages_by_title_ids(
+        self, title_ids: list[str], preferred_locale: str
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        """Returns (matching_preferred_locale_by_tid, any_locale_by_tid) for exact titleId reuse."""
+        clean_tids = sorted({str(t).strip().upper() for t in title_ids if t})
+        if not clean_tids:
+            return {}, {}
+        by_local: dict[str, dict[str, Any]] = {}
+        by_any: dict[str, dict[str, Any]] = {}
+        with self._lock, self._connect() as conn:
+            for start in range(0, len(clean_tids), 200):
+                chunk = clean_tids[start : start + 200]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"""
+                    SELECT locale, product_id, concept_id, title_id, screen_json, spoken_json, source, fetched_at
+                    FROM ps_store_language_cache
+                    WHERE title_id IN ({placeholders})
+                    ORDER BY CASE WHEN screen_json != '[]' OR spoken_json != '[]' THEN 0 ELSE 1 END, fetched_at DESC
+                    """,
+                    chunk,
+                ).fetchall()
+                for r in rows:
+                    item = self._decode_lang_row(r)
+                    tid = item["titleId"].upper()
+                    if not tid:
+                        continue
+                    if item["locale"] == preferred_locale and tid not in by_local:
+                        by_local[tid] = item
+                    if tid not in by_any:
+                        by_any[tid] = item
+        return by_local, by_any
+
+    def upsert_ps_store_languages(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        ts = now_ms()
+        params = []
+        for r in rows:
+            loc = str(r.get("locale") or "").strip()
+            pid = str(r.get("productId") or "").strip()
+            if not loc or not pid:
+                continue
+            params.append(
+                (
+                    loc,
+                    pid,
+                    str(r.get("conceptId") or "").strip(),
+                    str(r.get("titleId") or "").strip().upper(),
+                    json.dumps(r.get("screen") or [], ensure_ascii=False),
+                    json.dumps(r.get("spoken") or [], ensure_ascii=False),
+                    str(r.get("source") or "").strip()[:32],
+                    int(r.get("fetchedAt") or ts),
+                )
+            )
+        if not params:
+            return
+        with self._lock, self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO ps_store_language_cache (
+                    locale, product_id, concept_id, title_id, screen_json, spoken_json, source, fetched_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(locale, product_id) DO UPDATE SET
+                    concept_id = CASE WHEN excluded.concept_id != '' THEN excluded.concept_id ELSE ps_store_language_cache.concept_id END,
+                    title_id = CASE WHEN excluded.title_id != '' THEN excluded.title_id ELSE ps_store_language_cache.title_id END,
+                    screen_json = CASE
+                        WHEN excluded.screen_json = '[]' AND excluded.spoken_json = '[]'
+                             AND (ps_store_language_cache.screen_json != '[]' OR ps_store_language_cache.spoken_json != '[]')
+                        THEN ps_store_language_cache.screen_json
+                        ELSE excluded.screen_json
+                    END,
+                    spoken_json = CASE
+                        WHEN excluded.screen_json = '[]' AND excluded.spoken_json = '[]'
+                             AND (ps_store_language_cache.screen_json != '[]' OR ps_store_language_cache.spoken_json != '[]')
+                        THEN ps_store_language_cache.spoken_json
+                        ELSE excluded.spoken_json
+                    END,
+                    source = CASE
+                        WHEN excluded.screen_json = '[]' AND excluded.spoken_json = '[]'
+                             AND (ps_store_language_cache.screen_json != '[]' OR ps_store_language_cache.spoken_json != '[]')
+                        THEN ps_store_language_cache.source
+                        ELSE excluded.source
+                    END,
+                    fetched_at = CASE
+                        WHEN excluded.screen_json = '[]' AND excluded.spoken_json = '[]'
+                             AND (ps_store_language_cache.screen_json != '[]' OR ps_store_language_cache.spoken_json != '[]')
+                        THEN ps_store_language_cache.fetched_at
+                        ELSE excluded.fetched_at
+                    END
+                """,
+                params,
+            )
+
+    def get_library_game_languages(self, locale: str) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT game_id, locale, product_id, concept_id, title_id, screen_json, spoken_json, source, fetched_at
+                FROM library_game_languages
+                WHERE locale = ?
+                """,
+                (locale,),
+            ).fetchall()
+            for r in rows:
+                item = self._decode_lang_row(r)
+                out[str(r["game_id"])] = item
+        return out
+
+    def upsert_library_game_languages(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        ts = now_ms()
+        params = []
+        for r in rows:
+            gid = str(r.get("gameId") or "").strip()
+            loc = str(r.get("locale") or "").strip()
+            if not gid or not loc or not SAFE_LIB_ID_RE.match(gid):
+                continue
+            params.append(
+                (
+                    gid,
+                    loc,
+                    str(r.get("productId") or "").strip(),
+                    str(r.get("conceptId") or "").strip(),
+                    str(r.get("titleId") or "").strip().upper(),
+                    json.dumps(r.get("screen") or [], ensure_ascii=False),
+                    json.dumps(r.get("spoken") or [], ensure_ascii=False),
+                    str(r.get("source") or "").strip()[:32],
+                    int(r.get("fetchedAt") or ts),
+                )
+            )
+        if not params:
+            return
+        with self._lock, self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO library_game_languages (
+                    game_id, locale, product_id, concept_id, title_id, screen_json, spoken_json, source, fetched_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(game_id, locale) DO UPDATE SET
+                    product_id = CASE WHEN excluded.product_id != '' THEN excluded.product_id ELSE library_game_languages.product_id END,
+                    concept_id = CASE WHEN excluded.concept_id != '' THEN excluded.concept_id ELSE library_game_languages.concept_id END,
+                    title_id = CASE WHEN excluded.title_id != '' THEN excluded.title_id ELSE library_game_languages.title_id END,
+                    screen_json = CASE
+                        WHEN excluded.screen_json = '[]' AND excluded.spoken_json = '[]'
+                             AND (library_game_languages.screen_json != '[]' OR library_game_languages.spoken_json != '[]')
+                        THEN library_game_languages.screen_json
+                        ELSE excluded.screen_json
+                    END,
+                    spoken_json = CASE
+                        WHEN excluded.screen_json = '[]' AND excluded.spoken_json = '[]'
+                             AND (library_game_languages.screen_json != '[]' OR library_game_languages.spoken_json != '[]')
+                        THEN library_game_languages.spoken_json
+                        ELSE excluded.spoken_json
+                    END,
+                    source = CASE
+                        WHEN excluded.screen_json = '[]' AND excluded.spoken_json = '[]'
+                             AND (library_game_languages.screen_json != '[]' OR library_game_languages.spoken_json != '[]')
+                        THEN library_game_languages.source
+                        ELSE excluded.source
+                    END,
+                    fetched_at = CASE
+                        WHEN excluded.screen_json = '[]' AND excluded.spoken_json = '[]'
+                             AND (library_game_languages.screen_json != '[]' OR library_game_languages.spoken_json != '[]')
+                        THEN library_game_languages.fetched_at
+                        ELSE excluded.fetched_at
+                    END
+                """,
+                params,
+            )
+
     def merge_duplicate_games(self, pairs: list[tuple[str, str]]) -> int:
         """Merges stale duplicate rows (old_id -> canonical_id), preserving user edits, then removes old_id."""
         if not pairs:
@@ -1021,6 +1284,7 @@ class LibraryDB:
                 conn.execute("DELETE FROM library_games WHERE id = ?", (old_id,))
                 conn.execute("DELETE FROM library_game_awards WHERE game_id = ?", (old_id,))
                 conn.execute("DELETE FROM library_game_dossier WHERE game_id = ?", (old_id,))
+                conn.execute("DELETE FROM library_game_languages WHERE game_id = ?", (old_id,))
                 merged += 1
         return merged
 
@@ -1274,6 +1538,10 @@ class LibraryDB:
         if guide_id and not SAFE_GUIDE_SLUG_RE.match(guide_id):
             raise ValueError("invalid guideId")
         notes = str(payload.get("notes") or "").strip()[:1000]
+        raw_cid = str(payload.get("psnConceptId") or "").strip()
+        psn_concept_id = raw_cid if re.fullmatch(r"[0-9]{1,20}", raw_cid) else ""
+        raw_pid = str(payload.get("psnProductId") or "").strip()
+        psn_product_id = raw_pid[:80] if re.fullmatch(r"[A-Za-z0-9_-]{8,80}", raw_pid) else ""
 
         ts = now_ms()
         item_id = f"manual:{platform}:{secrets.token_hex(6)}"
@@ -1284,8 +1552,8 @@ class LibraryDB:
                     id, platform, source, external_id, title, sub_platform, ownership,
                     status, playtime_minutes, last_played_at, cover_url,
                     achievements_earned, achievements_total, trophy_progress, trophies_json,
-                    guide_id, notes, manual_overrides, hidden, created_at, updated_at, synced_at
-                ) VALUES (?, ?, 'manual', '', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, '', ?, ?, '{}', 0, ?, ?, 0)
+                    guide_id, notes, psn_concept_id, psn_product_id, manual_overrides, hidden, created_at, updated_at, synced_at
+                ) VALUES (?, ?, 'manual', '', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, '', ?, ?, ?, ?, '{}', 0, ?, ?, 0)
                 """,
                 (
                     item_id,
@@ -1299,6 +1567,8 @@ class LibraryDB:
                     cover_url,
                     guide_id,
                     notes,
+                    psn_concept_id,
+                    psn_product_id,
                     ts,
                     ts,
                 ),
@@ -1480,6 +1750,11 @@ class LibraryDB:
             )
             if dossier_dirty:
                 conn.execute("DELETE FROM library_game_dossier WHERE game_id = ?", (item_id,))
+            if platform == "ps5" and (title != row["title"] or alt_title != (row["alt_title"] if "alt_title" in row.keys() else "")):
+                conn.execute(
+                    "DELETE FROM library_game_languages WHERE game_id = ? AND screen_json = '[]' AND spoken_json = '[]'",
+                    (item_id,),
+                )
             updated = conn.execute("SELECT * FROM library_games WHERE id = ?", (item_id,)).fetchone()
             return self._row_to_dict(updated)
 
@@ -1493,6 +1768,7 @@ class LibraryDB:
                 return False, "not_found"
             if row["source"] == "manual" or hard:
                 conn.execute("DELETE FROM library_games WHERE id = ?", (item_id,))
+                conn.execute("DELETE FROM library_game_languages WHERE game_id = ?", (item_id,))
                 return True, "deleted"
             conn.execute(
                 "UPDATE library_games SET hidden = 1, updated_at = ? WHERE id = ?",
@@ -1534,6 +1810,10 @@ class LibraryDB:
                     if isinstance(rec.get("trophies"), dict)
                     else ""
                 )
+                raw_cid = str(rec.get("psn_concept_id") or "").strip()
+                rec_psn_cid = raw_cid if re.fullmatch(r"[0-9]{1,20}", raw_cid) else ""
+                raw_pid = str(rec.get("psn_product_id") or "").strip()
+                rec_psn_pid = raw_pid[:80] if re.fullmatch(r"[A-Za-z0-9_-]{8,80}", raw_pid) else ""
 
                 if existing is None:
                     # Smart initial status inference for freshly synced titles
@@ -1552,8 +1832,8 @@ class LibraryDB:
                             id, platform, source, external_id, title, alt_title, sub_platform, ownership,
                             status, playtime_minutes, last_played_at, cover_url,
                             achievements_earned, achievements_total, trophy_progress, trophies_json,
-                            guide_id, notes, manual_overrides, hidden, created_at, updated_at, synced_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '{}', 0, ?, ?, ?)
+                            guide_id, notes, psn_concept_id, psn_product_id, manual_overrides, hidden, created_at, updated_at, synced_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, '{}', 0, ?, ?, ?)
                         """,
                         (
                             item_id,
@@ -1572,6 +1852,8 @@ class LibraryDB:
                             rec_ach_total,
                             rec_trophy_prog,
                             rec_trophies_json,
+                            rec_psn_cid,
+                            rec_psn_pid,
                             ts,
                             ts,
                             ts,
@@ -1623,6 +1905,10 @@ class LibraryDB:
                 ach_total = rec_ach_total if rec_ach_total is not None else existing["achievements_total"]
                 trophy_prog = rec_trophy_prog if rec_trophy_prog is not None else existing["trophy_progress"]
                 trophies_json = rec_trophies_json if rec_trophies_json else existing["trophies_json"]
+                existing_psn_cid = existing["psn_concept_id"] if "psn_concept_id" in existing.keys() else ""
+                existing_psn_pid = existing["psn_product_id"] if "psn_product_id" in existing.keys() else ""
+                psn_cid = rec_psn_cid or existing_psn_cid
+                psn_pid = rec_psn_pid or existing_psn_pid
 
                 conn.execute(
                     """
@@ -1638,6 +1924,8 @@ class LibraryDB:
                         achievements_total = ?,
                         trophy_progress = ?,
                         trophies_json = ?,
+                        psn_concept_id = ?,
+                        psn_product_id = ?,
                         updated_at = ?,
                         synced_at = ?
                     WHERE id = ?
@@ -1654,6 +1942,8 @@ class LibraryDB:
                         ach_total,
                         trophy_prog,
                         trophies_json,
+                        psn_cid,
+                        psn_pid,
                         ts,
                         ts,
                         item_id,
@@ -2556,6 +2846,11 @@ class PSNSyncClient:
 
             orig_en_name = str(g.get("name") or "").strip()
             alt_title = orig_en_name if (orig_en_name and not CJK_RE.search(orig_en_name) and orig_en_name != display_name) else ""
+            concept_obj = g.get("concept") if isinstance(g.get("concept"), dict) else {}
+            raw_cid = concept_obj.get("conceptId") if concept_obj.get("conceptId") is not None else concept_obj.get("id")
+            psn_concept_id = str(raw_cid).strip() if raw_cid is not None else ""
+            if not re.fullmatch(r"[0-9]{1,20}", psn_concept_id):
+                psn_concept_id = ""
             records.append(
                 {
                     "id": f"ps5:{title_id}",
@@ -2564,6 +2859,7 @@ class PSNSyncClient:
                     "external_id": title_id,
                     "title": display_name,
                     "alt_title": alt_title,
+                    "psn_concept_id": psn_concept_id,
                     "sub_platform": sub_plat,
                     "ownership": "digital",
                     "playtime_minutes": playtime_min,
@@ -3674,6 +3970,18 @@ class LibrarySyncManager:
             http_req=http_req,
             enforce_public_ip=(http_req is default_http_request),
         )
+        self._provider_locks = {p: threading.Lock() for p in PLATFORMS}
+        self._stop_event = threading.Event()
+        self._scheduler_thread: threading.Thread | None = None
+        try:
+            from ps_store_languages import PSStoreLanguageService
+        except ImportError:
+            from server.ps_store_languages import PSStoreLanguageService
+        self.ps_languages = PSStoreLanguageService(
+            db=self.db,
+            http_req=http_req,
+            stop_event=self._stop_event,
+        )
         try:
             from ps_plus_catalog import PSPlusCatalogService
         except ImportError:
@@ -3683,6 +3991,7 @@ class LibrarySyncManager:
             cover_cache=self.ps_plus_covers,
             http_req=http_req,
             guides_provider=guides_provider,
+            lang_service=self.ps_languages,
         )
         try:
             from library_dossier import AITranslator, PowerPyxClient, SteamStoreDossierClient
@@ -3691,9 +4000,6 @@ class LibrarySyncManager:
         self.powerpyx = PowerPyxClient(http_req=http_req)
         self.steam_store = SteamStoreDossierClient(http_req=http_req)
         self.translator = AITranslator(http_req=http_req)
-        self._provider_locks = {p: threading.Lock() for p in PLATFORMS}
-        self._stop_event = threading.Event()
-        self._scheduler_thread: threading.Thread | None = None
         if start_scheduler:
             self.start_scheduler()
 
@@ -4052,8 +4358,18 @@ class LibrarySyncManager:
             "message": msg,
         }
 
-    def get_library_snapshot(self, include_hidden: bool = True) -> dict[str, Any]:
+    def get_library_snapshot(
+        self,
+        include_hidden: bool = True,
+        ps_locale: str | None = None,
+        include_languages: bool = True,
+    ) -> dict[str, Any]:
         games = self.db.list_games(include_hidden=include_hidden)
+        ps_lang_sync = (
+            self.ps_languages.attach_library_languages(games, locale=ps_locale)
+            if include_languages
+            else None
+        )
         visible = [g for g in games if not g["hidden"]]
         by_platform = {p: 0 for p in PLATFORMS}
         by_status = {s: 0 for s in STATUSES}
@@ -4069,6 +4385,7 @@ class LibrarySyncManager:
             "games": games,
             "syncState": self.db.get_sync_state(),
             "config": self.config_store.public_summary(),
+            "psLanguageSync": ps_lang_sync,
             "stats": {
                 "total": len(visible),
                 "hidden": len(games) - len(visible),
@@ -4079,6 +4396,27 @@ class LibrarySyncManager:
             },
             "serverTime": now_ms(),
         }
+
+    def get_ps_library_languages(self, locale: str | None = None) -> dict[str, Any]:
+        games = self.db.list_games(include_hidden=True)
+        return self.ps_languages.get_library_languages_snapshot(games, locale=locale)
+
+    def sync_ps_library_languages(
+        self,
+        locale: str | None = None,
+        *,
+        game_ids: list[str] | None = None,
+        force: bool = False,
+        blocking: bool = False,
+    ) -> dict[str, Any]:
+        games = self.db.list_games(include_hidden=True)
+        return self.ps_languages.sync_library_languages(
+            games,
+            locale=locale,
+            game_ids=game_ids,
+            force=force,
+            blocking=blocking,
+        )
 
     @staticmethod
     def _attach_award_icon_urls(game_id: str, awards: dict[str, Any]) -> dict[str, Any]:
@@ -4114,11 +4452,17 @@ class LibrarySyncManager:
         return self.award_icons.get_by_url(key, target_url, max_width=96)
 
     def get_game_detail(
-        self, item_id: str, force_refresh: bool = False, force_translate: bool = False
+        self,
+        item_id: str,
+        force_refresh: bool = False,
+        force_translate: bool = False,
+        ps_locale: str | None = None,
     ) -> dict[str, Any] | None:
         game = self.db.get_game(item_id)
         if not game:
             return None
+        if game.get("platform") == "ps5":
+            self.ps_languages.attach_library_languages([game], locale=ps_locale)
 
         platform = game["platform"]
         source = game["source"]
@@ -4220,6 +4564,8 @@ class LibrarySyncManager:
             ts = self.db.save_cached_awards(item_id, payload["kind"], payload)
             payload["fetchedAt"] = ts
             refreshed_game = self.db.get_game(item_id) or game
+            if refreshed_game.get("platform") == "ps5":
+                self.ps_languages.attach_library_languages([refreshed_game], locale=ps_locale)
             return {"game": refreshed_game, "awards": _finalize_awards(payload, False)}
         except SyncError as e:
             if cached:

@@ -1136,7 +1136,7 @@ def make_handler(app: GuideApp):
                             "lastUpdated": p.get("lastUpdated", 0),
                         }
                     )
-                lib_snap = app.library.get_library_snapshot(include_hidden=False)
+                lib_snap = app.library.get_library_snapshot(include_hidden=False, include_languages=False)
                 self._send_json(
                     200,
                     {
@@ -1186,7 +1186,18 @@ def make_handler(app: GuideApp):
 
             if path == "/api/library":
                 include_hidden = qs.get("includeHidden", ["1"])[0] != "0"
-                self._send_json(200, app.library.get_library_snapshot(include_hidden=include_hidden))
+                ps_locale = qs.get("psLocale", [None])[0]
+                self._send_json(
+                    200,
+                    app.library.get_library_snapshot(
+                        include_hidden=include_hidden, ps_locale=ps_locale
+                    ),
+                )
+                return
+
+            if path == "/api/library/ps-languages":
+                locale = qs.get("locale", [None])[0]
+                self._send_json(200, app.library.get_ps_library_languages(locale=locale))
                 return
 
             if path == "/api/library/config":
@@ -1210,12 +1221,21 @@ def make_handler(app: GuideApp):
                 self._send_json(200, data)
                 return
 
+            if path == "/api/library/ps-plus/languages":
+                locale = qs.get("locale", [None])[0]
+                self._send_json(200, app.library.ps_plus.get_languages_snapshot(locale=locale))
+                return
+
             m_lib_detail = re.match(r"^/api/library/games/([^/]+)/detail$", path)
             if m_lib_detail:
                 force_refresh = qs.get("refresh", ["0"])[0] == "1"
                 force_translate = qs.get("translate", ["0"])[0] == "1"
+                ps_locale = qs.get("psLocale", [None])[0]
                 detail = app.library.get_game_detail(
-                    m_lib_detail.group(1), force_refresh=force_refresh, force_translate=force_translate
+                    m_lib_detail.group(1),
+                    force_refresh=force_refresh,
+                    force_translate=force_translate,
+                    ps_locale=ps_locale,
                 )
                 if not detail:
                     self._send_json(404, {"error": "library_game_not_found"})
@@ -1461,13 +1481,14 @@ def make_handler(app: GuideApp):
                     if not providers:
                         self._send_json(400, {"error": "invalid_providers"})
                         return
+                ps_locale = body.get("psLocale") if isinstance(body.get("psLocale"), str) else None
                 results = app.library.sync_providers(providers)
                 self._send_json(
                     200,
                     {
                         "ok": True,
                         "results": results,
-                        "snapshot": app.library.get_library_snapshot(include_hidden=True),
+                        "snapshot": app.library.get_library_snapshot(include_hidden=True, ps_locale=ps_locale),
                     },
                 )
                 return
@@ -1476,13 +1497,14 @@ def make_handler(app: GuideApp):
                 body = self._read_json_body() or {}
                 raw_use_ai = body.get("useAi")
                 use_ai = raw_use_ai if isinstance(raw_use_ai, bool) else None
+                ps_locale = body.get("psLocale") if isinstance(body.get("psLocale"), str) else None
                 result = app.library.auto_match_guides(use_ai=use_ai)
                 self._send_json(
                     200,
                     {
                         "ok": True,
                         "result": result,
-                        "snapshot": app.library.get_library_snapshot(include_hidden=True),
+                        "snapshot": app.library.get_library_snapshot(include_hidden=True, ps_locale=ps_locale),
                     },
                 )
                 return
@@ -1491,6 +1513,7 @@ def make_handler(app: GuideApp):
                 body = self._read_json_body() or {}
                 platform = str(body.get("platform") or "all").strip().lower()
                 force = bool(body.get("force", False))
+                ps_locale = body.get("psLocale") if isinstance(body.get("psLocale"), str) else None
                 try:
                     limit = int(body.get("limit") or 70)
                 except (TypeError, ValueError):
@@ -1507,7 +1530,7 @@ def make_handler(app: GuideApp):
                     {
                         "ok": True,
                         "result": result,
-                        "snapshot": app.library.get_library_snapshot(include_hidden=True),
+                        "snapshot": app.library.get_library_snapshot(include_hidden=True, ps_locale=ps_locale),
                     },
                 )
                 return
@@ -1517,6 +1540,7 @@ def make_handler(app: GuideApp):
                 if not body:
                     self._send_json(400, {"error": "invalid_json"})
                     return
+                ps_locale = body.get("psLocale") if isinstance(body.get("psLocale"), str) else None
                 payload = body.get("payload")
                 if payload is None and isinstance(body.get("rawText"), str):
                     try:
@@ -1536,9 +1560,33 @@ def make_handler(app: GuideApp):
                     {
                         "ok": True,
                         "result": result,
-                        "snapshot": app.library.get_library_snapshot(include_hidden=True),
+                        "snapshot": app.library.get_library_snapshot(include_hidden=True, ps_locale=ps_locale),
                     },
                 )
+                return
+
+            if path == "/api/library/ps-plus/languages/sync":
+                body = self._read_json_body() or {}
+                locale = body.get("locale") if isinstance(body.get("locale"), str) else None
+                force = bool(body.get("force", False))
+                res = app.library.ps_plus.sync_languages(locale=locale, force=force, blocking=False)
+                self._send_json(200, {"ok": True, **res})
+                return
+
+            if path == "/api/library/ps-languages/sync":
+                body = self._read_json_body() or {}
+                locale = body.get("locale") if isinstance(body.get("locale"), str) else None
+                force = bool(body.get("force", False))
+                raw_ids = body.get("gameIds")
+                game_ids = None
+                if isinstance(raw_ids, list):
+                    game_ids = [str(x).strip() for x in raw_ids if isinstance(x, str) and x.strip()][:50]
+                # Allow blocking wait strictly for small on-demand detail page refreshes (<=3 games)
+                wait = bool(body.get("wait", False)) and bool(game_ids) and len(game_ids) <= 3
+                res = app.library.sync_ps_library_languages(
+                    locale=locale, game_ids=game_ids, force=force, blocking=wait
+                )
+                self._send_json(200, {"ok": True, **res})
                 return
 
             if path == "/api/library/games":
@@ -1561,6 +1609,9 @@ def make_handler(app: GuideApp):
                         created = app.library.db.get_game(created["id"]) or created
                     except Exception:
                         pass
+                if created.get("platform") == "ps5":
+                    ps_locale = body.get("psLocale") if isinstance(body.get("psLocale"), str) else None
+                    app.library.ps_languages.attach_library_languages([created], locale=ps_locale)
                 self._send_json(201, {"ok": True, "game": created})
                 return
 
@@ -1764,6 +1815,9 @@ def make_handler(app: GuideApp):
             if not updated:
                 self._send_json(404, {"error": "library_game_not_found"})
                 return
+            if updated.get("platform") == "ps5":
+                ps_locale = body.get("psLocale") if isinstance(body.get("psLocale"), str) else None
+                app.library.ps_languages.attach_library_languages([updated], locale=ps_locale)
             self._send_json(200, {"ok": True, "game": updated})
 
         def do_PATCH(self) -> None:

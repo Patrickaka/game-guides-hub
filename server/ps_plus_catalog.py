@@ -291,11 +291,13 @@ class PSPlusCatalogService:
         cover_cache: LibraryCoverCache,
         http_req: HttpCallable = default_http_request,
         guides_provider: Callable[[], list[dict[str, Any]]] | None = None,
+        lang_service: Any = None,
     ) -> None:
         self.db = db
         self.cover_cache = cover_cache
         self.http_req = http_req
         self.guides_provider = guides_provider
+        self.lang_service = lang_service
         self._locale_locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
         self._added_lock = threading.Lock()
@@ -672,6 +674,12 @@ class PSPlusCatalogService:
         monthly = [_decorate(g) for g in (payload.get("monthly") or [])]
         catalog = [_decorate(g) for g in (payload.get("catalog") or [])]
 
+        lang_sync = (
+            self.lang_service.attach_ps_plus_languages(locale, monthly, catalog)
+            if self.lang_service is not None
+            else {"locale": locale, "cached": 0, "total": len(catalog), "running": False}
+        )
+
         # Genre counts across catalog
         genre_counts: dict[str, int] = {}
         extra_cnt = 0
@@ -725,6 +733,7 @@ class PSPlusCatalogService:
                 "ownedInCatalog": owned_cnt,
                 "withAddedDate": with_added_cnt,
             },
+            "languageSync": lang_sync,
             "genres": genres_summary,
             "monthly": monthly,
             "catalog": catalog,
@@ -917,6 +926,34 @@ class PSPlusCatalogService:
                 if hit:
                     return hit
         return ""
+
+    def get_languages_snapshot(self, locale: str | None = None) -> dict[str, Any]:
+        loc = sanitize_ps_plus_locale(locale)
+        cached = self.db.get_ps_plus_cache(loc)
+        payload = cached["payload"] if (cached and isinstance(cached.get("payload"), dict)) else {}
+        monthly = list(payload.get("monthly") or [])
+        catalog = list(payload.get("catalog") or [])
+        if self.lang_service is None:
+            return {"locale": loc, "cached": 0, "total": len(catalog), "running": False, "languages": {}}
+        return self.lang_service.get_ps_plus_languages_snapshot(loc, monthly, catalog)
+
+    def sync_languages(
+        self,
+        locale: str | None = None,
+        *,
+        force: bool = False,
+        blocking: bool = False,
+    ) -> dict[str, Any]:
+        loc = sanitize_ps_plus_locale(locale)
+        cached = self.db.get_ps_plus_cache(loc)
+        payload = cached["payload"] if (cached and isinstance(cached.get("payload"), dict)) else {}
+        monthly = list(payload.get("monthly") or [])
+        catalog = list(payload.get("catalog") or [])
+        if self.lang_service is None:
+            return {"locale": loc, "cached": 0, "total": len(catalog), "running": False, "started": False}
+        return self.lang_service.sync_ps_plus_languages(
+            loc, monthly, catalog, force=force, blocking=blocking
+        )
 
     def get_cover(self, concept_id: str, locale: str | None = None) -> tuple[Path | None, str]:
         cid = (concept_id or "").strip()
