@@ -109,6 +109,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertIn("oot-switch2", games_by_id)
         self.assertIn("infinity-nikki", games_by_id)
         self.assertIn("p5r", games_by_id)
+        self.assertIn("p3r", games_by_id)
 
         game = games_by_id["oot-switch2"]
         self.assertEqual([s["id"] for s in game["publishedStages"]], [f"{i:02d}" for i in range(1, 18)])
@@ -146,6 +147,28 @@ class TestGuideServer(unittest.TestCase):
                 self.assertTrue(map_meta.get("hash"))
         self.assertEqual(p5r["cover"]["file"], "cover.webp")
         self.assertTrue(p5r["cover"].get("hash"))
+
+        p3r = games_by_id["p3r"]
+        self.assertEqual(p3r["meta"].get("theme"), "cobalt")
+        self.assertEqual(
+            [s["id"] for s in p3r["publishedStages"]],
+            ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"],
+        )
+        p3r_expected_counts = [30, 17, 13, 12, 10, 11, 11, 12, 11, 19, 6, 7]
+        p3r_expected_maps = [3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+        self.assertEqual(len(p3r["allChecklist"]), sum(p3r_expected_counts))
+        for idx, stage_meta in enumerate(p3r["publishedStages"]):
+            self.assertEqual(len(stage_meta["maps"]), p3r_expected_maps[idx])
+            for map_meta in stage_meta["maps"]:
+                self.assertTrue(map_meta.get("hash"))
+        self.assertEqual(p3r["cover"]["file"], "cover.webp")
+        self.assertTrue(p3r["cover"].get("hash"))
+        p3r_comp = p3r["meta"].get("companion") or {}
+        self.assertGreaterEqual(len(p3r_comp.get("quizzes", [])), 50)
+        self.assertEqual(len(p3r_comp.get("socialLinks", [])), 22)
+        self.assertEqual(len(p3r_comp.get("linkedEpisodes", [])), 6)
+        self.assertEqual(len(p3r_comp.get("tartarusBlocks", [])), 6)
+        self.assertEqual(len(p3r_comp.get("twilightFragments", [])), 17)
 
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
         st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
@@ -195,7 +218,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(raw, b"")
 
         # 5c. Game cover WebP & coverVideo MP4 assets get immutable cache, Range 206 & 304
-        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r)):
+        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r)):
             curl = f"/content/{gid}/assets/{gobj['cover']['file']}?v={gobj['cover']['hash']}"
             st, headers, raw = self.request("GET", curl, cookie=cookie_a)
             self.assertEqual(st, 200)
@@ -471,6 +494,68 @@ class TestGuideServer(unittest.TestCase):
                 st, _, raw = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
                 self.assertEqual(st, 304)
                 self.assertEqual(raw, b"")
+
+        # 6d. Verify all 12 P3R stages & 25 WebP map assets, calendar metadata, immutable cache & ETag/304
+        for sid, expected_count, map_count in (
+            ("01", 30, 3),
+            ("02", 17, 2),
+            ("03", 13, 2),
+            ("04", 12, 2),
+            ("05", 10, 2),
+            ("06", 11, 2),
+            ("07", 11, 2),
+            ("08", 12, 2),
+            ("09", 11, 2),
+            ("10", 19, 2),
+            ("11", 6, 2),
+            ("12", 7, 2),
+        ):
+            expected_files = tuple(f"stage{sid}-map{i}.webp" for i in range(1, map_count + 1))
+            st, _, raw = self.request("GET", f"/api/games/p3r/stages/{sid}", cookie=cookie_a)
+            self.assertEqual(st, 200)
+            p3r_stage = json.loads(raw)["stage"]
+            self.assertEqual(len(p3r_stage["checklist"]), expected_count)
+            self.assertIsInstance(p3r_stage.get("calendar"), dict)
+            self.assertTrue(p3r_stage["calendar"].get("moonLabel"))
+            self.assertEqual(len(p3r_stage["maps"]), len(expected_files))
+            for idx, expected_file in enumerate(expected_files):
+                m = p3r_stage["maps"][idx]
+                self.assertEqual(m["file"], expected_file)
+                self.assertTrue(m.get("hash"))
+                vurl = f"/content/p3r/assets/{expected_file}?v={m['hash']}"
+                st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+                self.assertEqual(st, 200)
+                self.assertIn("image/webp", headers.get("Content-Type", ""))
+                self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+                self.assertEqual(raw[:4], b"RIFF")
+                self.assertEqual(raw[8:12], b"WEBP")
+                st, _, raw = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+                self.assertEqual(st, 304)
+                self.assertEqual(raw, b"")
+
+        # Cross-device sync on p3r (including Twilight Fragment companion checkId)
+        st, _, raw = self.request(
+            "POST",
+            "/api/progress/p3r",
+            {
+                "items": [
+                    {"id": "p3r_s1_tf01", "checked": True},
+                    {"id": "p3r_s1_sl_fool", "checked": True},
+                    {"id": "p3r_s1_block_thebel", "checked": True},
+                ],
+                "lastStage": "01",
+            },
+            cookie=cookie_a,
+        )
+        self.assertEqual(st, 200)
+        st, _, raw = self.request("GET", "/api/progress/p3r?since=0", cookie=cookie_b)
+        self.assertEqual(st, 200)
+        p3r_prog = json.loads(raw)
+        self.assertTrue(p3r_prog["changed"])
+        self.assertTrue(p3r_prog["checked"].get("p3r_s1_tf01"))
+        self.assertTrue(p3r_prog["checked"].get("p3r_s1_sl_fool"))
+        self.assertTrue(p3r_prog["checked"].get("p3r_s1_block_thebel"))
+        self.assertEqual(p3r_prog["lastStage"], "01")
 
         # Cross-device sync on infinity-nikki (isolated from oot-switch2)
         st, _, raw = self.request(

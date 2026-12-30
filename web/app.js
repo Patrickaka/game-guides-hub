@@ -13,6 +13,13 @@
     flushTimer: null,
     pollTimer: null,
     activeMapIdx: 0,
+    companion: {
+      tab: '',
+      quizMonth: 'all',
+      quizExamOnly: false,
+      quizSearch: '',
+      slFilter: 'all',
+    },
     isOffline: typeof navigator !== 'undefined' && navigator.onLine === false,
     offlineBusy: false,
     offlineFlushing: false,
@@ -886,6 +893,11 @@
 
     backdrop.setAttribute('data-ambient-theme', theme || 'default');
     backdrop.setAttribute('data-ambient-mode', mode);
+    if (opts.gameId) {
+      backdrop.setAttribute('data-ambient-game', opts.gameId);
+    } else {
+      backdrop.removeAttribute('data-ambient-game');
+    }
     if (opts.extractPalette && coverUrl && state.paletteCache.has(coverUrl)) {
       applyCustomAmbientPalette(backdrop, state.paletteCache.get(coverUrl));
     } else if (!sameKey) {
@@ -1171,7 +1183,7 @@
       };
       card.addEventListener('pointerenter', (e) => {
         if (e.pointerType === 'touch') return;
-        setHomeAmbient(cardTheme, coverUrl);
+        setHomeAmbient(cardTheme, coverUrl, { gameId: game.id });
         playCardVideo();
       });
       card.addEventListener('pointerleave', (e) => {
@@ -1180,7 +1192,7 @@
         scheduleHomeAmbientReset();
       });
       card.addEventListener('focus', () => {
-        setHomeAmbient(cardTheme, coverUrl);
+        setHomeAmbient(cardTheme, coverUrl, { gameId: game.id });
         playCardVideo();
       });
       card.addEventListener('blur', () => {
@@ -1237,6 +1249,8 @@
     setGlobalBackdropVisible(true);
     $('view-home').classList.remove('hidden');
     $('view-game').classList.add('hidden');
+    $('view-game').removeAttribute('data-game-theme');
+    $('view-game').removeAttribute('data-game-id');
     if ($('view-library')) $('view-library').classList.add('hidden');
     if ($('view-library-detail')) $('view-library-detail').classList.add('hidden');
     $('btn-drawer').classList.add('hidden');
@@ -1380,6 +1394,454 @@
     });
   }
 
+  function renderMoonPhaseSvg(phase) {
+    const p = String(phase || 'full');
+    if (p === 'new') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4" stroke-dasharray="2 3" opacity="0.7"/></svg>';
+    }
+    if (p === 'crescent') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.2 4.3A8 8 0 1 0 19.7 15.8 6.4 6.4 0 0 1 15.2 4.3z"/></svg>';
+    }
+    if (p === 'half') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg>';
+    }
+    if (p === 'gibbous') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 1 1 0 16 4.6 8 0 0 1 0-16Z" fill="currentColor"/></svg>';
+    }
+    if (p === 'promised' || p === 'darkhour') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5V12l3.8 2.2"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>';
+    }
+    return '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.5 3.5" opacity="0.85"/></svg>';
+  }
+
+  function renderStageCalendarRibbon(stage) {
+    const cal = stage && stage.calendar;
+    if (!cal || typeof cal !== 'object') return '';
+    const chips = [];
+    if (cal.moonLabel) {
+      chips.push(`<span class="p3r-moon-pill">${renderMoonPhaseSvg(cal.moonPhase)}<span>${escapeHtml(cal.moonLabel)}</span></span>`);
+    }
+    if (cal.dateRange) {
+      chips.push(`<span class="p3r-cal-chip">${escapeHtml(cal.dateRange)}</span>`);
+    }
+    if (cal.fullMoonBoss) {
+      chips.push(`<span class="p3r-cal-chip is-boss">${escapeHtml(cal.fullMoonBoss)}</span>`);
+    }
+    if (cal.tartarusBlock) {
+      chips.push(`<span class="p3r-cal-chip">${escapeHtml(cal.tartarusBlock)}</span>`);
+    }
+    if (cal.deadlineAlert) {
+      chips.push(`<span class="p3r-cal-chip is-warn">${escapeHtml(cal.deadlineAlert)}</span>`);
+    }
+    return chips.length ? `<div class="p3r-moon-ribbon">${chips.join('')}</div>` : '';
+  }
+
+  function getCompanionStats(game) {
+    const comp = game && game.meta && game.meta.companion;
+    if (!comp) return null;
+    const checked = game.checked || {};
+    const slList = Array.isArray(comp.socialLinks) ? comp.socialLinks : [];
+    const leList = Array.isArray(comp.linkedEpisodes) ? comp.linkedEpisodes : [];
+    const fragList = Array.isArray(comp.twilightFragments) ? comp.twilightFragments : [];
+    const slMax = slList.filter((s) => s.maxCheckId && checked[s.maxCheckId]).length;
+    const slUnlocked = slList.filter((s) => (s.unlockCheckId && checked[s.unlockCheckId]) || (s.maxCheckId && checked[s.maxCheckId])).length;
+    const leDone = leList.filter((l) => l.doneCheckId && checked[l.doneCheckId]).length;
+    const fragDone = fragList.filter((f) => f.checkId && checked[f.checkId]).length;
+    return {
+      quizTotal: (comp.quizzes || []).length,
+      slUnlocked,
+      slMax,
+      slTotal: slList.length,
+      leDone,
+      leTotal: leList.length,
+      fragDone,
+      fragTotal: fragList.length,
+    };
+  }
+
+  function renderCompanionQuizResultsHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const quizzes = (comp && comp.quizzes) || [];
+    const qTerm = String(state.companion.quizSearch || '').trim().toLowerCase();
+    const filtered = quizzes.filter((q) => {
+      if (state.companion.quizMonth !== 'all' && q.month !== state.companion.quizMonth) return false;
+      if (state.companion.quizExamOnly && !q.exam) return false;
+      if (qTerm) {
+        const hay = `${q.date} ${q.question} ${q.answer} ${q.note || ''}`.toLowerCase();
+        if (!hay.includes(qTerm)) return false;
+      }
+      return true;
+    });
+    if (!filtered.length) {
+      return '<div class="sees-empty">没有匹配到对应课堂或考试题目，试试换个日期或关键词。</div>';
+    }
+    return `
+      <div class="sees-quiz-grid">
+        ${filtered.map((q) => `
+          <div class="sees-quiz-card${q.exam ? ' is-exam' : ''}">
+            <div class="sees-quiz-top">
+              <span class="sees-date-tag">${escapeHtml(q.date)}</span>
+              ${q.exam ? `<span class="sees-exam-badge">${escapeHtml(q.examLabel || '考试')}</span>` : ''}
+            </div>
+            <div class="sees-quiz-q">${escapeHtml(q.question)}</div>
+            <div class="sees-quiz-a">${escapeHtml(q.answer)}</div>
+            ${q.note ? `<div class="sees-quiz-note">${escapeHtml(q.note)}</div>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderCompanionBodyHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const tab = state.companion.tab;
+    if (!comp || !tab) return '';
+    const checked = game.checked || {};
+
+    if (tab === 'quiz') {
+      const quizzes = comp.quizzes || [];
+      const months = ['all', '4月', '5月', '6月', '7月', '9月', '10月', '11月', '12月', '1月'];
+      return `
+        <div class="sees-body">
+          <div class="sees-toolbar">
+            <div class="sees-search-box">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="sees-quiz-search" class="sees-search-input" type="search" value="${escapeHtml(state.companion.quizSearch)}" placeholder="搜日期 / 题目 / 简中答案（如 5/19、毕达哥拉斯、维纳斯）..." />
+            </div>
+            <button type="button" class="sees-pill${state.companion.quizExamOnly ? ' active' : ''}" data-sees-exam-toggle="1">仅看期中/期末考</button>
+          </div>
+          <div class="sees-filter-row" style="margin-bottom:10px;">
+            ${months.map((m) => `<button type="button" class="sees-pill${state.companion.quizMonth === m ? ' active' : ''}" data-sees-month="${escapeHtml(m)}">${m === 'all' ? `全部 (${quizzes.length})` : escapeHtml(m)}</button>`).join('')}
+          </div>
+          <div id="sees-quiz-results">${renderCompanionQuizResultsHtml(game)}</div>
+        </div>
+      `;
+    }
+
+    if (tab === 'sl') {
+      const list = comp.socialLinks || [];
+      const filters = [
+        { k: 'all', label: `全部 (${list.length})` },
+        { k: 'school', label: '校内优先' },
+        { k: 'town', label: '校外 / 假日' },
+        { k: 'night', label: '夜间' },
+        { k: 'auto', label: '剧情自动' },
+        { k: 'pending', label: '仅看未 MAX' },
+      ];
+      const filtered = list.filter((s) => {
+        const isMax = !!(s.maxCheckId && checked[s.maxCheckId]);
+        if (state.companion.slFilter === 'pending') return !isMax;
+        if (state.companion.slFilter !== 'all' && s.category !== state.companion.slFilter) return false;
+        return true;
+      });
+      return `
+        <div class="sees-body">
+          <div class="sees-filter-row" style="margin-bottom:10px;">
+            ${filters.map((f) => `<button type="button" class="sees-pill${state.companion.slFilter === f.k ? ' active' : ''}" data-sees-sl-filter="${escapeHtml(f.k)}">${escapeHtml(f.label)}</button>`).join('')}
+          </div>
+          ${filtered.length ? `
+            <div class="sees-sl-grid">
+              ${filtered.map((s) => {
+                const isMax = !!(s.maxCheckId && checked[s.maxCheckId]);
+                const isUnlocked = isMax || !!(s.unlockCheckId && checked[s.unlockCheckId]);
+                const cls = isMax ? ' is-max' : (isUnlocked ? ' is-unlocked' : '');
+                const badgeText = isMax ? '★ MAX' : (isUnlocked ? '已建联' : '未建联');
+                const badgeCls = isMax ? ' is-max' : (isUnlocked ? ' is-unlocked' : '');
+                const targetStage = isUnlocked && s.maxStage ? s.maxStage : s.unlockStage;
+                const jumpText = isUnlocked && s.maxStage ? `第 ${s.maxStage} 阶段满级` : (s.unlockStage ? `第 ${s.unlockStage} 阶段建联` : '');
+                return `
+                  <div class="sees-sl-card${cls}">
+                    <div class="sees-sl-head">
+                      <div class="sees-arcana-wrap">
+                        <span class="sees-roman">${escapeHtml(s.roman)}</span>
+                        <span class="sees-sl-name">${escapeHtml(s.arcana)} · ${escapeHtml(s.name)}</span>
+                      </div>
+                      <span class="sees-status-badge${badgeCls}">${badgeText}</span>
+                    </div>
+                    <div class="sees-sl-meta">${escapeHtml(s.unlock)}</div>
+                    <div class="sees-sl-days">
+                      ${(s.days || []).map((d) => `<span class="sees-day-dot">${escapeHtml(d)}</span>`).join('')}
+                    </div>
+                    ${s.warning ? `<div class="sees-sl-warn">${escapeHtml(s.warning)}</div>` : ''}
+                    <div class="sees-sl-foot">
+                      <span style="color:var(--muted);">${escapeHtml(s.persona || '')}</span>
+                      ${targetStage ? `<button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(targetStage)}">${escapeHtml(jumpText)} →</button>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : '<div class="sees-empty">当前筛选下已全部达成 MAX！</div>'}
+        </div>
+      `;
+    }
+
+    if (tab === 'linked') {
+      const list = comp.linkedEpisodes || [];
+      return `
+        <div class="sees-body">
+          <div class="sees-le-grid">
+            ${list.map((le) => {
+              const isDone = !!(le.doneCheckId && checked[le.doneCheckId]);
+              return `
+                <div class="sees-le-card${isDone ? ' is-done' : ''}">
+                  <div class="sees-sl-head">
+                    <span class="sees-sl-name">${escapeHtml(le.name)}</span>
+                    <span class="sees-status-badge${isDone ? ' is-max' : ''}">${isDone ? '★ 已完结' : `解锁：${escapeHtml(le.persona)}`}</span>
+                  </div>
+                  ${le.warning ? `<div class="sees-sl-warn">${escapeHtml(le.warning)}</div>` : ''}
+                  <div class="sees-le-eps">
+                    ${(le.episodes || []).map((ep) => `
+                      <div class="sees-le-ep">
+                        <strong>${escapeHtml(ep.label)}</strong>
+                        <span>${escapeHtml(ep.window)}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                  ${le.stage ? `<div class="sees-sl-foot"><span style="color:var(--muted);">终极面具：${escapeHtml(le.persona)}</span><button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(le.stage)}">查看关键阶段 →</button></div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (tab === 'tartarus') {
+      const blocks = comp.tartarusBlocks || [];
+      const frags = comp.twilightFragments || [];
+      const fragDone = frags.filter((f) => f.checkId && checked[f.checkId]).length;
+      return `
+        <div class="sees-body">
+          <div class="sees-tower-grid">
+            ${blocks.map((b) => {
+              const isDone = !!(b.checkId && checked[b.checkId]);
+              return `
+                <div class="sees-block-card${isDone ? ' is-done' : ''}">
+                  <div class="sees-sl-head">
+                    <span class="sees-sl-name">${escapeHtml(b.name)}</span>
+                    <span class="sees-status-badge${isDone ? ' is-max' : ''}">${isDone ? '✓ 已突破' : escapeHtml(b.openDate)}</span>
+                  </div>
+                  <div class="sees-block-floors">${escapeHtml(b.floors)} · 满月：${escapeHtml(b.boss)}</div>
+                  <div class="sees-sl-meta">${escapeHtml(b.note)}</div>
+                  ${b.stage ? `<div class="sees-sl-foot"><span style="color:var(--muted);">门槛：${escapeHtml(b.border)}</span><button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(b.stage)}">第 ${escapeHtml(b.stage)} 阶段 →</button></div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+          ${frags.length ? `
+            <div class="sees-frag-head">
+              <span>城市隐藏黄昏碎片全 17 枚（直接勾选实时云同步）</span>
+              <span class="sees-live-chip">${fragDone} / ${frags.length} 枚</span>
+            </div>
+            <div class="sees-frag-grid">
+              ${frags.map((f) => {
+                const isC = !!(f.checkId && checked[f.checkId]);
+                return `
+                  <label class="sees-frag-row${isC ? ' checked' : ''}" data-sync-id="${escapeHtml(f.checkId)}">
+                    <input type="checkbox" data-sees-frag-id="${escapeHtml(f.checkId)}"${isC ? ' checked' : ''} />
+                    <span class="sees-frag-loc"><span class="sees-frag-area">${escapeHtml(f.area)}</span>${escapeHtml(f.spot)}${f.note ? `（${escapeHtml(f.note)}）` : ''}</span>
+                  </label>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    return '';
+  }
+
+  function renderCompanionHubHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    if (!comp) return '';
+    const stats = getCompanionStats(game);
+    const activeTab = state.companion.tab;
+    const tabs = [
+      { id: 'quiz', label: '课堂与考试', count: `${stats.quizTotal}题` },
+      { id: 'sl', label: '22 社群排期', count: `${stats.slMax}/${stats.slTotal}` },
+      { id: 'linked', label: '6 组联动红线', count: `${stats.leDone}/${stats.leTotal}` },
+      { id: 'tartarus', label: '爬塔与碎片', count: `${stats.fragDone}/${stats.fragTotal}` },
+    ];
+    return `
+      <section id="sees-companion-root" class="sees-hub" aria-label="${escapeHtml(comp.title || '随身战术终端')}">
+        <div class="sees-head">
+          <div class="sees-brand">
+            <div class="sees-emblem" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/><path d="M16.5 5.5A7 7 0 0 0 7.5 18.5" opacity=".55"/></svg>
+            </div>
+            <div class="sees-title-wrap">
+              <div class="sees-title-row">
+                <h2 class="sees-title">${escapeHtml(comp.title || 'S.E.E.S. 随身战术终端')}</h2>
+                <span class="sees-live-chip">社群MAX ${stats.slMax}/${stats.slTotal} · 碎片 ${stats.fragDone}/${stats.fragTotal}</span>
+              </div>
+              <p class="sees-sub">${escapeHtml(comp.subtitle || '点选下方胶囊随时速查全学年简中答案、社群排期、联动死线与黄昏碎片，支持离线使用')}</p>
+            </div>
+          </div>
+          <div class="sees-tabs" role="tablist">
+            ${tabs.map((t) => `
+              <button type="button" role="tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" class="sees-tab-btn${activeTab === t.id ? ' active' : ''}" data-sees-tab="${t.id}">
+                <span>${escapeHtml(t.label)}</span>
+                <span class="sees-tab-count">${escapeHtml(t.count)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        ${renderCompanionBodyHtml(game)}
+      </section>
+    `;
+  }
+
+  function bindCompanionHub(root, game) {
+    if (!root || !game || !game.meta || !game.meta.companion) return;
+    root.querySelectorAll('[data-sees-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-sees-tab') || '';
+        state.companion.tab = state.companion.tab === next ? '' : next;
+        refreshCompanionHub(game);
+      });
+    });
+    const searchInput = root.querySelector('#sees-quiz-search');
+    if (searchInput) {
+      let composing = false;
+      const applyFilter = () => {
+        state.companion.quizSearch = searchInput.value;
+        const resEl = root.querySelector('#sees-quiz-results');
+        if (resEl) resEl.innerHTML = renderCompanionQuizResultsHtml(game);
+      };
+      searchInput.addEventListener('compositionstart', () => { composing = true; });
+      searchInput.addEventListener('compositionend', () => {
+        composing = false;
+        applyFilter();
+      });
+      searchInput.addEventListener('input', () => {
+        if (composing) return;
+        applyFilter();
+      });
+    }
+    const examBtn = root.querySelector('[data-sees-exam-toggle]');
+    if (examBtn) {
+      examBtn.addEventListener('click', () => {
+        state.companion.quizExamOnly = !state.companion.quizExamOnly;
+        examBtn.classList.toggle('active', state.companion.quizExamOnly);
+        const resEl = root.querySelector('#sees-quiz-results');
+        if (resEl) resEl.innerHTML = renderCompanionQuizResultsHtml(game);
+      });
+    }
+    root.querySelectorAll('[data-sees-month]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.companion.quizMonth = btn.getAttribute('data-sees-month') || 'all';
+        root.querySelectorAll('[data-sees-month]').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-sees-month') === state.companion.quizMonth);
+        });
+        const resEl = root.querySelector('#sees-quiz-results');
+        if (resEl) resEl.innerHTML = renderCompanionQuizResultsHtml(game);
+      });
+    });
+    root.querySelectorAll('[data-sees-sl-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.companion.slFilter = btn.getAttribute('data-sees-sl-filter') || 'all';
+        refreshCompanionHub(game);
+      });
+    });
+    root.querySelectorAll('[data-sees-jump-stage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sid = btn.getAttribute('data-sees-jump-stage');
+        if (!sid) return;
+        if (sid === state.currentStageId) {
+          const el = $('master-checklist');
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        openStage(game.id, sid);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+    root.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const id = inp.getAttribute('data-sees-frag-id');
+        if (id) applyLocalToggle(game, [{ id, checked: inp.checked }]);
+      });
+    });
+  }
+
+  function updateCompanionLiveCounts(root, game) {
+    const stats = getCompanionStats(game);
+    if (!root || !stats) return;
+    const chip = root.querySelector('.sees-title-row .sees-live-chip');
+    if (chip) chip.textContent = `社群MAX ${stats.slMax}/${stats.slTotal} · 碎片 ${stats.fragDone}/${stats.fragTotal}`;
+    const countMap = {
+      quiz: `${stats.quizTotal}题`,
+      sl: `${stats.slMax}/${stats.slTotal}`,
+      linked: `${stats.leDone}/${stats.leTotal}`,
+      tartarus: `${stats.fragDone}/${stats.fragTotal}`,
+    };
+    Object.entries(countMap).forEach(([tabId, txt]) => {
+      const cnt = root.querySelector(`[data-sees-tab="${tabId}"] .sees-tab-count`);
+      if (cnt) cnt.textContent = txt;
+    });
+    const fragChip = root.querySelector('.sees-frag-head .sees-live-chip');
+    if (fragChip) fragChip.textContent = `${stats.fragDone} / ${stats.fragTotal} 枚`;
+  }
+
+  function refreshCompanionHub(game, opts = {}) {
+    const existing = $('sees-companion-root');
+    if (!existing || !game || !game.meta || !game.meta.companion) return;
+    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz')) {
+      updateCompanionLiveCounts(existing, game);
+      return;
+    }
+    const prevScrollEl = existing.querySelector('.sees-frag-grid, .sees-sl-grid, .sees-quiz-grid');
+    const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = renderCompanionHubHtml(game).trim();
+    const nextEl = tmp.firstElementChild;
+    if (!nextEl) return;
+    existing.replaceWith(nextEl);
+    bindCompanionHub(nextEl, game);
+    if (prevScrollTop > 0) {
+      const nextScrollEl = nextEl.querySelector('.sees-frag-grid, .sees-sl-grid, .sees-quiz-grid');
+      if (nextScrollEl) nextScrollEl.scrollTop = prevScrollTop;
+    }
+  }
+
+  function mountProseToc(article) {
+    const prose = article && article.querySelector('.prose');
+    if (!prose) return;
+    const headings = Array.from(prose.querySelectorAll('h2'));
+    if (headings.length < 2) return;
+    const strip = document.createElement('nav');
+    strip.className = 'stage-toc-strip';
+    strip.setAttribute('aria-label', '本阶段章节速跳');
+    const label = document.createElement('span');
+    label.className = 'stage-toc-label';
+    label.textContent = '章节速跳';
+    strip.appendChild(label);
+    headings.forEach((h2, idx) => {
+      const anchorId = `stage-sec-${idx + 1}`;
+      h2.id = anchorId;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'stage-toc-pill';
+      btn.textContent = h2.textContent.trim();
+      btn.addEventListener('click', () => {
+        h2.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      strip.appendChild(btn);
+    });
+    const chkBtn = document.createElement('button');
+    chkBtn.type = 'button';
+    chkBtn.className = 'stage-toc-pill is-check';
+    chkBtn.textContent = '✓ 总检查';
+    chkBtn.addEventListener('click', () => {
+      const target = $('master-checklist');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    strip.appendChild(chkBtn);
+    prose.insertBefore(strip, prose.firstChild);
+  }
+
   function renderStageArticle() {
     const game = getGame(state.currentGameId);
     const stage = state.currentStageData;
@@ -1465,16 +1927,19 @@
       ? game.publishedStages.find((s) => s.id === nextPreview.id)
       : null) || (publishedIdx >= 0 ? game.publishedStages[publishedIdx + 1] : null);
 
+    const isSelfFinale = !!(nextPreview && nextPreview.id && nextPreview.id === stage.id);
     const nextHtml = nextPreview ? `
       <section class="next-card">
         <div>
-          <div class="stage-kicker">${versioned ? '下一专题' : `下一阶段 · ${escapeHtml(nextPreview.id)}`}</div>
+          <div class="stage-kicker">${isSelfFinale ? '完结里程碑' : (versioned ? '下一专题' : `下一阶段 · ${escapeHtml(nextPreview.id)}`)}</div>
           <h3>${escapeHtml(nextPreview.title)}</h3>
           <p>${escapeHtml(nextPreview.summary)}</p>
         </div>
-        ${nextPublished
-          ? `<button id="btn-go-next" type="button" class="primary-btn">${versioned ? `前往：${escapeHtml(nextPublished.title)} →` : `前往第 ${escapeHtml(nextPublished.id)} 阶段 →`}</button>`
-          : `<span class="stage-pill">待审核发布</span>`}
+        ${isSelfFinale
+          ? '<span class="stage-pill done">✦ 全流程完结</span>'
+          : (nextPublished
+            ? `<button id="btn-go-next" type="button" class="primary-btn">${versioned ? `前往：${escapeHtml(nextPublished.title)} →` : `前往第 ${escapeHtml(nextPublished.id)} 阶段 →`}</button>`
+            : `<span class="stage-pill">待审核发布</span>`)}
       </section>
     ` : '';
 
@@ -1486,15 +1951,21 @@
       ? `${stage.title} · 总检查`
       : `第 ${stage.id} 阶段 · 总检查`);
 
+    const calendarRibbonHtml = renderStageCalendarRibbon(stage);
+    const companionHtml = renderCompanionHubHtml(game);
+
     const article = $('stage-article');
     article.innerHTML = `
       <section class="stage-hero">
+        ${calendarRibbonHtml}
         <div class="stage-kicker">${escapeHtml(heroKicker)}</div>
         <h1>${escapeHtml(stage.title)}</h1>
         ${stage.subtitle ? `<p style="margin:0;color:var(--muted);font-size:14px;">${escapeHtml(stage.subtitle)}</p>` : ''}
         <div class="overview-grid">${overviewHtml}</div>
         ${stage.endPoint ? `<p class="stage-end-note"><strong>${escapeHtml(endNoteLabel)}</strong>${escapeHtml(stage.endPoint)}</p>` : ''}
       </section>
+
+      ${companionHtml}
 
       ${celebrationHtml}
 
@@ -1690,6 +2161,8 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     }
+    bindCompanionHub($('sees-companion-root'), game);
+    mountProseToc(article);
     if (window.GuideAI && window.GuideAI.mountGuideTools) {
       window.GuideAI.mountGuideTools(article, game, stage);
     }
@@ -1742,6 +2215,9 @@
       const el = document.querySelector(`[data-group-count="${CSS.escape(g)}"]`);
       if (el) el.textContent = `${c.d}/${c.t}`;
     });
+    if ($('sees-companion-root')) {
+      refreshCompanionHub(game, { liveSyncOnly: true });
+    }
   }
 
   function applyLocalToggle(game, updates) {
@@ -1924,13 +2400,18 @@
       const gCover = getGameCoverUrl(game);
       const explicitTheme = game.meta && game.meta.theme;
       const gTheme = explicitTheme || (isVersioned(game) ? 'rose' : 'emerald');
+      $('view-game').setAttribute('data-game-theme', gTheme);
+      $('view-game').setAttribute('data-game-id', gameId);
       setHomeAmbient(gTheme, gCover, {
         mode: 'detail',
         key: `guide:${gameId}`,
+        gameId,
         sceneUrl: gCover,
         extractPalette: !explicitTheme,
       });
     } else {
+      $('view-game').removeAttribute('data-game-theme');
+      $('view-game').removeAttribute('data-game-id');
       setHomeAmbient('default', '', { mode: 'detail' });
     }
     const sid = stageId || (game && game.publishedStages[0] ? game.publishedStages[0].id : null);
@@ -2177,6 +2658,8 @@
     setHomeAmbient('default', '');
     $('view-home').classList.add('hidden');
     $('view-game').classList.add('hidden');
+    $('view-game').removeAttribute('data-game-theme');
+    $('view-game').removeAttribute('data-game-id');
     if ($('view-library-detail')) $('view-library-detail').classList.add('hidden');
     $('view-library').classList.remove('hidden');
     $('btn-drawer').classList.add('hidden');
@@ -4790,6 +5273,8 @@
 
     $('view-home').classList.add('hidden');
     $('view-game').classList.add('hidden');
+    $('view-game').removeAttribute('data-game-theme');
+    $('view-game').removeAttribute('data-game-id');
     $('view-library').classList.add('hidden');
     setGlobalBackdropVisible(true);
     $('view-library-detail').classList.remove('hidden');

@@ -1,0 +1,223 @@
+{
+  "title": "《女神异闻录3 Reload》（P3R）",
+  "subtitle": "100% 白金全社群 MAX 分段攻略 · 影时间单向零回头路版",
+  "platform": "PS5 / PC / Xbox / Switch 2",
+  "version": "重制本篇（简体中文）",
+  "aliases": [
+    "女神异闻录3 Reload",
+    "女神异闻录3：Reload",
+    "女神异闻录3 Reloaded",
+    "女神异闻录3R",
+    "P3R",
+    "P3RE",
+    "Persona 3 Reload",
+    "ペルソナ3 リロード"
+  ],
+  "cover": "cover.webp",
+  "coverVideo": "cover.mp4",
+  "theme": "cobalt",
+  "metrics": [
+    { "key": "tartarusBlocks", "label": "塔尔塔罗斯", "total": 6, "base": 0 },
+    { "key": "twilightFragments", "label": "城市黄昏碎片", "total": 17, "base": 0 },
+    { "key": "coopUnlocked", "label": "社群建联", "total": 22, "base": 0 },
+    { "key": "coopMax", "label": "社群 MAX", "total": 22, "base": 0 },
+    { "key": "linkedEpisodes", "label": "队友联动", "total": 6, "base": 0 },
+    { "key": "trophies", "label": "奖杯 / 成就", "total": 49, "base": 0 }
+  ],
+  "stagePlan": [
+    { "id": "01", "title": "4 月入学觉醒、台伯勒全破与 15 枚城市黄昏碎片" },
+    { "id": "02", "title": "5 月首战满月女教皇、期中满分与 17 碎片收官" },
+    { "id": "03", "title": "6 月风花入队、阿尔卡全破与夜店/恶魔社群建联" },
+    { "id": "04", "title": "7 月期末满分、屋久岛埃癸斯登场与首批社群 MAX" },
+    { "id": "05", "title": "8 月暑假特训、亚巴扎全破与星/太阳社群建联" },
+    { "id": "06", "title": "9 月三围全 MAX、营救文吉与荒垣联动生死红线" },
+    { "id": "07", "title": "10 月满月转折、期中满分、茨伊阿全破与营救舞子" },
+    { "id": "08", "title": "11 月最终满月真相、白花救千鸟与京都修学旅行" },
+    { "id": "09", "title": "12 月期末满分、哈拉瓦全破与 12/31 真结局终极抉择" },
+    { "id": "10", "title": "1 月永劫全速冲刺、亚达玛登顶、全 22 社群 MAX 与猎杀者" },
+    { "id": "11", "title": "1/31 约定之日 · 塔尔塔罗斯之巅与倪克斯最终决战" },
+    { "id": "12", "title": "3 月屋顶尾声与全 49 奖杯 100% 白金收官" }
+  ],
+  "companion": {
+    "title": "S.E.E.S. 随身战术终端",
+    "subtitle": "全学年重制版简中课堂与考试速查 · 22 社群排期矩阵 · 6 组联动死线 · 17 枚黄昏碎片云同步",
+    "quizzes": [
+      { "month": "4月", "date": "4/8", "question": "代表夏天的季语是哪一个？", "answer": "鲤鱼旗" },
+      { "month": "4月", "date": "4/18", "question": "绳文时代丢弃垃圾的遗迹如今叫什么？", "answer": "贝冢" },
+      { "month": "4月", "date": "4/27", "question": "黑板上哪个不是代数螺线？", "answer": "A" },
+      { "month": "5月", "date": "5/6", "question": "电车车顶用来受电的菱形装置叫什么？", "answer": "受电弓" },
+      { "month": "5月", "date": "5/13", "question": "傅科用来证明地球自转的实验装置？", "answer": "摆锤" },
+      { "month": "5月", "date": "5/15", "question": "英语中形容五月倦怠情绪的词？", "answer": "May blues" },
+      { "month": "5月", "date": "5/19", "exam": true, "examLabel": "1学期期中", "question": "May blues 在日语中对应的词？", "answer": "五月病" },
+      { "month": "5月", "date": "5/20", "exam": true, "examLabel": "1学期期中", "question": "傅科实验用到的核心器材？", "answer": "摆锤" },
+      { "month": "5月", "date": "5/21", "exam": true, "examLabel": "1学期期中", "question": "受电弓为电车输送什么？", "answer": "电力" },
+      { "month": "5月", "date": "5/22", "exam": true, "examLabel": "1学期期中", "question": "贝冢主要形成于哪个时代？", "answer": "绳文时代" },
+      { "month": "6月", "date": "6/15", "question": "「具眼」所指的能力是什么？", "answer": "慧眼独具" },
+      { "month": "6月", "date": "6/17", "question": "萨满进入恍惚通灵状态的宗教形态？", "answer": "萨满教" },
+      { "month": "6月", "date": "6/22", "question": "因误译得名的著名数学曲线？", "answer": "阿涅西的女巫" },
+      { "month": "6月", "date": "6/25", "question": "导致塔科马海峡大桥受风震坍塌的现象？", "answer": "颤振效应" },
+      { "month": "6月", "date": "6/29", "question": "用树枝寻找地下水源的方法？", "answer": "探测术" },
+      { "month": "7月", "date": "7/3", "question": "《源氏物语》等王朝物语围绕的主题？", "answer": "恋爱" },
+      { "month": "7月", "date": "7/8", "question": "英文长句语法停顿（逗号）应加在哪里？", "answer": "在 time 和 it's 之间" },
+      { "month": "7月", "date": "7/9", "question": "律令制崩溃后出现的阶层贫富分化？", "answer": "社会分化" },
+      { "month": "7月", "date": "7/10", "question": "犹太教神秘主义典籍体系叫什么？", "answer": "卡巴拉" },
+      { "month": "7月", "date": "7/11", "question": "与武士精神紧密绑定的代表兵器？", "answer": "日本刀" },
+      { "month": "7月", "date": "7/14", "exam": true, "examLabel": "1学期期末", "question": "用枝条寻找水源的占卜/探测法？", "answer": "探测术" },
+      { "month": "7月", "date": "7/15", "exam": true, "examLabel": "1学期期末", "question": "「阿涅西的女巫」这一怪名由来？", "answer": "误译（翻译错误）" },
+      { "month": "7月", "date": "7/16", "exam": true, "examLabel": "1学期期末", "question": "平安时代被处刑并被称为怨灵的武将？", "answer": "平将门" },
+      { "month": "7月", "date": "7/17", "exam": true, "examLabel": "1学期期末", "question": "英文语法误连两个独立分句的标点错误？", "answer": "逗号拼接（逗号）" },
+      { "month": "9月", "date": "9/1", "question": "超导现象中物体的电阻会怎样变化？", "answer": "变成零（电阻为零）" },
+      { "month": "9月", "date": "9/10", "question": "英文习语 spill the beans 的含义？", "answer": "泄露秘密" },
+      { "month": "9月", "date": "9/11", "question": "炼金术与赫尔墨斯主义的核心典籍？", "answer": "赫尔墨斯文集" },
+      { "month": "9月", "date": "9/14", "question": "希腊神话中人类被劈开后一直在寻找谁？", "answer": "命运之人（灵魂伴侣）" },
+      { "month": "9月", "date": "9/26", "question": "毕达哥拉斯学派崇拜的 10 点三角形叫什么？", "answer": "圣十结构（Tetractys）" },
+      { "month": "10月", "date": "10/7", "question": "让人产生快感与上瘾机制的神经递质？", "answer": "多巴胺" },
+      { "month": "10月", "date": "10/10", "question": "神智学会的创始人是谁？", "answer": "布拉瓦茨基夫人" },
+      { "month": "10月", "date": "10/13", "exam": true, "examLabel": "2学期期中", "question": "多巴胺过度刺激易导致的症状？", "answer": "成瘾症状" },
+      { "month": "10月", "date": "10/14", "exam": true, "examLabel": "2学期期中", "question": "被视为首位数字命理学家、留下著名定理的人？", "answer": "毕达哥拉斯", "note": "P3R 重制版已改为「毕达哥拉斯」，勿照抄旧版 P3F「摩西」" },
+      { "month": "10月", "date": "10/15", "exam": true, "examLabel": "2学期期中", "question": "低温下电阻归零的物理现象？", "answer": "超导" },
+      { "month": "10月", "date": "10/16", "exam": true, "examLabel": "2学期期中", "question": "spill the beans 的正确释义？", "answer": "泄露秘密" },
+      { "month": "10月", "date": "10/19", "question": "阿拉伯数字与「0」概念真正起源于哪里？", "answer": "印度" },
+      { "month": "10月", "date": "10/22", "question": "被推测为四月（April）词源的罗马女神？", "answer": "维纳斯", "note": "P3R 重制版答案为「维纳斯」，旧版曾问六月（朱诺）" },
+      { "month": "10月", "date": "10/26", "question": "旧历十月日本诸神聚集之地「神在月」在何处？", "answer": "出云" },
+      { "month": "10月", "date": "10/30", "question": "烤红薯变甜是因为哪种酶把淀粉转成麦芽糖？", "answer": "β-淀粉酶" },
+      { "month": "11月", "date": "11/7", "question": "古印度哲学典籍、阐述梵我一如的经典？", "answer": "奥义书" },
+      { "month": "11月", "date": "11/12", "question": "《枕草子》中清少纳言最喜欢冬天的哪个时段？", "answer": "清晨（冬日以清晨为美）" },
+      { "month": "11月", "date": "11/30", "question": "《枕草子》中对应春天的代表花木？", "answer": "山樱花" },
+      { "month": "12月", "date": "12/7", "question": "阻挡宇宙紫外线的地球大气保护层？", "answer": "臭氧层" },
+      { "month": "12月", "date": "12/9", "question": "邪马台国女王卑弥呼所擅长的法术称呼？", "answer": "鬼道" },
+      { "month": "12月", "date": "12/11", "question": "英文单词 life 的复数形式 / 习语含义？", "answer": "Lives（孤注一掷）" },
+      { "month": "12月", "date": "12/14", "exam": true, "examLabel": "2学期期末", "question": "起源于古印度的重要数学发明？", "answer": "数字「0」" },
+      { "month": "12月", "date": "12/15", "exam": true, "examLabel": "2学期期末", "question": "红薯加热时淀粉经酶分解生成的甜味糖类？", "answer": "麦芽糖" },
+      { "month": "12月", "date": "12/16", "exam": true, "examLabel": "2学期期末", "question": "被认为与四月词源相关的罗马女神？", "answer": "维纳斯", "note": "P3R 重制版为「维纳斯」" },
+      { "month": "12月", "date": "12/17", "exam": true, "examLabel": "2学期期末", "question": "《源氏物语》中光源氏挚爱的理想女性？", "answer": "紫之上" },
+      { "month": "12月", "date": "12/18", "exam": true, "examLabel": "2学期期末", "question": "英语不规则复数中写法错误的一项？", "answer": "Geeses（正确应为 Geese）", "note": "简中部分题面若考习语则选对应正确项" },
+      { "month": "12月", "date": "12/22", "question": "冬季极端失温或情绪高涨时的欣快状态？", "answer": "欣快感" },
+      { "month": "1月", "date": "1/8", "question": "「新年是通往某处旅程的里程碑」中「某处」指代？", "answer": "黄泉（冥界）" },
+      { "month": "1月", "date": "1/18", "question": "希腊神话中除美狄亚外另一位著名女巫？", "answer": "喀耳刻" }
+    ],
+    "socialLinks": [
+      { "roman": "0", "arcana": "愚者", "name": "S.E.E.S.", "category": "auto", "unlock": "4/18 主线自动解锁，12/31 自动 MAX", "days": ["剧情自动"], "persona": "俄耳甫斯·改 / 须佐之男", "unlockCheckId": "p3r_s1_sl_fool", "maxCheckId": "p3r_s9_max_fool", "unlockStage": "01", "maxStage": "09" },
+      { "roman": "I", "arcana": "魔术师", "name": "友近健二", "category": "school", "unlock": "4/22 放学自动建联（教室）", "days": ["二", "四", "五"], "persona": "布都御魂", "unlockCheckId": "p3r_s1_sl_magician", "maxCheckId": "p3r_s6_max_magician", "unlockStage": "01", "maxStage": "06" },
+      { "roman": "II", "arcana": "女教皇", "name": "山岸风花", "category": "school", "unlock": "6/19 起可触发、6/22 起常规推进 · 需命运 R1 + 勇气 Lv.6 MAX", "days": ["一", "五", "六"], "persona": "斯卡哈", "unlockCheckId": "p3r_s3_sl_priestess", "maxCheckId": "p3r_s9_max_priestess", "unlockStage": "03", "maxStage": "09" },
+      { "roman": "III", "arcana": "女皇", "name": "桐条美鹤", "category": "school", "unlock": "11/21 起 · 需学力 Lv.6 MAX（1F 教职员室前；12 月考前与 1 月几乎周一至六均可约）", "days": ["二", "四", "六", "后期全周"], "persona": "阿利拉特", "warning": "极晚解禁！务必在 11/21 前达学力 MAX", "unlockCheckId": "p3r_s8_sl_empress", "maxCheckId": "p3r_s10_max_empress", "unlockStage": "08", "maxStage": "10" },
+      { "roman": "IV", "arcana": "皇帝", "name": "小田桐秀利", "category": "school", "unlock": "4/27 起加入学生会（2F 学生会室）", "days": ["一", "三", "五"], "persona": "奥丁", "unlockCheckId": "p3r_s1_sl_emperor", "maxCheckId": "p3r_s7_max_emperor", "unlockStage": "01", "maxStage": "07" },
+      { "roman": "V", "arcana": "教皇", "name": "北村文吉与光子", "category": "town", "unlock": "4/25 起严户台「书虫」旧书店，交回学校柿子树叶", "days": ["二", "三", "四", "五", "六", "日"], "persona": "黄龙", "warning": "9/12–10/3 文吉失踪塔内 120F，逾期永久中断！", "unlockCheckId": "p3r_s1_sl_hierophant", "maxCheckId": "p3r_s4_max_hierophant", "unlockStage": "01", "maxStage": "04" },
+      { "roman": "VI", "arcana": "恋爱", "name": "岳羽由加莉", "category": "school", "unlock": "7/25 起 · 需魅力 Lv.6 MAX（2F 教室）", "days": ["一", "三", "四", "六"], "persona": "西布莉", "unlockCheckId": "p3r_s4_sl_lovers", "maxCheckId": "p3r_s8_max_lovers", "unlockStage": "04", "maxStage": "08" },
+      { "roman": "VII", "arcana": "战车", "name": "宫本一志", "category": "school", "unlock": "4/23 起加入田径部（运动场）", "days": ["一", "二", "四", "五"], "persona": "托尔", "unlockCheckId": "p3r_s1_sl_chariot", "maxCheckId": "p3r_s6_max_chariot", "unlockStage": "01", "maxStage": "06" },
+      { "roman": "VIII", "arcana": "力量", "name": "西胁结子", "category": "school", "unlock": "4/24+ 战车 R2 后同行两次对话（2F 走廊）", "days": ["三", "六"], "persona": "齐格菲", "unlockCheckId": "p3r_s1_sl_strength", "maxCheckId": "p3r_s7_max_strength", "unlockStage": "01", "maxStage": "07" },
+      { "roman": "IX", "arcana": "隐者", "name": "Y子（网游）", "category": "town", "unlock": "4/29 起周日/假日在房间电脑玩《罪》网游", "days": ["日", "假日"], "persona": "荒霸吐", "unlockCheckId": "p3r_s1_sl_hermit", "maxCheckId": "p3r_s4_max_hermit", "unlockStage": "01", "maxStage": "04" },
+      { "roman": "X", "arcana": "命运", "name": "平贺庆介", "category": "school", "unlock": "6/17 起加入美术部（1F 美术教室）", "days": ["二", "三", "四"], "persona": "诺伦", "unlockCheckId": "p3r_s3_sl_fortune", "maxCheckId": "p3r_s9_max_fortune", "unlockStage": "03", "maxStage": "09" },
+      { "roman": "XI", "arcana": "正义", "name": "伏见千寻", "category": "school", "unlock": "5/7+ 皇帝解锁后在学生会室门前连聊 3 天", "days": ["二", "四", "六"], "persona": "梅尔基瑟德", "unlockCheckId": "p3r_s2_sl_justice", "maxCheckId": "p3r_s7_max_justice", "unlockStage": "02", "maxStage": "07" },
+      { "roman": "XII", "arcana": "倒悬者", "name": "大桥舞子", "category": "town", "unlock": "5/6 起长鸣神社，送神秘章鱼烧 + 莫乐蜜 G", "days": ["一", "三", "六"], "persona": "阿提斯", "warning": "10/21–11/2 舞子失踪塔内 146-149F，逾期永久中断！", "unlockCheckId": "p3r_s2_sl_hanged", "maxCheckId": "p3r_s5_max_hanged", "unlockStage": "02", "maxStage": "05" },
+      { "roman": "XIII", "arcana": "死神", "name": "法洛斯", "category": "auto", "unlock": "5/2 夜晚自动建联，11/4 自动 MAX", "days": ["剧情自动"], "persona": "塔那托斯", "unlockCheckId": "p3r_s2_sl_death", "maxCheckId": "p3r_s8_max_death", "unlockStage": "02", "maxStage": "08" },
+      { "roman": "XIV", "arcana": "节制", "name": "贝贝（安德烈）", "category": "school", "unlock": "5/12+ 教皇 R3 + 学力 Lv.2（1F 家庭科室）", "days": ["二", "三", "五"], "persona": "虹蛇", "unlockCheckId": "p3r_s2_sl_temperance", "maxCheckId": "p3r_s9_max_temperance", "unlockStage": "02", "maxStage": "09" },
+      { "roman": "XV", "arcana": "恶魔", "name": "田中社长", "category": "night", "unlock": "隐者 R4 + 魅力 Lv.4 · 夜晚桐叶喷泉分三次付 4 万日元", "days": ["二夜", "六夜"], "persona": "别西卜", "unlockCheckId": "p3r_s3_sl_devil", "maxCheckId": "p3r_s5_max_devil", "unlockStage": "03", "maxStage": "05" },
+      { "roman": "XVI", "arcana": "塔", "name": "无达和尚", "category": "night", "unlock": "力量 R4 + 勇气 Lv.4 · 夜晚放纵俱乐部 2F 帮调酒", "days": ["四夜", "五夜", "六夜", "日夜"], "persona": "蚩尤", "unlockCheckId": "p3r_s3_sl_tower", "maxCheckId": "p3r_s6_max_tower", "unlockStage": "03", "maxStage": "06" },
+      { "roman": "XVII", "arcana": "星", "name": "早濑护", "category": "town", "unlock": "8/2 体育大赛后 · 勇气 Lv.4（严户台商店街）", "days": ["三", "五", "日"], "persona": "路西斐尔", "unlockCheckId": "p3r_s5_sl_star", "maxCheckId": "p3r_s8_max_star", "unlockStage": "05", "maxStage": "08" },
+      { "roman": "XVIII", "arcana": "月亮", "name": "末光望美", "category": "town", "unlock": "魔术师 R3 + 魅力 Lv.2 · 桐叶 3 问答 + 奇怪的食物", "days": ["每日白天"], "persona": "圣达芬", "unlockCheckId": "p3r_s2_sl_moon", "maxCheckId": "p3r_s8_max_moon", "unlockStage": "02", "maxStage": "08" },
+      { "roman": "XIX", "arcana": "太阳", "name": "神木秋成", "category": "town", "unlock": "8/9+ 周日 · 倒悬者 R3 + 学力 Lv.4 + 虎狼丸红钢笔", "days": ["仅限周日"], "persona": "阿修罗王", "warning": "仅限周日出现！8 月起几乎每个周日都要留给他", "unlockCheckId": "p3r_s5_sl_sun", "maxCheckId": "p3r_s7_max_sun", "unlockStage": "05", "maxStage": "07" },
+      { "roman": "XX", "arcana": "审判", "name": "倪克斯讨伐队", "category": "auto", "unlock": "1/1 自动建联（需 12/31 选「不杀」），推塔自动 MAX", "days": ["1月推塔自动"], "persona": "弥赛亚（需Lv.91）", "unlockCheckId": "p3r_s10_sl_judgement", "maxCheckId": "p3r_s10_max_judgement", "unlockStage": "10", "maxStage": "10" },
+      { "roman": "永劫", "arcana": "永劫", "name": "埃癸斯", "category": "school", "unlock": "1/8 起月光馆 2F 教室（几乎每日可约，需预留 10 天！）", "days": ["一", "二", "四", "五", "六"], "persona": "梅塔特隆", "warning": "1 月仅约 19 个上学日，12 月底前务必压清校内旧社群！", "unlockCheckId": "p3r_s10_sl_aeon", "maxCheckId": "p3r_s10_max_aeon", "unlockStage": "10", "maxStage": "10" }
+    ],
+    "linkedEpisodes": [
+      {
+        "name": "荒垣真次郎",
+        "persona": "地狱天使",
+        "warning": "Ep.1–4 必须在 10/2 前做完！且 10/4 前必在战斗释放一次他的神通法防漏银杯《各自的信念》！",
+        "doneCheckId": "p3r_s7_le_shinjiro",
+        "stage": "06",
+        "episodes": [
+          { "label": "Ep.1", "window": "9/4 — 10/2" },
+          { "label": "Ep.2–4", "window": "9/11 — 10/2" },
+          { "label": "Ep.5（收尾）", "window": "10/5 — 10/31 宿舍房间" }
+        ]
+      },
+      {
+        "name": "伊织顺平",
+        "persona": "苏尔特",
+        "warning": "11/7–11/20 完成 Ep.3 后务必在花店买「白花（250日元）」送给顺平（不耗时间），解锁 1/21 千鸟生还彩蛋！",
+        "doneCheckId": "p3r_s10_le_junpei",
+        "stage": "08",
+        "episodes": [
+          { "label": "Ep.1", "window": "5/12 — 7/3" },
+          { "label": "Ep.2", "window": "8/9 — 8/28" },
+          { "label": "Ep.3 + 白花", "window": "11/7 — 11/11（白花至 11/20）" },
+          { "label": "Ep.4 / Ep.5", "window": "12/19–26 · 1/15–29" }
+        ]
+      },
+      {
+        "name": "真田明彦",
+        "persona": "荷鲁斯",
+        "doneCheckId": "p3r_s10_le_akihiko",
+        "stage": "10",
+        "episodes": [
+          { "label": "Ep.1 / Ep.2", "window": "5/29–7/10 · 7/24–8/31" },
+          { "label": "Ep.3 / Ep.4", "window": "10/9–11/2 · 12/12–22" },
+          { "label": "Ep.5", "window": "1/4 — 1/29" }
+        ]
+      },
+      {
+        "name": "天田乾",
+        "persona": "米迦勒",
+        "doneCheckId": "p3r_s10_le_ken",
+        "stage": "10",
+        "episodes": [
+          { "label": "Ep.1 / Ep.2", "window": "9/8–9/30 · 9/15–9/30" },
+          { "label": "Ep.3 / Ep.4", "window": "11/10–12/2 · 12/22–30" },
+          { "label": "Ep.5", "window": "1/19 — 1/27" }
+        ]
+      },
+      {
+        "name": "虎狼丸",
+        "persona": "白虎",
+        "doneCheckId": "p3r_s10_le_koromaru",
+        "stage": "10",
+        "episodes": [
+          { "label": "Ep.1", "window": "8/22 — 1/30" },
+          { "label": "Ep.2–4", "window": "9/4 — 1/30" },
+          { "label": "Ep.5", "window": "1/5 — 1/30" }
+        ]
+      },
+      {
+        "name": "望月绫时",
+        "persona": "萨图尔努斯",
+        "warning": "时间极短，11/12–16 与 11/18、12/1 收到短信立刻赴约，12/31 选「不杀」完结！",
+        "doneCheckId": "p3r_s9_le_ryoji",
+        "stage": "09",
+        "episodes": [
+          { "label": "Ep.1 / Ep.2", "window": "11/9 自动 · 11/12–16" },
+          { "label": "Ep.3 / Ep.4", "window": "11/18 · 12/1" },
+          { "label": "Ep.5", "window": "12/31 选「不杀」自动完结" }
+        ]
+      }
+    ],
+    "tartarusBlocks": [
+      { "name": "1. 世俗之庭 · 台伯勒", "floors": "2F — 22F", "openDate": "4/20 开放", "border": "22F", "boss": "5/9 女教皇", "note": "首段教学区块，守门怪 5F / 11F / 17F，顺路刷出「奇怪的食物」留给月亮社群。", "checkId": "p3r_s1_block_thebel", "stage": "01" },
+      { "name": "2. 奇颜之庭 · 阿尔卡", "floors": "23F — 69F", "openDate": "5/10 & 6/10", "border": "43F / 69F", "boss": "6/8 女皇+皇帝", "note": "6/18 起开始出现失踪者（50F/56F/64F，7/6 前一次救齐）。", "checkId": "p3r_s3_block_arqa", "stage": "03" },
+      { "name": "3. 鄙俗之庭 · 亚巴扎", "floors": "70F — 118F", "openDate": "7/9 & 8/8", "border": "92F / 118F", "boss": "8/6 战车+正义 / 9/5 隐者", "note": "8/3–8/5 与 8/19–9/4 两批失踪者（79/84/101/109/114F）。", "checkId": "p3r_s5_block_yabbashah", "stage": "05" },
+      { "name": "4. 奢豪之庭 · 茨伊阿", "floors": "119F — 172F", "openDate": "9/10 & 10/6", "border": "144F / 172F", "boss": "10/4 命运+力量 / 11/3 倒悬者", "note": "高危红线：9/12–10/3 必救 120F 文吉，10/21–11/2 必救 146-149F 舞子！", "checkId": "p3r_s7_block_tziah", "stage": "07" },
+      { "name": "5. 焦炎之庭 · 哈拉瓦", "floors": "173F — 226F", "openDate": "11/6 & 12/4", "border": "198F / 226F", "boss": "12/31 望月终极抉择", "note": "高阶素材与大阿尔卡纳刷取黄金期，清空 12 月全部失踪者。", "checkId": "p3r_s9_block_harabah", "stage": "09" },
+      { "name": "6. 忧郁之庭 · 亚达玛", "floors": "227F — 264F", "openDate": "1/1 & 1/31", "border": "256F / 264F", "boss": "1/31 倪克斯", "note": "1 月推至 256F 顺手击杀猎杀者与合成弥赛亚，1/31 登顶 264F 终战。", "checkId": "p3r_s10_block_adamah", "stage": "10" }
+    ],
+    "twilightFragments": [
+      { "area": "严户台宿舍", "spot": "4F 走廊通往 5F 楼梯旁灯前", "checkId": "p3r_s1_tf01" },
+      { "area": "严户台宿舍", "spot": "宿舍天台角落花盆左侧", "note": "5/25起", "checkId": "p3r_s2_tf17" },
+      { "area": "长鸣神社", "spot": "境内左上角神木/告示牌旁", "checkId": "p3r_s1_tf02" },
+      { "area": "长鸣神社", "spot": "游乐区攀爬架/跷跷板前", "checkId": "p3r_s1_tf03" },
+      { "area": "桐叶购物中心", "spot": "中央喷泉正面", "checkId": "p3r_s1_tf04" },
+      { "area": "桐叶购物中心", "spot": "放纵俱乐部舞池舞台正前方", "note": "夜晚+勇气Lv.2", "checkId": "p3r_s2_tf16" },
+      { "area": "严户台商店街", "spot": "严户台站前施工红锥/沙井旁", "checkId": "p3r_s1_tf05" },
+      { "area": "严户台商店街", "spot": "商店街 3F 右侧楼梯旁（海牛盖饭外）", "checkId": "p3r_s1_tf06" },
+      { "area": "辰巳港湾人工岛", "spot": "站前喷泉长椅（影院入口旁）", "checkId": "p3r_s1_tf07" },
+      { "area": "辰巳港湾人工岛", "spot": "站前角落垃圾袋与绿招牌旁", "checkId": "p3r_s1_tf08" },
+      { "area": "月光馆学园", "spot": "校舍正门右侧第二根路灯柱后", "checkId": "p3r_s1_tf09" },
+      { "area": "月光馆学园", "spot": "校舍 1F 入口两座雕像之间", "checkId": "p3r_s1_tf10" },
+      { "area": "月光馆学园", "spot": "校舍 1F 办公室走廊尽头印刷室前", "checkId": "p3r_s1_tf11" },
+      { "area": "月光馆学园", "spot": "连接走廊柿子树对面长椅上", "checkId": "p3r_s1_tf12" },
+      { "area": "月光馆学园", "spot": "运动场前走廊左侧储物柜前", "checkId": "p3r_s1_tf13" },
+      { "area": "月光馆学园", "spot": "校舍 2F 通往 3F 楼梯旁水槽内", "checkId": "p3r_s1_tf14" },
+      { "area": "月光馆学园", "spot": "学园天台靠门侧第二张石凳上", "checkId": "p3r_s1_tf15" }
+    ]
+  }
+}

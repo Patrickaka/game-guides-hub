@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INLINE_CHECK_RE = re.compile(r"\[\[check:([^\]]+)\]\]")
+RAW_HTML_TAG_RE = re.compile(r"</?(?:br|div|span|p|table|tr|td|th|ul|ol|li|strong|em|a|img|script|iframe|style)\b", re.I)
 
 
 def main() -> None:
@@ -39,9 +40,15 @@ def main() -> None:
             if not cv_path.is_file():
                 raise SystemExit(f"{gdir.name}/game.json: missing coverVideo asset {cover_video}")
         seen_ids: set[str] = set()
+        seen_stages: set[str] = set()
         for sf in sorted((gdir / "stages").glob("*.json")):
             stage = json.loads(sf.read_text(encoding="utf-8"))
             total_stages += 1
+            seen_stages.add(str(stage["id"]))
+            md_text = stage.get("markdown", "")
+            raw_html_hit = RAW_HTML_TAG_RE.search(md_text)
+            if raw_html_hit:
+                raise SystemExit(f"{gdir.name}/{sf.name}: raw HTML tag {raw_html_hit.group(0)!r} found in markdown")
             local_ids: set[str] = set()
             for it in stage.get("checklist", []):
                 iid = it["id"]
@@ -50,7 +57,7 @@ def main() -> None:
                 seen_ids.add(iid)
                 local_ids.add(iid)
                 total_items += 1
-            for ref in INLINE_CHECK_RE.findall(stage.get("markdown", "")):
+            for ref in INLINE_CHECK_RE.findall(md_text):
                 if ref not in local_ids:
                     raise SystemExit(f"{gdir.name}/{sf.name}: broken inline check ref [[check:{ref}]]")
             for m in stage.get("maps", []):
@@ -67,6 +74,36 @@ def main() -> None:
                 if not casset.is_file():
                     raise SystemExit(f"{gdir.name}/{sf.name}: missing celebrationVideo asset {cel['file']}")
             print(f"[OK] {gdir.name}/stages/{sf.name}: {len(local_ids)} checklist items, {len(stage.get('maps', []))} maps")
+
+        comp = meta.get("companion")
+        if isinstance(comp, dict):
+            for sl in comp.get("socialLinks", []):
+                for k in ("unlockCheckId", "maxCheckId"):
+                    cid = sl.get(k)
+                    if cid and cid not in seen_ids:
+                        raise SystemExit(f"{gdir.name}/game.json: broken companion socialLinks.{k}={cid}")
+                for sk in ("unlockStage", "maxStage"):
+                    sid = sl.get(sk)
+                    if sid and str(sid) not in seen_stages:
+                        raise SystemExit(f"{gdir.name}/game.json: broken companion socialLinks.{sk}={sid}")
+            for le in comp.get("linkedEpisodes", []):
+                cid = le.get("doneCheckId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion linkedEpisodes.doneCheckId={cid}")
+                sid = le.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion linkedEpisodes.stage={sid}")
+            for blk in comp.get("tartarusBlocks", []):
+                cid = blk.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion tartarusBlocks.checkId={cid}")
+                sid = blk.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion tartarusBlocks.stage={sid}")
+            for tf in comp.get("twilightFragments", []):
+                cid = tf.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion twilightFragments.checkId={cid}")
 
     print(f"Content validation passed: {len(game_dirs)} game(s), {total_stages} stage(s), {total_items} checklist item(s).")
 
