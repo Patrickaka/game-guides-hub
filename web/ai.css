@@ -298,6 +298,46 @@
   border: 1px solid var(--border);
   background: var(--surface-elevated);
 }
+.ai-verify-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 9px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border);
+}
+.ai-verify-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.ai-verify-pill.is-grounded {
+  border-color: rgba(44, 110, 73, 0.34);
+  border-color: color-mix(in srgb, var(--primary) 34%, transparent);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.ai-verify-pill.is-warn {
+  border-color: rgba(166, 118, 27, 0.38);
+  border-color: color-mix(in srgb, var(--p3r-warn, var(--gold)) 38%, transparent);
+  background: var(--p3r-warn-soft, var(--gold-soft));
+  color: var(--p3r-warn, var(--gold));
+}
+.ai-verify-queries {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+  word-break: break-word;
+}
 .guide-ai-suggest-row {
   display: flex;
   flex-wrap: wrap;

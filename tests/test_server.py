@@ -2324,6 +2324,311 @@ class TestGeminiAssistantSuite(unittest.TestCase):
         self.assertEqual(dr["checklistDraft"][0]["id"], "in_v31_01")
         self.assertIn("待复核", dr["disclaimer"] + dr["markdown"])
 
+    def test_guide_ask_web_verify_modes_and_fallbacks(self) -> None:
+        # 0. Frontend defaults 联网核实 ON
+        ai_js_text = (ROOT / "web" / "ai.js").read_text(encoding="utf-8")
+        self.assertIn("askUseSearch: true", ai_js_text)
+
+        from gemini_client import GeminiClient
+
+        # 1. Default useSearch=True injects game identity + search prompt + parses google_search_call
+        seen_payloads: list[dict] = []
+
+        def grounded_http(method, url, headers, body, timeout, verify_tls):
+            payload = json.loads(body.decode("utf-8"))
+            seen_payloads.append(payload)
+            resp = {
+                "steps": [
+                    {
+                        "type": "google_search_call",
+                        "arguments": {"queries": ["Ocarina of Time Switch 2 Kakariko 7 cuccos"]},
+                    },
+                    {"type": "google_search_result", "call_id": "s1", "result": [{"search_suggestions": "ok"}]},
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": json.dumps(
+                                    {"answer": "已核实：第 5 只鸡可先借第 4 只鸡滑翔跳栏。", "suggestedIds": ["oot_s3_i1"]},
+                                    ensure_ascii=False,
+                                ),
+                                "annotations": [
+                                    {"type": "url_citation", "url": "https://www.zeldadungeon.net/demo", "title": "Zelda Dungeon"}
+                                ],
+                            }
+                        ],
+                    },
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+        self.app.ai.client = GeminiClient(http_req=grounded_http)
+        cookie = self.login_cookie()
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "七只鸡在哪"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_default = json.loads(raw)
+        self.assertTrue(res_default["searchRequested"])
+        self.assertTrue(res_default["searchExecuted"])
+        self.assertEqual(res_default["searchStatus"], "grounded")
+        self.assertEqual(res_default["searchNote"], "")
+        self.assertEqual(res_default["searchQueries"], ["Ocarina of Time Switch 2 Kakariko 7 cuccos"])
+        self.assertEqual(res_default["sources"][0]["title"], "Zelda Dungeon")
+        self.assertEqual(seen_payloads[-1].get("tools"), [{"type": "google_search"}])
+        self.assertEqual(
+            seen_payloads[-1].get("response_format", {}).get("schema", {}).get("required"),
+            ["answer", "suggestedIds"],
+        )
+        self.assertIn("联网核实模式", str(seen_payloads[-1].get("input") or ""))
+        self.assertIn("Switch 2", str(seen_payloads[-1].get("input") or ""))
+        self.assertIn("Ocarina of Time", str(seen_payloads[-1].get("input") or ""))
+
+        # 1b. Official aliases include English names even when >4 aliases exist (e.g. p3r)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "p3r", "stageId": "01", "question": "社群属性"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertIn("Persona 3 Reload", str(seen_payloads[-1].get("input") or ""))
+
+        # 1c. Legacy outputs top-level annotations + dict google_search_result URL extraction
+        def legacy_outputs_http(method, url, headers, body, timeout, verify_tls):
+            resp = {
+                "outputs": [
+                    {"type": "google_search_call", "arguments": {"queries": ["p3r social stats guide"]}},
+                    {"type": "google_search_result", "result": {"url": "https://www.powerpyx.com/p3r-stats/", "title": "PowerPyx"}},
+                    {
+                        "type": "text",
+                        "text": json.dumps({"answer": "legacy outputs 正常解析。", "suggestedIds": []}, ensure_ascii=False),
+                        "annotations": [{"source": "https://www.ign.com/wikis/persona-3-reload", "title": "IGN"}],
+                    },
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+        self.app.ai.client = GeminiClient(http_req=legacy_outputs_http)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "p3r", "stageId": "01", "question": "属性怎么刷"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_legacy = json.loads(raw)
+        self.assertEqual(res_legacy["searchStatus"], "grounded")
+        self.assertEqual(res_legacy["searchQueries"], ["p3r social stats guide"])
+        self.assertEqual(
+            [s["url"] for s in res_legacy["sources"]],
+            ["https://www.powerpyx.com/p3r-stats/", "https://www.ign.com/wikis/persona-3-reload"],
+        )
+
+        # 1d. candidates.groundingMetadata fallback + empty query guard
+        def candidates_empty_q_http(method, url, headers, body, timeout, verify_tls):
+            resp = {
+                "candidates": [
+                    {
+                        "content": {"parts": [{"text": json.dumps({"answer": "空词不误判。", "suggestedIds": []})}]},
+                        "groundingMetadata": {"webSearchQueries": ["", "  "], "groundingChunks": []},
+                    }
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+        self.app.ai.client = GeminiClient(http_req=candidates_empty_q_http)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "空词测试"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["searchStatus"], "not_triggered")
+
+        def candidates_grounded_http(method, url, headers, body, timeout, verify_tls):
+            resp = {
+                "candidates": [
+                    {
+                        "content": {"parts": [{"text": json.dumps({"answer": "candidates 引用。", "suggestedIds": []})}]},
+                        "groundingMetadata": {
+                            "webSearchQueries": ["oot cucco locations"],
+                            "groundingChunks": [{"web": {"uri": "https://zelda.fandom.com/wiki/Cucco", "title": "Zelda Wiki"}}],
+                        },
+                    }
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+        self.app.ai.client = GeminiClient(http_req=candidates_grounded_http)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "candidates 命中"},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_cand = json.loads(raw)
+        self.assertEqual(res_cand["searchStatus"], "grounded")
+        self.assertEqual(res_cand["searchQueries"], ["oot cucco locations"])
+        self.assertEqual(res_cand["sources"][0]["url"], "https://zelda.fandom.com/wiki/Cucco")
+
+        # Restore grounded_http for remaining assertions
+        self.app.ai.client = GeminiClient(http_req=grounded_http)
+
+        # 2. Explicit useSearch=False omits tools and marks searchStatus="off"
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "七只鸡在哪", "useSearch": False},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_off = json.loads(raw)
+        self.assertFalse(res_off["searchRequested"])
+        self.assertFalse(res_off["searchExecuted"])
+        self.assertEqual(res_off["searchStatus"], "off")
+        self.assertEqual(res_off["searchQueries"], [])
+        self.assertNotIn("tools", seen_payloads[-1])
+        self.assertNotIn("联网核实模式", str(seen_payloads[-1].get("input") or ""))
+
+        # 3. Model skips google_search -> searchStatus="not_triggered" with honest note
+        def no_search_http(method, url, headers, body, timeout, verify_tls):
+            resp = {
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {"type": "text", "text": json.dumps({"answer": "仅复述结果。", "suggestedIds": []}, ensure_ascii=False)}
+                        ],
+                    }
+                ]
+            }
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+        self.app.ai.client = GeminiClient(http_req=no_search_http)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "七只鸡在哪", "useSearch": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_not_trig = json.loads(raw)
+        self.assertTrue(res_not_trig["searchRequested"])
+        self.assertFalse(res_not_trig["searchExecuted"])
+        self.assertEqual(res_not_trig["searchStatus"], "not_triggered")
+        self.assertTrue(res_not_trig["searchNote"])
+
+        # 4. Relay rejects response_format only -> preserves tools & stays grounded;
+        #    Relay rejects tools -> marks searchStatus="relay_fallback"
+        self.app.library.config_store.save({
+            "ai_match": {
+                "enabled": True,
+                "provider": "gemini",
+                "model": "gemini-helium",
+                "api_key": "fake-gemini-key",
+                "base_url": "https://relay.example.com",
+            }
+        })
+
+        def reject_rf_only(method, url, headers, body, timeout, verify_tls):
+            payload = json.loads(body.decode("utf-8"))
+            if "response_format" in payload:
+                return 400, {"content-type": "application/json"}, json.dumps({"error": {"message": "no response_format"}}).encode("utf-8")
+            return grounded_http(method, url, headers, body, timeout, verify_tls)
+
+        self.app.ai.client = GeminiClient(http_req=reject_rf_only)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "七只鸡在哪", "useSearch": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_rf_fb = json.loads(raw)
+        self.assertEqual(res_rf_fb["searchStatus"], "grounded")
+        self.assertTrue(res_rf_fb["searchExecuted"])
+
+        def reject_tools_http(method, url, headers, body, timeout, verify_tls):
+            payload = json.loads(body.decode("utf-8"))
+            if "tools" in payload:
+                return 400, {"content-type": "application/json"}, json.dumps({"error": {"message": "tools unsupported"}}).encode("utf-8")
+            return no_search_http(method, url, headers, body, timeout, verify_tls)
+
+        self.app.ai.client = GeminiClient(http_req=reject_tools_http)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "七只鸡在哪", "useSearch": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_relay_fb = json.loads(raw)
+        self.assertFalse(res_relay_fb["searchExecuted"])
+        self.assertEqual(res_relay_fb["searchStatus"], "relay_fallback")
+        self.assertIn("中转", res_relay_fb["searchNote"])
+
+        # 4b. Relay rejects BOTH tools and response_format -> recovers on final no_both retry
+        def reject_both_http(method, url, headers, body, timeout, verify_tls):
+            payload = json.loads(body.decode("utf-8"))
+            if "tools" in payload or "response_format" in payload:
+                return 400, {"content-type": "application/json"}, json.dumps({"error": {"message": "strict relay"}}).encode("utf-8")
+            return no_search_http(method, url, headers, body, timeout, verify_tls)
+
+        self.app.ai.client = GeminiClient(http_req=reject_both_http)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "七只鸡在哪", "useSearch": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_both_fb = json.loads(raw)
+        self.assertFalse(res_both_fb["searchExecuted"])
+        self.assertEqual(res_both_fb["searchStatus"], "relay_fallback")
+
+        # 4c. Official endpoint (empty base_url) never silently drops google_search on 400
+        self.app.library.config_store.save({
+            "ai_match": {"enabled": True, "provider": "gemini", "model": "gemini-helium", "api_key": "fake-gemini-key", "base_url": ""}
+        })
+        self.app.ai.client = GeminiClient(http_req=reject_tools_http)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "七只鸡在哪", "useSearch": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 400)
+        self.assertIn("tools unsupported", json.loads(raw)["error"])
+
+        # 5. OpenAI-compatible provider -> marks searchStatus="provider_unsupported"
+        self.app.library.config_store.save({
+            "ai_match": {"enabled": True, "provider": "openai", "model": "gpt-4o-mini", "api_key": "fake-openai-key"}
+        })
+
+        def openai_http(method, url, headers, body, timeout, verify_tls):
+            resp = {"choices": [{"message": {"content": json.dumps({"answer": "OpenAI 作答", "suggestedIds": []})}}]}
+            return 200, {"content-type": "application/json"}, json.dumps(resp).encode("utf-8")
+
+        self.app.ai.client = GeminiClient(http_req=openai_http)
+        st, _, raw = self.request(
+            "POST",
+            "/api/ai/guide/ask",
+            {"gameId": "oot-switch2", "stageId": "03", "question": "七只鸡在哪", "useSearch": True},
+            cookie=cookie,
+        )
+        self.assertEqual(st, 200)
+        res_openai = json.loads(raw)
+        self.assertFalse(res_openai["searchExecuted"])
+        self.assertEqual(res_openai["searchStatus"], "provider_unsupported")
+        self.assertIn("OpenAI", res_openai["searchNote"])
+
 
 class MobileOfflineStatusTest(unittest.TestCase):
     def setUp(self) -> None:

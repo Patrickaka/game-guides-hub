@@ -171,7 +171,7 @@ class AIAssistantService:
         ai_cfg: dict[str, Any],
         *,
         images: list[dict[str, str]] | None = None,
-        use_search: bool = False,
+        use_search: bool = True,
     ) -> dict[str, Any]:
         cfg = self._require_cfg(ai_cfg)
         q = (question or "").strip()[:1200]
@@ -181,7 +181,25 @@ class AIAssistantService:
         if not q and valid_images:
             q = "我在这个画面卡住了，请结合当前阶段攻略告诉我我现在大概在哪、下一步应该做什么。"
 
-        title = str((game.get("meta") or {}).get("title") or game.get("id") or "")
+        meta = game.get("meta") or {}
+        title = str(meta.get("title") or game.get("id") or "")
+        platform = str(meta.get("platform") or "").strip()
+        raw_aliases: list[str] = []
+        seen_alias: set[str] = {title}
+        for a in meta.get("aliases") or []:
+            s = str(a).strip()
+            if s and s not in seen_alias:
+                seen_alias.add(s)
+                raw_aliases.append(s)
+        ascii_aliases = [a for a in raw_aliases if a.isascii()][:4]
+        other_aliases = [a for a in raw_aliases if not a.isascii()][:4]
+        aliases = (other_aliases + ascii_aliases)[:8]
+        game_identity = f"《{title}》"
+        if platform:
+            game_identity += f"（平台：{platform}）"
+        if aliases:
+            game_identity += f"（别名：{' / '.join(aliases)}）"
+
         stage_title = str(stage.get("title") or stage.get("id") or "")
         checklist = stage.get("checklist") or []
         unchecked = [it for it in checklist if not checked_map.get(it.get("id"))]
@@ -194,37 +212,78 @@ class AIAssistantService:
             checklist_lines.append(f"- {mark} {it.get('id')}{area}: {it.get('label', '')}")
 
         md_snippet = str(stage.get("markdown") or "")[:12000]
+        if use_search:
+            mode_guidance = (
+                "你现在处于【联网核实模式】，必须先使用 Google 搜索检索外部权威攻略与社区实机资料"
+                "（如 PowerPyx、IGN、Zelda Dungeon、Game8、Fextralife、PSNProfiles、巴哈姆特、游民星空等，"
+                "注意结合游戏英文别名与当前平台/重制版本），对玩家提问做独立核验与扩展补充。\n"
+                "请参考但绝不简单照抄或同义复述下方【当前阶段攻略正文】：\n"
+                "1. 若下方正文已写明该收集品/步骤：重点通过联网核实确认准确性，并主动补充正文未展开的"
+                "具体地标参照物、路线视角细节、易卡住的操作技巧、前置条件或版本差异（如重制版与原版改动），"
+                "避免把下方列表换句话抄一遍；\n"
+                "2. 若联网检索到的权威攻略与下方正文存在出入、疑似笔误或版本分歧：请明确标出「站内攻略写法 vs 联网核实结论」；\n"
+                "3. 若下方正文未覆盖玩家询问的细节：以联网检索到的可靠信息为主给出清晰可执行的分步解答，"
+                "仍有分歧时坦诚注明，绝不编造点位或数值；\n"
+                "4. 同时严格对照【当前阶段清单状态】（区分 [已完成] 与 [未完成]），优先提醒顺路未勾选项；"
+                "若上传了截图，结合画面线索辨认当前位置并给出不剧透后续剧情的下一步指引。"
+            )
+        else:
+            mode_guidance = (
+                "请优先依据下方真实攻略内容与玩家尚未勾选的待办回答，语气友好简洁、可执行；\n"
+                "若玩家上传了截图，请仔细辨认界面线索（地标、机关、地图标号、任务提示）并给出不剧透后续剧情的下一步指引。\n"
+                "若攻略文本未覆盖玩家询问的细节，请诚实说明并建议开启「联网核实」进一步检索，绝不编造点位或数值。"
+            )
+
         prompt = (
-            f"你是《{title}》的贴身游戏伴游助手。玩家正在阅读阶段「{stage_title}」，"
+            f"你是{game_identity}的贴身游戏伴游助手。玩家正在阅读阶段「{stage_title}」，"
             f"当前进度 {checked_count}/{len(checklist)} 项已完成。\n"
-            f"请优先依据下方真实攻略内容与玩家尚未勾选的待办回答，语气友好简洁、可执行；"
-            f"若玩家上传了截图，请仔细辨认界面线索（地标、机关、地图标号、任务提示）并给出不剧透后续剧情的下一步指引。\n"
-            f"若攻略文本未覆盖玩家询问的细节，请诚实说明并给出合理核查建议，绝不编造点位或数值。\n\n"
+            f"{mode_guidance}\n\n"
             f"【当前阶段清单状态】\n" + "\n".join(checklist_lines) + "\n\n"
             f"【当前阶段攻略正文】\n{md_snippet}\n\n"
             f"【玩家提问】\n{q}\n\n"
             f"请输出严格 JSON：\n"
-            '{"answer": "清晰的中文分步回答（可用换行和 1. 2. 列表）", "suggestedIds": ["最多3个最相关的未完成清单 id"]}'
+            '{"answer": "清晰的中文分步回答（可用换行和 1. 2. 列表，重要小节可用 **加粗**）", "suggestedIds": ["最多3个最相关的未完成清单 id"]}'
         )
+        guide_ask_schema = {
+            "type": "object",
+            "properties": {
+                "answer": {"type": "string"},
+                "suggestedIds": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["answer", "suggestedIds"],
+        }
         valid_ids = {str(it.get("id") or "") for it in unchecked}
-        parsed, sources = self.client.generate_json(
+        parsed, sources, search_meta = self.client.generate_json_with_meta(
             prompt,
             cfg,
             images=valid_images or None,
             use_search=bool(use_search),
-            timeout=50.0,
+            json_schema=guide_ask_schema,
+            timeout=60.0 if use_search else 50.0,
             error_prefix="伴游助手暂未返回有效内容，请稍后再试。",
         )
         answer = str(parsed.get("answer") or "").strip()
         if not answer:
             raise SyncError("伴游助手未生成有效回答。")
         suggested = [sid for sid in _clean_str_list(parsed.get("suggestedIds"), limit=5, item_max=80) if sid in valid_ids]
+
+        search_status = str(search_meta.get("searchStatus") or ("not_triggered" if use_search else "off"))
+        search_note_map = {
+            "not_triggered": "模型判断当前页或截图信息已足够，本次未额外发起外部搜索。",
+            "provider_unsupported": "当前 AI 接口为 OpenAI 兼容模式，不支持 Google 联网核实（可在同步设置切换 Gemini API）。",
+            "relay_fallback": "当前自定义中转接口不支持 google_search 工具，本次已自动降级为仅结合本页攻略回答。",
+        }
         return {
             "answer": answer,
             "suggestedIds": suggested,
             "sources": sources,
             "checkedCount": checked_count,
             "totalCount": len(checklist),
+            "searchRequested": bool(use_search),
+            "searchExecuted": bool(search_meta.get("searchExecuted")),
+            "searchQueries": list(search_meta.get("searchQueries") or []),
+            "searchStatus": search_status,
+            "searchNote": search_note_map.get(search_status, ""),
         }
 
     # ---------- 9. Next-Step TTS Voice Briefing ----------

@@ -1672,7 +1672,7 @@ def make_handler(app: GuideApp):
                         str(body.get("question") or ""),
                         ai_cfg,
                         images=body.get("images"),
-                        use_search=bool(body.get("useSearch", False)),
+                        use_search=bool(body.get("useSearch", True)),
                     )
                     self._send_json(200, {"ok": True, **res})
                     return

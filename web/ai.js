@@ -7,6 +7,8 @@
   const ICON_IMG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
   const ICON_NEWS = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>';
   const ICON_SHIELD = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
+  const ICON_GLOBE = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
+  const ICON_INFO = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>';
 
   const CAT_LABELS = {
     missable: '易错过',
@@ -24,7 +26,7 @@
     guideKey: '',
     activeGuidePanel: null, // 'ask' | 'audit' | 'draft' | null
     askQuestion: '',
-    askUseSearch: false,
+    askUseSearch: true,
     askImages: [], // [{mimeType, dataB64, previewUrl}]
     askLoading: false,
     askResult: null,
@@ -145,6 +147,27 @@
     return `<div class="ai-sources-row"><span class="ai-sources-label">参考来源：</span>${chips.join('')}</div>`;
   }
 
+  function renderAskSearchBadge(res) {
+    if (!res) return '';
+    const status = String(res.searchStatus || '');
+    const queries = Array.isArray(res.searchQueries) ? res.searchQueries.filter(Boolean).slice(0, 3) : [];
+    const note = String(res.searchNote || '').trim();
+    if (status === 'grounded') {
+      const qHtml = queries.length
+        ? `<span class="ai-verify-queries" title="${esc(queries.join('；'))}">检索：${esc(queries.join(' · '))}</span>`
+        : '';
+      return `<div class="ai-verify-bar"><span class="ai-verify-pill is-grounded">${ICON_GLOBE}<span>已联网交叉核实</span></span>${qHtml}</div>`;
+    }
+    if (status === 'off') {
+      return `<div class="ai-verify-bar"><span class="ai-verify-pill is-muted">${ICON_INFO}<span>已关闭联网核实（仅基于本页攻略与进度）</span></span></div>`;
+    }
+    if (status === 'not_triggered' || status === 'provider_unsupported' || status === 'relay_fallback') {
+      const text = note || '本次未额外发起外部搜索';
+      return `<div class="ai-verify-bar"><span class="ai-verify-pill is-warn">${ICON_INFO}<span>${esc(text)}</span></span></div>`;
+    }
+    return '';
+  }
+
   function renderErrorBox(msg) {
     const text = String(msg || '请求失败，请稍后重试。');
     const needKey = /API Key|未配置/.test(text);
@@ -244,6 +267,7 @@
       aiState.activeGuidePanel = null;
       aiState.askQuestion = '';
       aiState.askImages = [];
+      aiState.askLoading = false;
       aiState.askResult = null;
       aiState.askError = '';
       aiState.auditResult = null;
@@ -302,9 +326,10 @@
             <button type="button" class="guide-ai-quick-pill" data-ai-quick="本阶段有哪些一旦错过就绝版的收集品或支线？">哪些漏了就绝版？</button>
             <button type="button" class="guide-ai-quick-pill" data-ai-quick="按我当前未勾选的进度，接下来 30 分钟先清哪几条最顺路？">30 分钟顺路建议</button>
             <button type="button" class="guide-ai-quick-pill" data-ai-quick="请用不剧透的方式提醒本阶段最容易卡关或踩坑的地方。">易卡关避坑提示</button>
+            <button type="button" class="guide-ai-quick-pill" data-ai-quick="请联网核对本阶段是否有重制版改动、外网攻略差异或最容易漏掉的细节。">联网核对勘误 / 差异</button>
           </div>
           <div class="guide-ai-composer">
-            <textarea id="ai-guide-input" class="guide-ai-textarea" placeholder="直接问卡关点、漏掉的收集品怎么补，或点下方上传电视/游戏截图...">${esc(aiState.askQuestion)}</textarea>
+            <textarea id="ai-guide-input" class="guide-ai-textarea" placeholder="直接问卡关点、版本差异或漏掉的收集品怎么补，或上传截图（Ctrl+Enter 发送）...">${esc(aiState.askQuestion)}</textarea>
             ${thumbs ? `<div class="guide-ai-thumb-strip">${thumbs}</div>` : ''}
             <div class="guide-ai-compose-foot">
               <div class="guide-ai-attach-group">
@@ -312,14 +337,15 @@
                   ${ICON_IMG}<span>传卡关截图（${aiState.askImages.length}/2）</span>
                   <input id="ai-guide-file" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
                 </label>
-                <button type="button" id="ai-guide-search-toggle" class="ai-chip-btn is-secondary${aiState.askUseSearch ? ' active' : ''}">联网核实：${aiState.askUseSearch ? '开' : '关'}</button>
+                <button type="button" id="ai-guide-search-toggle" class="ai-chip-btn is-secondary${aiState.askUseSearch ? ' active' : ''}" title="${aiState.askUseSearch ? '默认开启：发送后将调用 Google 搜索核对站外攻略并补充细节' : '已关闭：仅依据本页攻略正文与当前进度回答'}">联网核实：${aiState.askUseSearch ? '开' : '关'}</button>
               </div>
-              <button type="button" id="ai-guide-send" class="ai-chip-btn"${aiState.askLoading ? ' disabled' : ''}>${ICON_SPARK}<span>${aiState.askLoading ? '思考中...' : '发送提问'}</span></button>
+              <button type="button" id="ai-guide-send" class="ai-chip-btn"${aiState.askLoading ? ' disabled' : ''}>${ICON_SPARK}<span>${aiState.askLoading ? (aiState.askUseSearch ? '联网核实中...' : '思考中...') : '发送提问'}</span></button>
             </div>
           </div>
           ${aiState.askError ? `<div style="margin-top:10px;">${renderErrorBox(aiState.askError)}</div>` : ''}
           ${aiState.askResult ? `
             <div class="guide-ai-answer">
+              ${renderAskSearchBadge(aiState.askResult)}
               ${renderRichText(aiState.askResult.answer)}
               ${jumpChips}
               ${renderSources(aiState.askResult.sources)}
@@ -501,6 +527,13 @@
       inputEl.addEventListener('input', (e) => {
         aiState.askQuestion = e.target.value;
       });
+      inputEl.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !aiState.askLoading) {
+          e.preventDefault();
+          const sendBtn = $('ai-guide-send');
+          if (sendBtn) sendBtn.click();
+        }
+      });
     }
     mount.querySelectorAll('[data-ai-quick]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -537,6 +570,7 @@
     }
     if ($('ai-guide-send')) {
       $('ai-guide-send').addEventListener('click', async () => {
+        const reqKey = aiState.guideKey;
         aiState.askLoading = true;
         aiState.askError = '';
         renderGuideTools(mount, game, stage);
@@ -548,10 +582,13 @@
             useSearch: aiState.askUseSearch,
             images: aiState.askImages.map((im) => ({ mimeType: im.mimeType, dataB64: im.dataB64 })),
           });
+          if (aiState.guideKey !== reqKey) return;
           aiState.askResult = res;
         } catch (err) {
+          if (aiState.guideKey !== reqKey) return;
           aiState.askError = err.message;
         } finally {
+          if (aiState.guideKey !== reqKey) return;
           aiState.askLoading = false;
           renderGuideTools(mount, game, stage);
         }

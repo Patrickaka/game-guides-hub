@@ -95,12 +95,53 @@ def _extract_error_detail(raw: bytes) -> str:
     return ""
 
 
-def _parse_gemini_interaction(data: dict[str, Any]) -> tuple[str, list[dict[str, str]], dict[str, Any] | None]:
-    """Extracts (text, deduped url_citation sources, last audio content block) from an Interaction response."""
+def _extract_gemini_interaction_details(data: dict[str, Any]) -> dict[str, Any]:
+    """Extracts text, deduped citation sources, audio block, and search grounding metadata."""
     text_out = ""
     sources: list[dict[str, str]] = []
     seen_urls: set[str] = set()
+    search_queries: list[str] = []
+    seen_queries: set[str] = set()
+    saw_search_step = False
     audio_block: dict[str, Any] | None = None
+
+    def _add_source(raw_url: Any, raw_title: Any = "") -> None:
+        u = sanitize_http_url(raw_url or "")
+        if u and u not in seen_urls:
+            seen_urls.add(u)
+            title = str(raw_title or "").strip()[:120] or u
+            sources.append({"title": title, "url": u})
+
+    def _add_queries(raw_queries: Any) -> bool:
+        added = False
+        if not isinstance(raw_queries, list):
+            return False
+        for q in raw_queries:
+            qs = str(q or "").strip()[:160]
+            if qs and qs not in seen_queries:
+                seen_queries.add(qs)
+                search_queries.append(qs)
+                added = True
+        return added
+
+    def _collect_search_result(res_obj: Any) -> None:
+        if isinstance(res_obj, dict):
+            _add_source(res_obj.get("url"), res_obj.get("title"))
+        elif isinstance(res_obj, list):
+            for entry in res_obj:
+                if isinstance(entry, dict):
+                    _add_source(entry.get("url"), entry.get("title"))
+
+    def _collect_annotations(annos: Any) -> None:
+        if not isinstance(annos, list):
+            return
+        for a in annos:
+            if not isinstance(a, dict):
+                continue
+            atype = a.get("type")
+            if atype not in ("url_citation", None) and not a.get("source"):
+                continue
+            _add_source(a.get("url") or a.get("source"), a.get("title"))
 
     for node_key in ("outputs", "steps"):
         arr = data.get(node_key)
@@ -109,43 +150,83 @@ def _parse_gemini_interaction(data: dict[str, Any]) -> tuple[str, list[dict[str,
         for item in arr:
             if not isinstance(item, dict):
                 continue
-            if node_key == "steps" and item.get("type") not in (None, "model_output"):
+            itype = item.get("type")
+            if itype == "google_search_call":
+                saw_search_step = True
+                args = item.get("arguments")
+                if isinstance(args, dict):
+                    _add_queries(args.get("queries"))
+                continue
+            if itype == "google_search_result":
+                saw_search_step = True
+                _collect_search_result(item.get("result"))
+                continue
+            if node_key == "steps" and itype not in (None, "model_output"):
                 continue
             if isinstance(item.get("text"), str) and item["text"].strip():
                 text_out = item["text"]
+            _collect_annotations(item.get("annotations"))
+
             content = item.get("content")
-            if isinstance(content, list):
-                text_parts: list[str] = []
-                for part in content:
-                    if not isinstance(part, dict):
-                        continue
-                    ptype = part.get("type")
-                    if ptype == "audio" and isinstance(part.get("data"), str) and part["data"]:
-                        audio_block = part
-                    if isinstance(part.get("text"), str) and part["text"]:
-                        text_parts.append(part["text"])
-                    annos = part.get("annotations")
-                    if isinstance(annos, list):
-                        for a in annos:
-                            if not isinstance(a, dict) or a.get("type") != "url_citation":
-                                continue
-                            u = sanitize_http_url(a.get("url") or "")
-                            if u and u not in seen_urls:
-                                seen_urls.add(u)
-                                title = str(a.get("title") or "").strip()[:120] or u
-                                sources.append({"title": title, "url": u})
-                if text_parts:
-                    joined = "\n".join(text_parts).strip()
-                    if joined:
-                        text_out = joined
+            if not isinstance(content, list):
+                continue
+            text_parts: list[str] = []
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                ptype = part.get("type")
+                if ptype == "google_search_call":
+                    saw_search_step = True
+                    args = part.get("arguments")
+                    if isinstance(args, dict):
+                        _add_queries(args.get("queries"))
+                    continue
+                if ptype == "google_search_result":
+                    saw_search_step = True
+                    _collect_search_result(part.get("result"))
+                    continue
+                if ptype == "audio" and isinstance(part.get("data"), str) and part["data"]:
+                    audio_block = part
+                if isinstance(part.get("text"), str) and part["text"]:
+                    text_parts.append(part["text"])
+                _collect_annotations(part.get("annotations"))
+            if text_parts:
+                joined = "\n".join(text_parts).strip()
+                if joined:
+                    text_out = joined
 
-    if not text_out and isinstance(data.get("candidates"), list):
-        try:
-            text_out = data["candidates"][0]["content"]["parts"][0]["text"]
-        except Exception:
-            pass
+    if isinstance(data.get("candidates"), list) and data["candidates"]:
+        cand0 = data["candidates"][0] if isinstance(data["candidates"][0], dict) else {}
+        if not text_out:
+            try:
+                text_out = cand0["content"]["parts"][0]["text"]
+            except Exception:
+                pass
+        gm = cand0.get("groundingMetadata")
+        if isinstance(gm, dict):
+            if _add_queries(gm.get("webSearchQueries")):
+                saw_search_step = True
+            chunks = gm.get("groundingChunks")
+            if isinstance(chunks, list):
+                for ch in chunks:
+                    web = ch.get("web") if isinstance(ch, dict) else None
+                    if isinstance(web, dict) and web.get("uri"):
+                        saw_search_step = True
+                        _add_source(web.get("uri"), web.get("title"))
 
-    return text_out.strip(), sources[:12], audio_block
+    return {
+        "text": text_out.strip(),
+        "sources": sources[:12],
+        "audio": audio_block,
+        "searchQueries": search_queries[:6],
+        "sawSearchStep": saw_search_step or bool(sources),
+    }
+
+
+def _parse_gemini_interaction(data: dict[str, Any]) -> tuple[str, list[dict[str, str]], dict[str, Any] | None]:
+    """Extracts (text, deduped url_citation sources, last audio content block) from an Interaction response."""
+    details = _extract_gemini_interaction_details(data)
+    return details["text"], details["sources"], details["audio"]
 
 
 class GeminiClient:
@@ -174,7 +255,7 @@ class GeminiClient:
             new_path = f"{path}/v1beta/interactions"
         return urllib.parse.urlunsplit((parts.scheme, parts.netloc, new_path, parts.query, ""))
 
-    def _call_raw(
+    def _call_raw_with_meta(
         self,
         prompt: str,
         ai_cfg: dict[str, Any],
@@ -183,9 +264,10 @@ class GeminiClient:
         images: list[dict[str, str]] | None = None,
         use_search: bool = False,
         expect_json: bool = False,
+        json_schema: dict[str, Any] | None = None,
         timeout: float = 45.0,
         missing_key_msg: str = "尚未配置 AI API Key，请前往「同步设置 → AI 助手」填写后使用。",
-    ) -> tuple[str, list[dict[str, str]]]:
+    ) -> tuple[str, list[dict[str, str]], dict[str, Any]]:
         api_key = str((ai_cfg or {}).get("api_key") or "").strip()
         if not api_key:
             raise SyncError(missing_key_msg)
@@ -231,28 +313,41 @@ class GeminiClient:
             if use_search:
                 req_body["tools"] = [{"type": "google_search"}]
             if expect_json:
-                req_body["response_format"] = {
+                rf: dict[str, Any] = {
                     "type": "text",
                     "mime_type": "application/json",
                 }
+                if isinstance(json_schema, dict) and json_schema:
+                    rf["schema"] = json_schema
+                req_body["response_format"] = rf
 
+            sent_body = dict(req_body)
             status, _, raw = self.http_req(
-                "POST", endpoint, headers, json.dumps(req_body).encode("utf-8"), timeout, True
+                "POST", endpoint, headers, json.dumps(sent_body).encode("utf-8"), timeout, True
             )
-            # Retry without response_format if the model/tool combination rejects JSON mime enforcement
-            if status == 400 and expect_json and "response_format" in req_body:
-                retry_body = dict(req_body)
-                retry_body.pop("response_format", None)
+            # Retry without response_format first so google_search is preserved if JSON enforcement caused 400
+            if status == 400 and expect_json and "response_format" in sent_body:
+                no_rf = dict(req_body)
+                no_rf.pop("response_format", None)
+                sent_body = no_rf
                 status, _, raw = self.http_req(
-                    "POST", endpoint, headers, json.dumps(retry_body).encode("utf-8"), timeout, True
+                    "POST", endpoint, headers, json.dumps(sent_body).encode("utf-8"), timeout, True
                 )
             # Retry without google_search only if a third-party relay rejects the tool schema
             if status == 400 and use_search and "tools" in req_body and base_url:
-                retry_body = dict(req_body)
-                retry_body.pop("tools", None)
+                no_tools = dict(req_body)
+                no_tools.pop("tools", None)
+                sent_body = no_tools
                 status, _, raw = self.http_req(
-                    "POST", endpoint, headers, json.dumps(retry_body).encode("utf-8"), timeout, True
+                    "POST", endpoint, headers, json.dumps(sent_body).encode("utf-8"), timeout, True
                 )
+                if status == 400 and expect_json and "response_format" in sent_body:
+                    no_both = dict(sent_body)
+                    no_both.pop("response_format", None)
+                    sent_body = no_both
+                    status, _, raw = self.http_req(
+                        "POST", endpoint, headers, json.dumps(sent_body).encode("utf-8"), timeout, True
+                    )
 
             if status in (401, 403):
                 raise SyncError("Gemini API Key 无效或无权限。")
@@ -261,8 +356,29 @@ class GeminiClient:
                 raise SyncError(f"Gemini AI 返回异常 HTTP {status}" + (f"：{detail}" if detail else "。"))
 
             data = json.loads(raw.decode("utf-8"))
-            text_out, sources, _ = _parse_gemini_interaction(data)
-            return text_out, sources
+            details = _extract_gemini_interaction_details(data)
+            relay_fallback = bool(use_search and "tools" not in sent_body)
+            search_executed = bool(
+                use_search and not relay_fallback and (details["sawSearchStep"] or details["searchQueries"])
+            )
+            if not use_search:
+                search_status = "off"
+            elif relay_fallback:
+                search_status = "relay_fallback"
+            elif search_executed:
+                search_status = "grounded"
+            else:
+                search_status = "not_triggered"
+
+            meta = {
+                "provider": provider,
+                "searchRequested": bool(use_search),
+                "searchExecuted": search_executed,
+                "searchQueries": details["searchQueries"] if search_executed else [],
+                "searchStatus": search_status,
+            }
+            out_sources = details["sources"] if (use_search and not relay_fallback) else []
+            return details["text"], out_sources, meta
 
         # OpenAI-compatible fallback
         model = str((ai_cfg or {}).get("model") or "gpt-4o-mini").strip()
@@ -322,7 +438,67 @@ class GeminiClient:
             text_out = str(data["choices"][0]["message"]["content"] or "").strip()
         except Exception:
             text_out = ""
-        return text_out, []
+        meta = {
+            "provider": provider,
+            "searchRequested": bool(use_search),
+            "searchExecuted": False,
+            "searchQueries": [],
+            "searchStatus": "provider_unsupported" if use_search else "off",
+        }
+        return text_out, [], meta
+
+    def _call_raw(
+        self,
+        prompt: str,
+        ai_cfg: dict[str, Any],
+        *,
+        system: str = "",
+        images: list[dict[str, str]] | None = None,
+        use_search: bool = False,
+        expect_json: bool = False,
+        json_schema: dict[str, Any] | None = None,
+        timeout: float = 45.0,
+        missing_key_msg: str = "尚未配置 AI API Key，请前往「同步设置 → AI 助手」填写后使用。",
+    ) -> tuple[str, list[dict[str, str]]]:
+        text_out, sources, _ = self._call_raw_with_meta(
+            prompt,
+            ai_cfg,
+            system=system,
+            images=images,
+            use_search=use_search,
+            expect_json=expect_json,
+            json_schema=json_schema,
+            timeout=timeout,
+            missing_key_msg=missing_key_msg,
+        )
+        return text_out, sources
+
+    def generate_json_with_meta(
+        self,
+        prompt: str,
+        ai_cfg: dict[str, Any],
+        *,
+        system: str = "",
+        images: list[dict[str, str]] | None = None,
+        use_search: bool = False,
+        json_schema: dict[str, Any] | None = None,
+        timeout: float = 45.0,
+        error_prefix: str = "AI 未返回有效 JSON。",
+    ) -> tuple[dict[str, Any], list[dict[str, str]], dict[str, Any]]:
+        text_out, sources, meta = self._call_raw_with_meta(
+            prompt,
+            ai_cfg,
+            system=system,
+            images=images,
+            use_search=use_search,
+            expect_json=True,
+            json_schema=json_schema,
+            timeout=timeout,
+        )
+        parsed = extract_json_object(text_out)
+        if not parsed:
+            raise SyncError(error_prefix)
+        return parsed, sources, meta
 
     def generate_json(
         self,
@@ -332,21 +508,20 @@ class GeminiClient:
         system: str = "",
         images: list[dict[str, str]] | None = None,
         use_search: bool = False,
+        json_schema: dict[str, Any] | None = None,
         timeout: float = 45.0,
         error_prefix: str = "AI 未返回有效 JSON。",
     ) -> tuple[dict[str, Any], list[dict[str, str]]]:
-        text_out, sources = self._call_raw(
+        parsed, sources, _ = self.generate_json_with_meta(
             prompt,
             ai_cfg,
             system=system,
             images=images,
             use_search=use_search,
-            expect_json=True,
+            json_schema=json_schema,
             timeout=timeout,
+            error_prefix=error_prefix,
         )
-        parsed = extract_json_object(text_out)
-        if not parsed:
-            raise SyncError(error_prefix)
         return parsed, sources
 
     def generate_text(
