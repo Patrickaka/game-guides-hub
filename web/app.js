@@ -14,11 +14,14 @@
     pollTimer: null,
     activeMapIdx: 0,
     companion: {
+      gameId: '',
       tab: '',
       quizMonth: 'all',
       quizExamOnly: false,
       quizSearch: '',
       slFilter: 'all',
+      abTrophyFilter: 'all',
+      abTrophySearch: '',
     },
     isOffline: typeof navigator !== 'undefined' && navigator.onLine === false,
     offlineBusy: false,
@@ -1426,6 +1429,19 @@
   }
 
   function renderStageCalendarRibbon(stage) {
+    const gr = stage && stage.galaxyRibbon;
+    if (gr && typeof gr === 'object') {
+      const gChips = [];
+      if (gr.badge) {
+        gChips.push(`<span class="p3r-moon-pill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg><span>${escapeHtml(gr.badge)}</span></span>`);
+      }
+      if (gr.botsTarget) gChips.push(`<span class="p3r-cal-chip is-boss">${escapeHtml(gr.botsTarget)}</span>`);
+      if (gr.puzzlesTarget) gChips.push(`<span class="p3r-cal-chip">${escapeHtml(gr.puzzlesTarget)}</span>`);
+      if (gr.warpsTarget) gChips.push(`<span class="p3r-cal-chip">${escapeHtml(gr.warpsTarget)}</span>`);
+      if (gr.shipPart) gChips.push(`<span class="p3r-cal-chip">${escapeHtml(gr.shipPart)}</span>`);
+      if (gr.alert) gChips.push(`<span class="p3r-cal-chip is-warn">${escapeHtml(gr.alert)}</span>`);
+      return gChips.length ? `<div class="p3r-moon-ribbon">${gChips.join('')}</div>` : '';
+    }
     const cal = stage && stage.calendar;
     if (!cal || typeof cal !== 'object') return '';
     const chips = [];
@@ -1447,10 +1463,42 @@
     return chips.length ? `<div class="p3r-moon-ribbon">${chips.join('')}</div>` : '';
   }
 
+  function ensureCompanionGameScope(game) {
+    if (!game) return;
+    if (state.companion.gameId !== game.id) {
+      state.companion.gameId = game.id;
+      state.companion.tab = '';
+      state.companion.quizMonth = 'all';
+      state.companion.quizExamOnly = false;
+      state.companion.quizSearch = '';
+      state.companion.slFilter = 'all';
+      state.companion.abTrophyFilter = 'all';
+      state.companion.abTrophySearch = '';
+    }
+  }
+
   function getCompanionStats(game) {
     const comp = game && game.meta && game.meta.companion;
     if (!comp) return null;
     const checked = game.checked || {};
+    if (comp.type === 'astro-bot') {
+      const warps = Array.isArray(comp.warps) ? comp.warps : [];
+      const galaxies = Array.isArray(comp.galaxies) ? comp.galaxies : [];
+      const trophies = Array.isArray(comp.trophies) ? comp.trophies : [];
+      const challenges = Array.isArray(comp.challenges) ? comp.challenges : [];
+      const baseTrophies = trophies.filter((t) => t.category !== 'dlc');
+      return {
+        type: 'astro-bot',
+        warpsDone: warps.filter((w) => w.checkId && checked[w.checkId]).length,
+        warpsTotal: warps.length,
+        galaxiesDone: galaxies.filter((g) => g.checkId && checked[g.checkId]).length,
+        galaxiesTotal: galaxies.length,
+        baseTrophiesDone: baseTrophies.filter((t) => t.checkId && checked[t.checkId]).length,
+        baseTrophiesTotal: baseTrophies.length,
+        trophiesTotal: trophies.length,
+        challengesTotal: challenges.length,
+      };
+    }
     const slList = Array.isArray(comp.socialLinks) ? comp.socialLinks : [];
     const leList = Array.isArray(comp.linkedEpisodes) ? comp.linkedEpisodes : [];
     const fragList = Array.isArray(comp.twilightFragments) ? comp.twilightFragments : [];
@@ -1459,6 +1507,7 @@
     const leDone = leList.filter((l) => l.doneCheckId && checked[l.doneCheckId]).length;
     const fragDone = fragList.filter((f) => f.checkId && checked[f.checkId]).length;
     return {
+      type: 'p3r',
       quizTotal: (comp.quizzes || []).length,
       slUnlocked,
       slMax,
@@ -1468,6 +1517,161 @@
       fragDone,
       fragTotal: fragList.length,
     };
+  }
+
+  function renderAstroTrophyResultsHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const list = (comp && comp.trophies) || [];
+    const checked = game.checked || {};
+    const term = String(state.companion.abTrophySearch || '').trim().toLowerCase();
+    const flt = state.companion.abTrophyFilter || 'all';
+    const gradeLabel = { platinum: '白金', gold: '金杯', silver: '银杯', bronze: '铜杯' };
+    const filtered = list.filter((t) => {
+      const done = !!(t.checkId && checked[t.checkId]);
+      if (flt === 'pending' && done) return false;
+      if (flt === 'misc' && t.category !== 'misc') return false;
+      if (flt === 'dlc' && t.category !== 'dlc') return false;
+      if (flt === 'major' && !(t.grade === 'platinum' || t.grade === 'gold' || t.grade === 'silver')) return false;
+      if (term) {
+        const hay = `${t.name} ${t.en || ''} ${t.desc || ''} ${t.stage || ''}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      return true;
+    });
+    if (!filtered.length) {
+      return '<div class="sees-empty">没有匹配到对应奖杯，试试换个关键词或筛选条件。</div>';
+    }
+    return `
+      <div class="sees-sl-grid">
+        ${filtered.map((t) => {
+          const isDone = !!(t.checkId && checked[t.checkId]);
+          const g = t.grade || 'bronze';
+          return `
+            <div class="sees-sl-card${isDone ? ' is-max' : ''}" data-ab-trophy-card="${escapeHtml(t.checkId || '')}" data-ab-trophy-cat="${escapeHtml(t.category || '')}">
+              <div class="sees-sl-head">
+                ${t.checkId ? `<label class="check-inline" style="min-width:0;gap:7px;"><input type="checkbox" data-sees-frag-id="${escapeHtml(t.checkId)}"${isDone ? ' checked' : ''} /><span class="sees-sl-name">${escapeHtml(t.name)}</span></label>` : `<span class="sees-sl-name">${escapeHtml(t.name)}</span>`}
+                <span class="ab-grade-badge is-${escapeHtml(g)}">${escapeHtml(gradeLabel[g] || g)}</span>
+              </div>
+              ${t.en ? `<div style="font-size:11px;color:var(--muted);">${escapeHtml(t.en)}</div>` : ''}
+              <div class="sees-sl-meta">${escapeHtml(t.desc || '')}</div>
+              <div class="sees-sl-foot">
+                <span class="sees-status-badge${isDone ? ' is-max' : ''}">${isDone ? '✓ 已解锁' : (t.category === 'dlc' ? '免费更新 DLC' : '本篇白金必拿')}</span>
+                ${t.stage ? `<button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(t.stage)}">第 ${escapeHtml(t.stage)} 阶段 →</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function renderAstroCompanionBodyHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const tab = state.companion.tab;
+    if (!comp || !tab) return '';
+    const checked = game.checked || {};
+
+    if (tab === 'warps') {
+      const warps = comp.warps || [];
+      return `
+        <div class="sees-body">
+          <div class="sees-sl-grid">
+            ${warps.map((w) => {
+              const isDone = !!(w.checkId && checked[w.checkId]);
+              return `
+                <div class="sees-sl-card${isDone ? ' is-max' : ''}">
+                  <div class="sees-sl-head">
+                    ${w.checkId ? `<label class="check-inline" style="min-width:0;gap:7px;"><input type="checkbox" data-sees-frag-id="${escapeHtml(w.checkId)}"${isDone ? ' checked' : ''} /><span class="sees-roman">${escapeHtml(w.num)}</span><span class="sees-sl-name">${escapeHtml(w.sourceLevel)} → ${escapeHtml(w.targetLevel)}</span></label>` : `<div class="sees-arcana-wrap"><span class="sees-roman">${escapeHtml(w.num)}</span><span class="sees-sl-name">${escapeHtml(w.sourceLevel)} → ${escapeHtml(w.targetLevel)}</span></div>`}
+                    <span class="sees-status-badge${isDone ? ' is-max' : ''}">${isDone ? '✓ 已开启' : escapeHtml(w.galaxy)}</span>
+                  </div>
+                  <div class="sees-sl-meta">${escapeHtml(w.hint)}</div>
+                  <div class="sees-sl-foot">
+                    <button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(w.stage)}">源关卡：第 ${escapeHtml(w.stage)} 阶段</button>
+                    <button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(w.targetStage)}">失落关：第 ${escapeHtml(w.targetStage)} 阶段 →</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (tab === 'trophies') {
+      const allTr = comp.trophies || [];
+      const baseCnt = allTr.filter((t) => t.category !== 'dlc').length;
+      const dlcCnt = allTr.length - baseCnt;
+      const allLabel = dlcCnt > 0 ? `全部 (${baseCnt}+${dlcCnt}组)` : `全部 (${allTr.length})`;
+      const filters = [
+        { k: 'all', label: allLabel },
+        { k: 'misc', label: '易漏杂项铜杯' },
+        { k: 'major', label: '白金 / 金 / 银' },
+        { k: 'dlc', label: '免费更新 DLC' },
+        { k: 'pending', label: '仅看未解锁' },
+      ];
+      return `
+        <div class="sees-body">
+          <div class="sees-toolbar">
+            <div class="sees-search-box">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="ab-trophy-search" class="sees-search-input" type="search" value="${escapeHtml(state.companion.abTrophySearch)}" placeholder="搜奖杯名 / VIP 角色 / 关卡（如 乌鸦、金蛋、托尔、桐生）..." />
+            </div>
+          </div>
+          <div class="sees-filter-row" style="margin-bottom:10px;">
+            ${filters.map((f) => `<button type="button" class="sees-pill${state.companion.abTrophyFilter === f.k ? ' active' : ''}" data-ab-trophy-filter="${escapeHtml(f.k)}">${escapeHtml(f.label)}</button>`).join('')}
+          </div>
+          <div id="ab-trophy-results">${renderAstroTrophyResultsHtml(game)}</div>
+        </div>
+      `;
+    }
+
+    if (tab === 'galaxies') {
+      const galaxies = comp.galaxies || [];
+      return `
+        <div class="sees-body">
+          <div class="sees-tower-grid" style="margin-bottom:0;">
+            ${galaxies.map((g) => {
+              const isDone = !!(g.checkId && checked[g.checkId]);
+              return `
+                <div class="sees-block-card${isDone ? ' is-done' : ''}">
+                  <div class="sees-sl-head">
+                    <span class="sees-sl-name">${escapeHtml(g.name)}</span>
+                    <span class="sees-status-badge${isDone ? ' is-max' : ''}">${isDone ? '★ 已全清' : escapeHtml(g.part)}</span>
+                  </div>
+                  <div class="sees-block-floors">机器人 ${escapeHtml(String(g.bots))} · 拼图 ${escapeHtml(String(g.puzzles))}${g.warps ? ` · 旋涡 ${escapeHtml(String(g.warps))}` : ''}</div>
+                  <div class="sees-sl-meta"><strong>首领：</strong>${escapeHtml(g.boss)}</div>
+                  <div class="sees-sl-meta">${escapeHtml(g.note)}</div>
+                  ${g.stage ? `<div class="sees-sl-foot"><span style="color:var(--muted);">${escapeHtml(g.en || '')}</span><button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(g.stage)}">第 ${escapeHtml(g.stage)} 阶段 →</button></div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (tab === 'challenges') {
+      const list = comp.challenges || [];
+      return `
+        <div class="sees-body">
+          <div class="sees-sl-grid">
+            ${list.map((c) => `
+              <div class="sees-sl-card">
+                <div class="sees-sl-head">
+                  <span class="sees-sl-name">${escapeHtml(c.name)}</span>
+                  <span class="sees-status-badge is-unlocked">${escapeHtml(c.group)}</span>
+                </div>
+                <div class="sees-block-floors">${escapeHtml(c.target)}</div>
+                <div class="sees-sl-meta">${escapeHtml(c.tip)}</div>
+                ${c.stage ? `<div class="sees-sl-foot"><span style="color:var(--muted);">高难与速通口诀</span><button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(c.stage)}">第 ${escapeHtml(c.stage)} 阶段 →</button></div>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    return '';
   }
 
   function renderCompanionQuizResultsHtml(game) {
@@ -1667,8 +1871,44 @@
   function renderCompanionHubHtml(game) {
     const comp = game && game.meta && game.meta.companion;
     if (!comp) return '';
+    ensureCompanionGameScope(game);
     const stats = getCompanionStats(game);
     const activeTab = state.companion.tab;
+    if (comp.type === 'astro-bot') {
+      const abTabs = [
+        { id: 'warps', label: '10 失落旋涡', count: `${stats.warpsDone}/${stats.warpsTotal}` },
+        { id: 'trophies', label: '白金与DLC奖杯', count: `${stats.baseTrophiesDone}/${stats.baseTrophiesTotal}` },
+        { id: 'galaxies', label: '全星系矩阵', count: `${stats.galaxiesDone}/${stats.galaxiesTotal}` },
+        { id: 'challenges', label: '虚空与速通口诀', count: `${stats.challengesTotal}条` },
+      ];
+      return `
+        <section id="sees-companion-root" class="sees-hub" aria-label="${escapeHtml(comp.title || 'DualSense 星际导航仪')}">
+          <div class="sees-head">
+            <div class="sees-brand">
+              <div class="sees-emblem" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+              </div>
+              <div class="sees-title-wrap">
+                <div class="sees-title-row">
+                  <h2 class="sees-title">${escapeHtml(comp.title || 'DualSense 星际导航仪')}</h2>
+                  <span class="sees-live-chip">旋涡 ${stats.warpsDone}/${stats.warpsTotal} · 本篇奖杯 ${stats.baseTrophiesDone}/${stats.baseTrophiesTotal}</span>
+                </div>
+                <p class="sees-sub">${escapeHtml(comp.subtitle || '随时速查失落银河 10 处旋涡、全奖杯条件、星系账目与高难虚空破关口诀')}</p>
+              </div>
+            </div>
+            <div class="sees-tabs" role="tablist">
+              ${abTabs.map((t) => `
+                <button type="button" role="tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" class="sees-tab-btn${activeTab === t.id ? ' active' : ''}" data-sees-tab="${t.id}">
+                  <span>${escapeHtml(t.label)}</span>
+                  <span class="sees-tab-count">${escapeHtml(t.count)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          ${renderAstroCompanionBodyHtml(game)}
+        </section>
+      `;
+    }
     const tabs = [
       { id: 'quiz', label: '课堂与考试', count: `${stats.quizTotal}题` },
       { id: 'sl', label: '22 社群排期', count: `${stats.slMax}/${stats.slTotal}` },
@@ -1769,6 +2009,45 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     });
+    const abSearch = root.querySelector('#ab-trophy-search');
+    if (abSearch) {
+      let abComposing = false;
+      const applyAb = () => {
+        state.companion.abTrophySearch = abSearch.value;
+        const resEl = root.querySelector('#ab-trophy-results');
+        if (resEl) {
+          resEl.innerHTML = renderAstroTrophyResultsHtml(game);
+          resEl.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
+            inp.addEventListener('change', () => {
+              const id = inp.getAttribute('data-sees-frag-id');
+              if (id) applyLocalToggle(game, [{ id, checked: inp.checked }]);
+            });
+          });
+          resEl.querySelectorAll('[data-sees-jump-stage]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const sid = btn.getAttribute('data-sees-jump-stage');
+              if (!sid) return;
+              if (sid === state.currentStageId) {
+                const el = $('master-checklist');
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                return;
+              }
+              openStage(game.id, sid);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            });
+          });
+        }
+      };
+      abSearch.addEventListener('compositionstart', () => { abComposing = true; });
+      abSearch.addEventListener('compositionend', () => { abComposing = false; applyAb(); });
+      abSearch.addEventListener('input', () => { if (!abComposing) applyAb(); });
+    }
+    root.querySelectorAll('[data-ab-trophy-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.companion.abTrophyFilter = btn.getAttribute('data-ab-trophy-filter') || 'all';
+        refreshCompanionHub(game);
+      });
+    });
     root.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
       inp.addEventListener('change', () => {
         const id = inp.getAttribute('data-sees-frag-id');
@@ -1781,6 +2060,20 @@
     const stats = getCompanionStats(game);
     if (!root || !stats) return;
     const chip = root.querySelector('.sees-title-row .sees-live-chip');
+    if (stats.type === 'astro-bot') {
+      if (chip) chip.textContent = `旋涡 ${stats.warpsDone}/${stats.warpsTotal} · 本篇奖杯 ${stats.baseTrophiesDone}/${stats.baseTrophiesTotal}`;
+      const abMap = {
+        warps: `${stats.warpsDone}/${stats.warpsTotal}`,
+        trophies: `${stats.baseTrophiesDone}/${stats.baseTrophiesTotal}`,
+        galaxies: `${stats.galaxiesDone}/${stats.galaxiesTotal}`,
+        challenges: `${stats.challengesTotal}条`,
+      };
+      Object.entries(abMap).forEach(([tabId, txt]) => {
+        const cnt = root.querySelector(`[data-sees-tab="${tabId}"] .sees-tab-count`);
+        if (cnt) cnt.textContent = txt;
+      });
+      return;
+    }
     if (chip) chip.textContent = `社群MAX ${stats.slMax}/${stats.slTotal} · 碎片 ${stats.fragDone}/${stats.fragTotal}`;
     const countMap = {
       quiz: `${stats.quizTotal}题`,
@@ -1799,11 +2092,30 @@
   function refreshCompanionHub(game, opts = {}) {
     const existing = $('sees-companion-root');
     if (!existing || !game || !game.meta || !game.meta.companion) return;
-    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz')) {
+    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz' || state.companion.tab === 'challenges')) {
       updateCompanionLiveCounts(existing, game);
       return;
     }
-    const prevScrollEl = existing.querySelector('.sees-frag-grid, .sees-sl-grid, .sees-quiz-grid');
+    if (opts.liveSyncOnly && state.companion.tab === 'trophies' && existing.querySelector('#ab-trophy-search') === document.activeElement) {
+      updateCompanionLiveCounts(existing, game);
+      const checkedMap = game.checked || {};
+      existing.querySelectorAll('#ab-trophy-results [data-ab-trophy-card]').forEach((card) => {
+        const cid = card.getAttribute('data-ab-trophy-card');
+        if (!cid) return;
+        const done = !!checkedMap[cid];
+        const cat = card.getAttribute('data-ab-trophy-cat');
+        card.classList.toggle('is-max', done);
+        const inp = card.querySelector('input[data-sees-frag-id]');
+        if (inp) inp.checked = done;
+        const badge = card.querySelector('.sees-status-badge');
+        if (badge) {
+          badge.classList.toggle('is-max', done);
+          badge.textContent = done ? '✓ 已解锁' : (cat === 'dlc' ? '免费更新 DLC' : '本篇白金必拿');
+        }
+      });
+      return;
+    }
+    const prevScrollEl = opts.liveSyncOnly ? existing.querySelector('.sees-frag-grid, .sees-sl-grid, .sees-quiz-grid') : null;
     const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
     const tmp = document.createElement('div');
     tmp.innerHTML = renderCompanionHubHtml(game).trim();

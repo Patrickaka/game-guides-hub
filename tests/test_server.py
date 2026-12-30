@@ -110,6 +110,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertIn("infinity-nikki", games_by_id)
         self.assertIn("p5r", games_by_id)
         self.assertIn("p3r", games_by_id)
+        self.assertIn("astro-bot", games_by_id)
 
         game = games_by_id["oot-switch2"]
         self.assertEqual([s["id"] for s in game["publishedStages"]], [f"{i:02d}" for i in range(1, 18)])
@@ -170,6 +171,32 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(len(p3r_comp.get("tartarusBlocks", [])), 6)
         self.assertEqual(len(p3r_comp.get("twilightFragments", [])), 17)
 
+        astro = games_by_id["astro-bot"]
+        self.assertEqual(astro["meta"].get("theme"), "cobalt")
+        self.assertEqual(
+            [s["id"] for s in astro["publishedStages"]],
+            ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"],
+        )
+        astro_expected_counts = [21, 19, 18, 18, 17, 7, 7, 9, 12, 8]
+        self.assertEqual(len(astro["allChecklist"]), sum(astro_expected_counts))
+        for stage_meta in astro["publishedStages"]:
+            self.assertEqual(len(stage_meta["maps"]), 2)
+            for map_meta in stage_meta["maps"]:
+                self.assertTrue(map_meta.get("hash"))
+        self.assertEqual(astro["cover"]["file"], "cover.webp")
+        self.assertTrue(astro["cover"].get("hash"))
+        astro_metrics = {m["key"]: m["total"] for m in astro["meta"].get("metrics", [])}
+        self.assertEqual(
+            astro_metrics,
+            {"bots": 301, "puzzles": 120, "warps": 10, "shipParts": 6, "trophies": 44, "bonusBots": 31},
+        )
+        astro_comp = astro["meta"].get("companion") or {}
+        self.assertEqual(astro_comp.get("type"), "astro-bot")
+        self.assertEqual(len(astro_comp.get("warps", [])), 10)
+        self.assertEqual(len(astro_comp.get("galaxies", [])), 9)
+        self.assertEqual(len(astro_comp.get("trophies", [])), 47)
+        self.assertEqual(len(astro_comp.get("challenges", [])), 10)
+
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
         st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
         self.assertEqual(st, 200)
@@ -218,7 +245,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(raw, b"")
 
         # 5c. Game cover WebP & coverVideo MP4 assets get immutable cache, Range 206 & 304
-        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r)):
+        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r), ("astro-bot", astro)):
             curl = f"/content/{gid}/assets/{gobj['cover']['file']}?v={gobj['cover']['hash']}"
             st, headers, raw = self.request("GET", curl, cookie=cookie_a)
             self.assertEqual(st, 200)
@@ -556,6 +583,66 @@ class TestGuideServer(unittest.TestCase):
         self.assertTrue(p3r_prog["checked"].get("p3r_s1_sl_fool"))
         self.assertTrue(p3r_prog["checked"].get("p3r_s1_block_thebel"))
         self.assertEqual(p3r_prog["lastStage"], "01")
+
+        # 6e. Verify all 10 ASTRO BOT stages & 20 WebP map assets, galaxyRibbon, immutable cache & ETag/304
+        for sid, expected_count in (
+            ("01", 21),
+            ("02", 19),
+            ("03", 18),
+            ("04", 18),
+            ("05", 17),
+            ("06", 7),
+            ("07", 7),
+            ("08", 9),
+            ("09", 12),
+            ("10", 8),
+        ):
+            expected_files = (f"stage{sid}-map1.webp", f"stage{sid}-map2.webp")
+            st, _, raw = self.request("GET", f"/api/games/astro-bot/stages/{sid}", cookie=cookie_a)
+            self.assertEqual(st, 200)
+            ab_stage = json.loads(raw)["stage"]
+            self.assertEqual(len(ab_stage["checklist"]), expected_count)
+            self.assertIsInstance(ab_stage.get("galaxyRibbon"), dict)
+            self.assertTrue(ab_stage["galaxyRibbon"].get("badge"))
+            self.assertEqual(len(ab_stage["maps"]), 2)
+            for idx, expected_file in enumerate(expected_files):
+                m = ab_stage["maps"][idx]
+                self.assertEqual(m["file"], expected_file)
+                self.assertTrue(m.get("hash"))
+                vurl = f"/content/astro-bot/assets/{expected_file}?v={m['hash']}"
+                st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+                self.assertEqual(st, 200)
+                self.assertIn("image/webp", headers.get("Content-Type", ""))
+                self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+                self.assertEqual(raw[:4], b"RIFF")
+                self.assertEqual(raw[8:12], b"WEBP")
+                st, _, raw = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+                self.assertEqual(st, 304)
+                self.assertEqual(raw, b"")
+
+        # Cross-device sync on astro-bot (including Lost Galaxy warp & platinum companion checkIds)
+        st, _, raw = self.request(
+            "POST",
+            "/api/progress/astro-bot",
+            {
+                "items": [
+                    {"id": "ab_s1_warp01", "checked": True},
+                    {"id": "ab_s1_t_gorilla_all", "checked": True},
+                    {"id": "ab_s9_t_platinum", "checked": True},
+                ],
+                "lastStage": "01",
+            },
+            cookie=cookie_a,
+        )
+        self.assertEqual(st, 200)
+        st, _, raw = self.request("GET", "/api/progress/astro-bot?since=0", cookie=cookie_b)
+        self.assertEqual(st, 200)
+        ab_prog = json.loads(raw)
+        self.assertTrue(ab_prog["changed"])
+        self.assertTrue(ab_prog["checked"].get("ab_s1_warp01"))
+        self.assertTrue(ab_prog["checked"].get("ab_s1_t_gorilla_all"))
+        self.assertTrue(ab_prog["checked"].get("ab_s9_t_platinum"))
+        self.assertEqual(ab_prog["lastStage"], "01")
 
         # Cross-device sync on infinity-nikki (isolated from oot-switch2)
         st, _, raw = self.request(

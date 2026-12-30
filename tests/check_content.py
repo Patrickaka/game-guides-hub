@@ -41,6 +41,7 @@ def main() -> None:
                 raise SystemExit(f"{gdir.name}/game.json: missing coverVideo asset {cover_video}")
         seen_ids: set[str] = set()
         seen_stages: set[str] = set()
+        valid_metric_keys = {m["key"] for m in meta.get("metrics", []) if isinstance(m, dict) and m.get("key")}
         for sf in sorted((gdir / "stages").glob("*.json")):
             stage = json.loads(sf.read_text(encoding="utf-8"))
             total_stages += 1
@@ -54,6 +55,9 @@ def main() -> None:
                 iid = it["id"]
                 if iid in seen_ids:
                     raise SystemExit(f"{gdir.name}/{sf.name}: duplicate checklist id {iid}")
+                mkey = it.get("metric")
+                if mkey and valid_metric_keys and mkey not in valid_metric_keys:
+                    raise SystemExit(f"{gdir.name}/{sf.name}: unknown metric key {mkey!r} on {iid}")
                 seen_ids.add(iid)
                 local_ids.add(iid)
                 total_items += 1
@@ -104,6 +108,36 @@ def main() -> None:
                 cid = tf.get("checkId")
                 if cid and cid not in seen_ids:
                     raise SystemExit(f"{gdir.name}/game.json: broken companion twilightFragments.checkId={cid}")
+            for w in comp.get("warps", []):
+                cid = w.get("checkId")
+                if not cid or cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: missing or broken companion warps.checkId={cid!r}")
+                for sk in ("stage", "targetStage"):
+                    sid = w.get(sk)
+                    if sid and str(sid) not in seen_stages:
+                        raise SystemExit(f"{gdir.name}/game.json: broken companion warps.{sk}={sid}")
+            for gal in comp.get("galaxies", []):
+                cid = gal.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion galaxies.checkId={cid}")
+                sid = gal.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion galaxies.stage={sid}")
+            valid_grades = {"platinum", "gold", "silver", "bronze"}
+            for tr in comp.get("trophies", []):
+                cid = tr.get("checkId")
+                if not cid or cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: missing or broken companion trophies.checkId={cid!r}")
+                grade = tr.get("grade")
+                if grade not in valid_grades:
+                    raise SystemExit(f"{gdir.name}/game.json: invalid companion trophies.grade={grade!r}")
+                sid = tr.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion trophies.stage={sid}")
+            for ch in comp.get("challenges", []):
+                sid = ch.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion challenges.stage={sid}")
 
     print(f"Content validation passed: {len(game_dirs)} game(s), {total_stages} stage(s), {total_items} checklist item(s).")
 

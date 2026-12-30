@@ -3994,6 +3994,7 @@ html, body {
 .check-inline input {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
   accent-color: var(--primary);
 }
 .sync-interval-wrap {
@@ -5136,6 +5137,74 @@ html, body {
     linear-gradient(180deg, rgba(8, 20, 38, 0.36) 0%, rgba(7, 18, 34, 0.72) 56%, rgba(6, 15, 28, 0.93) 100%);
 }
 
+/* ASTRO BOT PlayStation Orbital Engravings & Bright Cosmic Atmosphere */
+.astro-engraving {
+  opacity: 0;
+  pointer-events: none;
+}
+.astro-engraving-left {
+  width: min(46vw, 570px);
+  height: min(46vw, 570px);
+  top: 24px;
+  left: -130px;
+  transform: translate3d(calc(var(--amb-shift-x) * 0.4), calc(var(--amb-shift-y) * 0.4), 0);
+}
+.astro-engraving-right {
+  width: min(48vw, 590px);
+  height: min(48vw, 590px);
+  bottom: -140px;
+  right: -125px;
+  transform: translate3d(calc(var(--amb-shift-x) * -0.4), calc(var(--amb-shift-y) * -0.4), 0);
+}
+.home-backdrop[data-ambient-game="astro-bot"] {
+  --amb-a: rgba(0, 112, 255, 0.24);
+  --amb-b: rgba(0, 212, 255, 0.22);
+  --engraving-color: #0066eb;
+}
+[data-theme="dark"] .home-backdrop[data-ambient-game="astro-bot"] {
+  --amb-a: rgba(24, 134, 255, 0.26);
+  --amb-b: rgba(45, 218, 255, 0.22);
+  --engraving-color: #4bd8ff;
+}
+.home-backdrop:not([data-ambient-game="astro-bot"]) .astro-engraving {
+  opacity: 0;
+}
+.home-backdrop[data-ambient-game="astro-bot"][data-ambient-theme] .engraving-left,
+.home-backdrop[data-ambient-game="astro-bot"][data-ambient-theme] .engraving-right,
+[data-theme="dark"] .home-backdrop[data-ambient-game="astro-bot"][data-ambient-theme] .engraving-left,
+[data-theme="dark"] .home-backdrop[data-ambient-game="astro-bot"][data-ambient-theme] .engraving-right {
+  opacity: 0;
+}
+.home-backdrop[data-ambient-game="astro-bot"] .astro-engraving {
+  opacity: 0.16;
+}
+[data-theme="dark"] .home-backdrop[data-ambient-game="astro-bot"] .astro-engraving {
+  opacity: 0.19;
+}
+.home-backdrop[data-ambient-game="astro-bot"] .backdrop-grid {
+  background-image:
+    radial-gradient(circle at 22px 22px, rgba(0, 112, 255, 0.09) 1.5px, transparent 1.8px),
+    linear-gradient(to right, rgba(0, 112, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 112, 255, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px, 88px 88px, 88px 88px;
+}
+[data-theme="dark"] .home-backdrop[data-ambient-game="astro-bot"] .backdrop-grid {
+  background-image:
+    radial-gradient(circle at 22px 22px, rgba(75, 216, 255, 0.10) 1.5px, transparent 1.8px),
+    linear-gradient(to right, rgba(75, 216, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(75, 216, 255, 0.045) 1px, transparent 1px);
+}
+.home-backdrop[data-ambient-game="astro-bot"] .backdrop-scene-art::after {
+  background:
+    radial-gradient(ellipse 92% 72% at 50% 18%, rgba(238, 246, 255, 0.24) 0%, rgba(238, 246, 255, 0.58) 68%, rgba(234, 244, 255, 0.84) 100%),
+    linear-gradient(180deg, rgba(238, 246, 255, 0.34) 0%, rgba(236, 245, 255, 0.72) 54%, rgba(234, 244, 255, 0.92) 100%);
+}
+[data-theme="dark"] .home-backdrop[data-ambient-game="astro-bot"] .backdrop-scene-art::after {
+  background:
+    radial-gradient(ellipse 92% 72% at 50% 18%, rgba(7, 21, 46, 0.22) 0%, rgba(7, 21, 46, 0.60) 66%, rgba(6, 17, 36, 0.86) 100%),
+    linear-gradient(180deg, rgba(7, 21, 46, 0.34) 0%, rgba(6, 18, 40, 0.72) 56%, rgba(5, 15, 32, 0.93) 100%);
+}
+
 /* Theme-Aware Reader Accents (all 6 presets, light & dark) */
 #view-game[data-game-theme="cobalt"] {
   --primary: #0d5bd9;
@@ -5879,9 +5948,95 @@ html, body {
   font-size: 13px;
 }
 
+/* ASTRO BOT Crisp PlayStation Ceramic-Blue Reader Craft */
+#view-game[data-game-id="astro-bot"] {
+  --bg: #f0f6ff;
+  --surface: #f7faff;
+  --surface-glass: rgba(247, 250, 255, 0.88);
+  --surface-elevated: #ffffff;
+  --surface-2: #e5effd;
+  --border: #c5daf8;
+  --border-strong: #94bef5;
+  --text: #0c1f40;
+  --muted: #47628a;
+  --primary: #0066eb;
+  --primary-hover: #0051bd;
+  --primary-soft: rgba(0, 102, 235, 0.11);
+  --primary-fg: #ffffff;
+  --p3r-cyan: #00b8ff;
+  --p3r-warn: #d97706;
+  --p3r-warn-soft: rgba(217, 119, 6, 0.12);
+  color: var(--text);
+}
+[data-theme="dark"] #view-game[data-game-id="astro-bot"] {
+  --bg: #07142b;
+  --surface: #0c1f40;
+  --surface-glass: rgba(12, 31, 64, 0.86);
+  --surface-elevated: #112a54;
+  --surface-2: #143261;
+  --border: #1e4680;
+  --border-strong: #2e64b0;
+  --text: #ebf5ff;
+  --muted: #8eb8e8;
+  --primary: #3ea6ff;
+  --primary-hover: #69bcff;
+  --primary-soft: rgba(62, 166, 255, 0.16);
+  --primary-fg: #061428;
+  --p3r-cyan: #4be0ff;
+  --p3r-warn: #fbbf24;
+  --p3r-warn-soft: rgba(251, 191, 36, 0.16);
+  color: var(--text);
+}
+#view-game[data-game-id="astro-bot"] .sidebar {
+  border-right-color: color-mix(in srgb, var(--primary) 26%, var(--border));
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+}
+#view-game[data-game-id="astro-bot"] .stage-hero {
+  position: relative;
+  overflow: hidden;
+  border-top: 2px solid var(--primary);
+}
+#view-game[data-game-id="astro-bot"] .stage-hero::before {
+  content: "";
+  position: absolute;
+  top: -36px;
+  right: -24px;
+  width: 240px;
+  height: 170px;
+  background: radial-gradient(circle at 72% 28%, rgba(0, 184, 255, 0.18) 0%, rgba(0, 102, 235, 0.06) 52%, transparent 74%);
+  pointer-events: none;
+}
+#view-game[data-game-id="astro-bot"] .stage-hero > * {
+  position: relative;
+  z-index: 1;
+}
+#view-game[data-game-id="astro-bot"] .map-frame {
+  background: #081e4a;
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--border));
+}
+#view-game[data-game-id="astro-bot"] .prose blockquote {
+  border-left-color: var(--primary);
+  background: var(--primary-soft);
+}
+.ab-grade-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ab-grade-badge.is-platinum { background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 100%); color: #ffffff; }
+.ab-grade-badge.is-gold { background: rgba(217, 119, 6, 0.16); color: #b45309; border: 1px solid rgba(217, 119, 6, 0.35); }
+.ab-grade-badge.is-silver { background: rgba(100, 116, 139, 0.16); color: #475569; border: 1px solid rgba(100, 116, 139, 0.32); }
+.ab-grade-badge.is-bronze { background: rgba(180, 83, 9, 0.14); color: #9a3412; border: 1px solid rgba(180, 83, 9, 0.28); }
+[data-theme="dark"] .ab-grade-badge.is-gold { background: rgba(251, 191, 36, 0.18); color: #fcd34d; }
+[data-theme="dark"] .ab-grade-badge.is-silver { background: rgba(203, 213, 225, 0.16); color: #e2e8f0; }
+[data-theme="dark"] .ab-grade-badge.is-bronze { background: rgba(251, 146, 60, 0.16); color: #fdba74; }
+
 @media (max-width: 900px) {
-  .p3r-engraving-clock { width: 320px; height: 320px; top: 36px; left: -120px; }
-  .p3r-engraving-wave { width: 340px; height: 340px; bottom: -115px; right: -120px; }
+  .p3r-engraving-clock, .astro-engraving-left { width: 320px; height: 320px; top: 36px; left: -120px; }
+  .p3r-engraving-wave, .astro-engraving-right { width: 340px; height: 340px; bottom: -115px; right: -120px; }
   .sees-head { padding: 12px 13px; }
   .sees-body { padding: 12px 13px 14px; }
   .sees-tabs { width: 100%; }
