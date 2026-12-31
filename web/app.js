@@ -8,6 +8,11 @@
     dossierCache: {},
     activeFloorMapIdx: 0,
     homeFilter: 'all',
+    homePlatform: 'all',
+    homeStatus: 'all',
+    homeDossierOnly: false,
+    homeSort: 'recent',
+    homeSearch: '',
     ambientResetTimer: null,
     ambientToken: 0,
     ambientSceneUrl: '',
@@ -29,6 +34,8 @@
       dqSearch: '',
       ykFilter: 'all',
       ykSearch: '',
+      n3Filter: 'all',
+      n3Search: '',
     },
     isOffline: typeof navigator !== 'undefined' && navigator.onLine === false,
     offlineBusy: false,
@@ -1050,53 +1057,252 @@
     }
   }
 
+  function getGamePlatforms(game) {
+    const raw = String((game && game.meta && game.meta.platform) || '').toLowerCase();
+    const set = new Set();
+    if (/ps5|ps4|playstation/.test(raw)) set.add('ps5');
+    if (/switch|ns2|\bns\b/.test(raw)) set.add('switch');
+    if (/\bpc\b|steam/.test(raw)) set.add('pc');
+    if (/xbox/.test(raw)) set.add('xbox');
+    if (/移动|ios|android|手机/.test(raw)) set.add('mobile');
+    return set;
+  }
+
+  function getGameStatusKey(game) {
+    const versioned = isVersioned(game);
+    const curVer = versioned ? getCurrentVersionObj(game) : null;
+    const comp = computeGameCompletion(game, curVer ? curVer.id : null);
+    if (comp.total > 0 && comp.pct >= 100) return 'done';
+    if (comp.done > 0) return 'active';
+    return 'unstarted';
+  }
+
+  function hasActiveHomeFilters() {
+    return (
+      state.homeFilter !== 'all'
+      || state.homePlatform !== 'all'
+      || state.homeStatus !== 'all'
+      || !!state.homeDossierOnly
+      || String(state.homeSearch || '').trim() !== ''
+    );
+  }
+
+  function resetHomeFilters() {
+    state.homeFilter = 'all';
+    state.homePlatform = 'all';
+    state.homeStatus = 'all';
+    state.homeDossierOnly = false;
+    state.homeSearch = '';
+    const inp = $('shelf-search');
+    if (inp) inp.value = '';
+    const clr = $('btn-shelf-search-clear');
+    if (clr) clr.classList.add('hidden');
+    setHomeAmbient('default', '');
+    renderHomeFilters();
+    renderHomeCards();
+  }
+
+  function getFilteredHomeGames() {
+    const q = String(state.homeSearch || '').trim().toLowerCase();
+    const matched = state.games.filter((g) => {
+      if (state.homeFilter === 'versioned') {
+        if (!isVersioned(g)) return false;
+      } else if (state.homeFilter.startsWith('genre:')) {
+        const targetGenre = state.homeFilter.slice(6);
+        if (String((g.meta && g.meta.genre) || '').trim() !== targetGenre) return false;
+      }
+      if (state.homePlatform !== 'all') {
+        if (!getGamePlatforms(g).has(state.homePlatform)) return false;
+      }
+      if (state.homeStatus !== 'all') {
+        if (getGameStatusKey(g) !== state.homeStatus) return false;
+      }
+      if (state.homeDossierOnly) {
+        if (!(g.meta && g.meta.dossier)) return false;
+      }
+      if (q) {
+        const m = g.meta || {};
+        const hay = [
+          g.id,
+          m.title,
+          m.subtitle,
+          m.platform,
+          m.genre,
+          ...(Array.isArray(m.tags) ? m.tags : []),
+          ...(Array.isArray(m.aliases) ? m.aliases : []),
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (state.homeSort === 'progress') {
+      return [...matched].sort((a, b) => {
+        const ca = computeGameCompletion(a, isVersioned(a) && getCurrentVersionObj(a) ? getCurrentVersionObj(a).id : null);
+        const cb = computeGameCompletion(b, isVersioned(b) && getCurrentVersionObj(b) ? getCurrentVersionObj(b).id : null);
+        if (cb.pct !== ca.pct) return cb.pct - ca.pct;
+        return cb.done - ca.done;
+      });
+    }
+    if (state.homeSort === 'title') {
+      return [...matched].sort((a, b) => String((a.meta && a.meta.title) || a.id).localeCompare(String((b.meta && b.meta.title) || b.id), 'zh-CN'));
+    }
+    return sortGamesByRecent(matched);
+  }
+
   function renderHomeFilters() {
     const wrap = $('shelf-filters');
-    if (!wrap) return;
-    const allCount = state.games.length;
-    const storyCount = state.games.filter((g) => !isVersioned(g)).length;
-    const verCount = state.games.filter((g) => isVersioned(g)).length;
-    const tabs = [
-      { key: 'all', label: '全部手札', count: allCount },
-      { key: 'story', label: '全收集流程', count: storyCount },
-      { key: 'versioned', label: '版本专题', count: verCount },
-    ];
-    wrap.innerHTML = tabs.map((t) => `
-      <button
-        type="button"
-        role="tab"
-        aria-selected="${state.homeFilter === t.key ? 'true' : 'false'}"
-        class="filter-pill${state.homeFilter === t.key ? ' active' : ''}"
-        data-filter="${t.key}"
-      >
-        <span>${escapeHtml(t.label)}</span>
-        <span class="filter-pill-count">${t.count}</span>
-      </button>
-    `).join('');
-    wrap.querySelectorAll('[data-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.getAttribute('data-filter') || 'all';
-        if (next === state.homeFilter) return;
-        state.homeFilter = next;
-        setHomeAmbient('default', '');
-        renderHomeFilters();
-        renderHomeCards();
+    if (wrap) {
+      const platDefs = [
+        { key: 'all', label: '全部平台', count: state.games.length },
+        { key: 'ps5', label: 'PS5', count: state.games.filter((g) => getGamePlatforms(g).has('ps5')).length },
+        { key: 'switch', label: 'Switch / NS2', count: state.games.filter((g) => getGamePlatforms(g).has('switch')).length },
+        { key: 'pc', label: 'PC', count: state.games.filter((g) => getGamePlatforms(g).has('pc')).length },
+        { key: 'xbox', label: 'Xbox', count: state.games.filter((g) => getGamePlatforms(g).has('xbox')).length },
+        { key: 'mobile', label: '移动端', count: state.games.filter((g) => getGamePlatforms(g).has('mobile')).length },
+      ].filter((p) => p.key === 'all' || p.count > 0);
+
+      if (!platDefs.some((p) => p.key === state.homePlatform)) state.homePlatform = 'all';
+
+      wrap.innerHTML = platDefs.map((p) => `
+        <button
+          type="button"
+          role="tab"
+          aria-selected="${state.homePlatform === p.key ? 'true' : 'false'}"
+          class="filter-pill${state.homePlatform === p.key ? ' active' : ''}"
+          data-shelf-plat="${escapeHtml(p.key)}"
+        >
+          <span>${escapeHtml(p.label)}</span>
+          <span class="filter-pill-count">${p.count}</span>
+        </button>
+      `).join('');
+      const platThemeMap = { ps5: 'violet', switch: 'crimson', pc: 'cobalt', xbox: 'emerald', mobile: 'rose', all: 'default' };
+      wrap.querySelectorAll('[data-shelf-plat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const next = btn.getAttribute('data-shelf-plat') || 'all';
+          if (next === state.homePlatform) return;
+          state.homePlatform = next;
+          setHomeAmbient(platThemeMap[next] || 'default', '');
+          renderHomeFilters();
+          renderHomeCards();
+        });
       });
-    });
+    }
+
+    const subWrap = $('shelf-subfilters');
+    if (subWrap) {
+      const genreOrder = ['JRPG', '动作 RPG', '动作冒险', '动作平台', '开放世界'];
+      const genreCounts = new Map();
+      state.games.forEach((g) => {
+        const ge = String((g.meta && g.meta.genre) || '').trim();
+        if (ge) genreCounts.set(ge, (genreCounts.get(ge) || 0) + 1);
+      });
+      const orderedGenres = [
+        ...genreOrder.filter((ge) => genreCounts.has(ge)),
+        ...Array.from(genreCounts.keys()).filter((ge) => !genreOrder.includes(ge)),
+      ];
+      const verCount = state.games.filter((g) => isVersioned(g)).length;
+      const genreTabs = [
+        { key: 'all', label: '全部题材' },
+        ...orderedGenres.map((ge) => ({ key: `genre:${ge}`, label: ge })),
+      ];
+      if (verCount > 0) genreTabs.push({ key: 'versioned', label: '版本专题' });
+      if (!genreTabs.some((t) => t.key === state.homeFilter)) state.homeFilter = 'all';
+
+      const statusDefs = [
+        { key: 'all', label: '全部进度' },
+        { key: 'active', label: '进行中' },
+        { key: 'unstarted', label: '未开始' },
+        { key: 'done', label: '已完成' },
+      ];
+      const sortDefs = [
+        { key: 'recent', label: '最近浏览' },
+        { key: 'progress', label: '完成度' },
+        { key: 'title', label: '名称' },
+      ];
+      const hasDossierAny = state.games.some((g) => g.meta && g.meta.dossier);
+      subWrap.innerHTML = `
+        <div class="shelf-pill-group" role="group" aria-label="按题材筛选">
+          ${genreTabs.map((t) => `<button type="button" aria-pressed="${state.homeFilter === t.key ? 'true' : 'false'}" class="shelf-subpill${state.homeFilter === t.key ? ' active' : ''}" data-filter="${escapeHtml(t.key)}">${escapeHtml(t.label)}</button>`).join('')}
+        </div>
+        <div class="shelf-pill-group" role="group" aria-label="按完成进度筛选">
+          ${statusDefs.map((s) => `<button type="button" aria-pressed="${state.homeStatus === s.key ? 'true' : 'false'}" class="shelf-subpill${state.homeStatus === s.key ? ' active' : ''}" data-shelf-status="${s.key}">${escapeHtml(s.label)}</button>`).join('')}
+        </div>
+        ${hasDossierAny ? `<button type="button" aria-pressed="${state.homeDossierOnly ? 'true' : 'false'}" class="shelf-subpill is-toggle${state.homeDossierOnly ? ' active' : ''}" id="btn-shelf-dossier">✦ 含终极档案</button>` : ''}
+        <div class="shelf-pill-group" role="group" aria-label="排序方式">
+          ${sortDefs.map((s) => `<button type="button" aria-pressed="${state.homeSort === s.key ? 'true' : 'false'}" class="shelf-subpill${state.homeSort === s.key ? ' active' : ''}" data-shelf-sort="${s.key}">${escapeHtml(s.label)}</button>`).join('')}
+        </div>
+        ${hasActiveHomeFilters() ? '<button type="button" class="shelf-reset-btn" id="btn-shelf-reset">重置筛选</button>' : ''}
+      `;
+      subWrap.querySelectorAll('[data-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.homeFilter = btn.getAttribute('data-filter') || 'all';
+          renderHomeFilters();
+          renderHomeCards();
+        });
+      });
+      subWrap.querySelectorAll('[data-shelf-status]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.homeStatus = btn.getAttribute('data-shelf-status') || 'all';
+          renderHomeFilters();
+          renderHomeCards();
+        });
+      });
+      const dosBtn = subWrap.querySelector('#btn-shelf-dossier');
+      if (dosBtn) {
+        dosBtn.addEventListener('click', () => {
+          state.homeDossierOnly = !state.homeDossierOnly;
+          renderHomeFilters();
+          renderHomeCards();
+        });
+      }
+      subWrap.querySelectorAll('[data-shelf-sort]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.homeSort = btn.getAttribute('data-shelf-sort') || 'recent';
+          renderHomeFilters();
+          renderHomeCards();
+        });
+      });
+      const rstBtn = subWrap.querySelector('#btn-shelf-reset');
+      if (rstBtn) {
+        rstBtn.addEventListener('click', resetHomeFilters);
+      }
+    }
+
+    const searchInp = $('shelf-search');
+    if (searchInp && searchInp !== document.activeElement) {
+      searchInp.value = state.homeSearch || '';
+    }
+    const clrBtn = $('btn-shelf-search-clear');
+    if (clrBtn) {
+      clrBtn.classList.toggle('hidden', !String(state.homeSearch || '').trim());
+    }
   }
 
   function renderHomeCards() {
     const grid = $('games-grid');
     grid.innerHTML = '';
 
-    const filtered = sortGamesByRecent(state.games).filter((g) => {
-      if (state.homeFilter === 'story') return !isVersioned(g);
-      if (state.homeFilter === 'versioned') return isVersioned(g);
-      return true;
-    });
+    const filtered = getFilteredHomeGames();
+    const badge = $('shelf-result-badge');
+    if (badge) {
+      if (hasActiveHomeFilters()) {
+        badge.textContent = `筛选命中 ${filtered.length} / ${state.games.length} 部`;
+        badge.classList.remove('hidden');
+      } else {
+        badge.textContent = '';
+        badge.classList.add('hidden');
+      }
+    }
 
     if (!filtered.length) {
-      grid.innerHTML = '<div class="shelf-empty">当前分类下暂无收录手札，可切换「全部手札」查看。</div>';
+      grid.innerHTML = `
+        <div class="shelf-empty">
+          <p style="margin:0 0 12px;">当前筛选条件下暂无匹配手札，可调整分类或清空关键词。</p>
+          <button type="button" class="ghost-action-btn" id="btn-shelf-empty-reset">重置全部筛选</button>
+        </div>
+      `;
+      const empReset = $('btn-shelf-empty-reset');
+      if (empReset) empReset.addEventListener('click', resetHomeFilters);
       return;
     }
 
@@ -1171,6 +1377,13 @@
           <div class="game-card-head">
             <h3>${escapeHtml(game.meta.title)}</h3>
             <p class="game-card-sub">${escapeHtml(game.meta.subtitle || '')}</p>
+            ${(game.meta.genre || (Array.isArray(game.meta.tags) && game.meta.tags.length) || game.meta.dossier) ? `
+              <div class="card-tag-row">
+                ${game.meta.genre ? `<span class="card-genre-tag">${escapeHtml(game.meta.genre)}</span>` : ''}
+                ${game.meta.dossier ? '<span class="card-meta-tag">✦ 终极档案</span>' : ''}
+                ${(Array.isArray(game.meta.tags) ? game.meta.tags.slice(0, 2) : []).map((tg) => `<span class="card-meta-tag">${escapeHtml(tg)}</span>`).join('')}
+              </div>
+            ` : ''}
           </div>
           <div>
             <div class="card-progress-meta">
@@ -1536,6 +1749,8 @@
       state.companion.dqSearch = '';
       state.companion.ykFilter = 'all';
       state.companion.ykSearch = '';
+      state.companion.n3Filter = 'all';
+      state.companion.n3Search = '';
     }
   }
 
@@ -1543,6 +1758,20 @@
     const comp = game && game.meta && game.meta.companion;
     if (!comp) return null;
     const checked = game.checked || {};
+    if (comp.type === 'nioh3') {
+      const myths = Array.isArray(comp.myths) ? comp.myths : [];
+      const skills = Array.isArray(comp.skills) ? comp.skills : [];
+      const weapons = Array.isArray(comp.weapons) ? comp.weapons : [];
+      const bosses = Array.isArray(comp.bosses) ? comp.bosses : [];
+      return {
+        type: 'nioh3',
+        mythsDone: myths.filter((m) => m.checkId && checked[m.checkId]).length,
+        mythsTotal: myths.length,
+        skillsTotal: skills.length,
+        weaponsTotal: weapons.length,
+        bossesTotal: bosses.length,
+      };
+    }
     if (comp.type === 'yk3') {
       const subs = Array.isArray(comp.substories) ? comp.substories : [];
       const lockers = Array.isArray(comp.lockers) ? comp.lockers : [];
@@ -2308,12 +2537,206 @@
     `;
   }
 
+  function renderNioh3CompanionResultsHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const tab = state.companion.tab;
+    const checked = game.checked || {};
+    const term = String(state.companion.n3Search || '').trim().toLowerCase();
+    const flt = state.companion.n3Filter || 'all';
+
+    if (tab === 'myths') {
+      const list = (comp.myths || []).filter((m) => {
+        const done = !!(m.checkId && checked[m.checkId]);
+        if (flt === 'pending' && done) return false;
+        if (['sengoku', 'heian', 'bakumatsu'].includes(flt) && m.eraKey !== flt) return false;
+        if (term && !`${m.no} ${m.era} ${m.name} ${m.loc} ${m.req} ${m.reward} ${m.tip}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到奇谭支线。</div>';
+      return `
+        <div class="sees-frag-grid">
+          ${list.map((m) => {
+            const isC = !!(m.checkId && checked[m.checkId]);
+            return `
+              <div class="sees-frag-row${isC ? ' checked' : ''}" data-sync-id="${escapeHtml(m.checkId || '')}">
+                <label class="check-inline" style="min-width:0;flex:1;gap:7px;cursor:pointer;">
+                  ${m.checkId ? `<input type="checkbox" data-sees-frag-id="${escapeHtml(m.checkId)}"${isC ? ' checked' : ''} />` : ''}
+                  <span class="sees-frag-loc"><span class="sees-frag-area">#${escapeHtml(String(m.no).padStart(2, '0'))} · ${escapeHtml(m.era)}</span>${escapeHtml(m.name)}（${escapeHtml(m.loc)}）— ${escapeHtml(m.tip)}</span>
+                </label>
+                ${m.stage ? `<button type="button" class="sees-jump-btn" style="flex:0 0 auto;margin-left:6px;" data-sees-jump-stage="${escapeHtml(m.stage)}">阶段${escapeHtml(m.stage)}</button>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'skills') {
+      const list = (comp.skills || []).filter((s) => {
+        if (flt !== 'all' && s.cat !== flt) return false;
+        if (term && !`${s.no} ${s.catLabel} ${s.name} ${s.how}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到技能记录。</div>';
+      return `
+        <div class="sees-frag-grid">
+          ${list.map((s) => `
+            <div class="sees-frag-row">
+              <span class="sees-frag-loc"><span class="sees-frag-area">#${escapeHtml(String(s.no).padStart(3, '0'))} · ${escapeHtml(s.catLabel)}</span><strong>${escapeHtml(s.name)}</strong> — ${escapeHtml(s.how)}</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'weapons') {
+      const list = (comp.weapons || []).filter((w) => {
+        if (flt !== 'all' && w.style !== flt) return false;
+        if (term && !`${w.name} ${w.styleLabel} ${w.stats} ${w.skills} ${w.combo}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到武器或武技。</div>';
+      return `
+        <div class="sees-sl-grid">
+          ${list.map((w) => `
+            <div class="sees-sl-card">
+              <div class="sees-sl-head">
+                <span class="sees-sl-name">${escapeHtml(w.name)}</span>
+                <span class="sees-status-badge is-unlocked">${escapeHtml(w.styleLabel)} · ${escapeHtml(w.stats)}</span>
+              </div>
+              <div class="sees-block-floors">连招：${escapeHtml(w.combo)}</div>
+              <div class="sees-sl-meta">${escapeHtml(w.skills)}</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'bosses') {
+      const grpLabel = { sengoku: '1572 战国', heian: '平安/古代', bakumatsu: '1864 幕末', edo: '江户/野外' };
+      const list = (comp.bosses || []).filter((b) => {
+        if (flt !== 'all' && b.group !== flt) return false;
+        if (term && !`${b.name} ${b.loc || ''} ${b.weak || ''} ${b.tip || ''}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到 BOSS 记录。</div>';
+      return `
+        <div class="sees-sl-grid">
+          ${list.map((b) => `
+            <div class="sees-sl-card${b.star ? ' is-max' : ''}">
+              <div class="sees-sl-head">
+                <span class="sees-sl-name">${escapeHtml(b.name)}</span>
+                <span class="sees-status-badge${b.star ? ' is-max' : ' is-unlocked'}">${escapeHtml(grpLabel[b.group] || 'BOSS')}</span>
+              </div>
+              <div class="sees-block-floors">${escapeHtml(b.loc || '')} · 破法：${escapeHtml(b.weak || '')}</div>
+              <div class="sees-sl-meta">${escapeHtml(b.tip || '')}</div>
+              ${b.stage ? `<div class="sees-sl-foot"><span style="color:var(--muted);">实机破招速查</span><button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(b.stage)}">第 ${escapeHtml(b.stage)} 阶段 →</button></div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    return '';
+  }
+
+  function renderNioh3CompanionBodyHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const tab = state.companion.tab;
+    if (!comp || !tab) return '';
+    const filterMap = {
+      myths: [
+        { k: 'all', label: `全部 (${(comp.myths || []).length})` },
+        { k: 'sengoku', label: '战国(15)' },
+        { k: 'heian', label: '平安(12)' },
+        { k: 'bakumatsu', label: '幕末(11)' },
+        { k: 'pending', label: '仅看未清' },
+      ],
+      skills: [
+        { k: 'all', label: `全部 (${(comp.skills || []).length})` },
+        { k: 'common', label: '共通(42)' },
+        { k: 'samurai', label: '武士(39)' },
+        { k: 'ninja', label: '忍者(40)' },
+      ],
+      weapons: [
+        { k: 'all', label: '全部 14 种' },
+        { k: 'samurai', label: '武士(7)' },
+        { k: 'ninja', label: '忍者(7)' },
+      ],
+      bosses: [
+        { k: 'all', label: `全部 (${(comp.bosses || []).length})` },
+        { k: 'sengoku', label: '战国' },
+        { k: 'heian', label: '平安/古代' },
+        { k: 'bakumatsu', label: '幕末' },
+        { k: 'edo', label: '江户/修罗' },
+      ],
+    };
+    const placeholderMap = {
+      myths: '搜奇谭名、NPC 或解锁条件（如：铁匠、大太法师、龙麻吕、风魔、巴御前、冲田）...',
+      skills: '搜技能名或地点（如：流水、残心、识破、妖姿洞、祇园、商人）...',
+      weapons: '搜武器、武技或连招（如：无想剑、飞天剑、手甲、旋棍、鬼舞、番鹰）...',
+      bosses: '搜 BOSS、弱点或属性避坑（如：蛇骨婆、武田、源赖朝、涂佛、冲田、血刀修罗）...',
+    };
+    const filters = filterMap[tab] || [];
+    return `
+      <div class="sees-body">
+        <div class="sees-toolbar">
+          <div class="sees-search-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="n3-comp-search" class="sees-search-input" type="search" value="${escapeHtml(state.companion.n3Search)}" placeholder="${escapeHtml(placeholderMap[tab] || '输入关键词检索...')}" />
+          </div>
+        </div>
+        ${filters.length ? `
+          <div class="sees-filter-row" style="margin-bottom:10px;">
+            ${filters.map((f) => `<button type="button" class="sees-pill${state.companion.n3Filter === f.k ? ' active' : ''}" data-n3-comp-filter="${escapeHtml(f.k)}">${escapeHtml(f.label)}</button>`).join('')}
+          </div>
+        ` : ''}
+        <div id="n3-comp-results">${renderNioh3CompanionResultsHtml(game)}</div>
+      </div>
+    `;
+  }
+
   function renderCompanionHubHtml(game) {
     const comp = game && game.meta && game.meta.companion;
     if (!comp) return '';
     ensureCompanionGameScope(game);
     const stats = getCompanionStats(game);
     const activeTab = state.companion.tab;
+    if (comp.type === 'nioh3') {
+      const n3Tabs = [
+        { id: 'myths', label: '38 奇谭支线', count: `${stats.mythsDone}/${stats.mythsTotal}` },
+        { id: 'skills', label: '121 技能入手', count: `${stats.skillsTotal}项` },
+        { id: 'weapons', label: '14 武器连招', count: `${stats.weaponsTotal}把` },
+        { id: 'bosses', label: '19 BOSS 破法', count: `${stats.bossesTotal}战` },
+      ];
+      return `
+        <section id="sees-companion-root" class="sees-hub" aria-label="${escapeHtml(comp.title || '战国阴阳随行卷轴')}">
+          <div class="sees-head">
+            <div class="sees-brand">
+              <div class="sees-emblem" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/></svg>
+              </div>
+              <div class="sees-title-wrap">
+                <div class="sees-title-row">
+                  <h2 class="sees-title">${escapeHtml(comp.title || '战国阴阳随行卷轴')}</h2>
+                  <span class="sees-live-chip">奇谭 ${stats.mythsDone}/${stats.mythsTotal} · ${stats.skillsTotal} 技能 · ${stats.weaponsTotal} 武器</span>
+                </div>
+                <p class="sees-sub">${escapeHtml(comp.subtitle || '随时速查全 38 奇谭（实时勾选同步）、121 项全技能入手表、14 武器连招循环与 19 核心 Boss 破法')}</p>
+              </div>
+            </div>
+            <div class="sees-tabs" role="tablist">
+              ${n3Tabs.map((t) => `
+                <button type="button" role="tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" class="sees-tab-btn${activeTab === t.id ? ' active' : ''}" data-sees-tab="${t.id}">
+                  <span>${escapeHtml(t.label)}</span>
+                  <span class="sees-tab-count">${escapeHtml(t.count)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          ${renderNioh3CompanionBodyHtml(game)}
+        </section>
+      `;
+    }
     if (comp.type === 'yk3') {
       const ykTabs = [
         { id: 'substories', label: '31 支线速查', count: `${stats.subsDone}/${stats.subsTotal}` },
@@ -2464,6 +2887,8 @@
         state.companion.dqSearch = '';
         state.companion.ykFilter = 'all';
         state.companion.ykSearch = '';
+        state.companion.n3Filter = 'all';
+        state.companion.n3Search = '';
         refreshCompanionHub(game);
       });
     });
@@ -2649,6 +3074,49 @@
         refreshCompanionHub(game);
       });
     });
+    const n3Search = root.querySelector('#n3-comp-search');
+    if (n3Search) {
+      let n3Comp = false;
+      const bindN3Results = (resEl) => {
+        resEl.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
+          inp.addEventListener('change', () => {
+            const id = inp.getAttribute('data-sees-frag-id');
+            if (id) applyLocalToggle(game, [{ id, checked: inp.checked }]);
+          });
+        });
+        resEl.querySelectorAll('[data-sees-jump-stage]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            const sid = btn.getAttribute('data-sees-jump-stage');
+            if (!sid) return;
+            if (sid === state.currentStageId) {
+              const el = $('master-checklist');
+              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              return;
+            }
+            openStage(game.id, sid);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+        });
+      };
+      const applyN3 = () => {
+        state.companion.n3Search = n3Search.value;
+        const resEl = root.querySelector('#n3-comp-results');
+        if (resEl) {
+          resEl.innerHTML = renderNioh3CompanionResultsHtml(game);
+          bindN3Results(resEl);
+        }
+      };
+      n3Search.addEventListener('compositionstart', () => { n3Comp = true; });
+      n3Search.addEventListener('compositionend', () => { n3Comp = false; applyN3(); });
+      n3Search.addEventListener('input', () => { if (!n3Comp) applyN3(); });
+    }
+    root.querySelectorAll('[data-n3-comp-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.companion.n3Filter = btn.getAttribute('data-n3-comp-filter') || 'all';
+        refreshCompanionHub(game);
+      });
+    });
     root.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
       inp.addEventListener('change', () => {
         const id = inp.getAttribute('data-sees-frag-id');
@@ -2661,6 +3129,20 @@
     const stats = getCompanionStats(game);
     if (!root || !stats) return;
     const chip = root.querySelector('.sees-title-row .sees-live-chip');
+    if (stats.type === 'nioh3') {
+      if (chip) chip.textContent = `奇谭 ${stats.mythsDone}/${stats.mythsTotal} · ${stats.skillsTotal} 技能 · ${stats.weaponsTotal} 武器`;
+      const n3Map = {
+        myths: `${stats.mythsDone}/${stats.mythsTotal}`,
+        skills: `${stats.skillsTotal}项`,
+        weapons: `${stats.weaponsTotal}把`,
+        bosses: `${stats.bossesTotal}战`,
+      };
+      Object.entries(n3Map).forEach(([tabId, txt]) => {
+        const cnt = root.querySelector(`[data-sees-tab="${tabId}"] .sees-tab-count`);
+        if (cnt) cnt.textContent = txt;
+      });
+      return;
+    }
     if (stats.type === 'yk3') {
       if (chip) chip.textContent = `支线 ${stats.subsDone}/${stats.subsTotal} · 钥匙 ${stats.lockersDone}/${stats.lockersTotal} · 奖杯 ${stats.trophiesDone}/${stats.trophiesTotal}`;
       const ykMap = {
@@ -2721,8 +3203,22 @@
   function refreshCompanionHub(game, opts = {}) {
     const existing = $('sees-companion-root');
     if (!existing || !game || !game.meta || !game.meta.companion) return;
-    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz' || state.companion.tab === 'challenges' || state.companion.tab === 'vocations' || state.companion.tab === 'puzzles' || state.companion.tab === 'bosses')) {
+    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz' || state.companion.tab === 'challenges' || state.companion.tab === 'vocations' || state.companion.tab === 'puzzles' || state.companion.tab === 'bosses' || state.companion.tab === 'skills' || state.companion.tab === 'weapons')) {
       updateCompanionLiveCounts(existing, game);
+      return;
+    }
+    const n3SearchEl = existing.querySelector('#n3-comp-search');
+    if (opts.liveSyncOnly && n3SearchEl && n3SearchEl === document.activeElement) {
+      updateCompanionLiveCounts(existing, game);
+      const checkedMap = game.checked || {};
+      existing.querySelectorAll('#n3-comp-results [data-sync-id]').forEach((row) => {
+        const cid = row.getAttribute('data-sync-id');
+        if (!cid) return;
+        const done = !!checkedMap[cid];
+        row.classList.toggle('checked', done);
+        const inp = row.querySelector('input[data-sees-frag-id]');
+        if (inp) inp.checked = done;
+      });
       return;
     }
     const ykSearchEl = existing.querySelector('#yk-comp-search');
@@ -8655,6 +9151,39 @@
   }
 
   // Global UI events
+  const shelfSearchInput = $('shelf-search');
+  if (shelfSearchInput) {
+    let shelfComposing = false;
+    const applyShelfSearch = () => {
+      const wasActive = hasActiveHomeFilters();
+      state.homeSearch = shelfSearchInput.value;
+      const clr = $('btn-shelf-search-clear');
+      if (clr) clr.classList.toggle('hidden', !String(state.homeSearch || '').trim());
+      if (wasActive !== hasActiveHomeFilters()) renderHomeFilters();
+      renderHomeCards();
+    };
+    shelfSearchInput.addEventListener('compositionstart', () => { shelfComposing = true; });
+    shelfSearchInput.addEventListener('compositionend', () => {
+      shelfComposing = false;
+      applyShelfSearch();
+    });
+    shelfSearchInput.addEventListener('input', () => {
+      if (!shelfComposing) applyShelfSearch();
+    });
+  }
+  const shelfSearchClear = $('btn-shelf-search-clear');
+  if (shelfSearchClear) {
+    shelfSearchClear.addEventListener('click', () => {
+      state.homeSearch = '';
+      if (shelfSearchInput) {
+        shelfSearchInput.value = '';
+        shelfSearchInput.focus();
+      }
+      shelfSearchClear.classList.add('hidden');
+      renderHomeFilters();
+      renderHomeCards();
+    });
+  }
   $('btn-home').addEventListener('click', () => {
     window.location.hash = '';
     renderHome();

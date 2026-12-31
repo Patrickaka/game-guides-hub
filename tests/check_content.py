@@ -178,6 +178,13 @@ def main() -> None:
                 sid = bs.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/game.json: broken companion bosses.stage={sid}")
+            for my in comp.get("myths", []):
+                cid = my.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion myths.checkId={cid}")
+                sid = my.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion myths.stage={sid}")
 
         dossier_meta = meta.get("dossier")
         if isinstance(dossier_meta, dict):
@@ -272,6 +279,20 @@ def main() -> None:
                 sid = lk.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/dossier.json: broken lockers.stage={sid}")
+            for my in ddata.get("myths", []):
+                cid = my.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken myths.checkId={cid}")
+                sid = my.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken myths.stage={sid}")
+            for rg in ddata.get("regions", []):
+                cid = rg.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken regions.checkId={cid}")
+                sid = rg.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken regions.stage={sid}")
             tsum = ddata.get("trophySummary")
             if isinstance(tsum, dict) and ddata.get("trophies"):
                 counts = {"platinum": 0, "gold": 0, "silver": 0, "bronze": 0}

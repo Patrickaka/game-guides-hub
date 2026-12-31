@@ -113,6 +113,9 @@ class TestGuideServer(unittest.TestCase):
         self.assertIn("astro-bot", games_by_id)
         self.assertIn("dq7r", games_by_id)
         self.assertIn("yk3", games_by_id)
+        self.assertIn("nioh3", games_by_id)
+        for gid in ("oot-switch2", "infinity-nikki", "p5r", "p3r", "astro-bot", "dq7r", "yk3", "nioh3"):
+            self.assertTrue(games_by_id[gid]["meta"].get("genre"), f"{gid} missing genre")
 
         game = games_by_id["oot-switch2"]
         self.assertEqual([s["id"] for s in game["publishedStages"]], [f"{i:02d}" for i in range(1, 18)])
@@ -251,6 +254,32 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(len(yk3_comp.get("bosses", [])), 13)
         self.assertEqual(len(yk3_comp.get("trophies", [])), 62)
 
+        nioh3 = games_by_id["nioh3"]
+        self.assertEqual(nioh3["meta"].get("theme"), "crimson")
+        self.assertEqual(nioh3["meta"].get("genre"), "动作 RPG")
+        self.assertEqual(
+            [s["id"] for s in nioh3["publishedStages"]],
+            ["01", "02", "03", "04", "05", "06", "07", "08"],
+        )
+        nioh3_expected_counts = [26, 28, 17, 20, 15, 19, 5, 10]
+        self.assertEqual(len(nioh3["allChecklist"]), sum(nioh3_expected_counts))
+        for stage_meta in nioh3["publishedStages"]:
+            self.assertEqual(len(stage_meta["maps"]), 1)
+            self.assertTrue(stage_meta["maps"][0].get("hash"))
+        self.assertEqual(nioh3["cover"]["file"], "cover.webp")
+        self.assertTrue(nioh3["cover"].get("hash"))
+        nioh3_metrics = {m["key"]: m["total"] for m in nioh3["meta"].get("metrics", [])}
+        self.assertEqual(
+            nioh3_metrics,
+            {"mainStages": 21, "myths": 38, "regions": 30, "trophies": 51},
+        )
+        nioh3_comp = nioh3["meta"].get("companion") or {}
+        self.assertEqual(nioh3_comp.get("type"), "nioh3")
+        self.assertEqual(len(nioh3_comp.get("myths", [])), 38)
+        self.assertEqual(len(nioh3_comp.get("skills", [])), 121)
+        self.assertEqual(len(nioh3_comp.get("weapons", [])), 14)
+        self.assertEqual(len(nioh3_comp.get("bosses", [])), 19)
+
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
         st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
         self.assertEqual(st, 200)
@@ -299,7 +328,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(raw, b"")
 
         # 5c. Game cover WebP & coverVideo MP4 assets get immutable cache, Range 206 & 304
-        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r), ("astro-bot", astro), ("dq7r", dq7r), ("yk3", yk3)):
+        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r), ("astro-bot", astro), ("dq7r", dq7r), ("yk3", yk3), ("nioh3", nioh3)):
             curl = f"/content/{gid}/assets/{gobj['cover']['file']}?v={gobj['cover']['hash']}"
             st, headers, raw = self.request("GET", curl, cookie=cookie_a)
             self.assertEqual(st, 200)
@@ -996,6 +1025,100 @@ class TestGuideServer(unittest.TestCase):
         self.assertTrue(yk_prog["checked"].get("yk3_sub_01"))
         self.assertTrue(yk_prog["checked"].get("yk3_lk_r_a"))
         self.assertTrue(yk_prog["checked"].get("yk3_t_01"))
+
+        # 6g. Verify Nioh 3 all 8 stages, 8 route maps, dossier (14 weapons / 121 skills / 38 myths / 30 regions / 51 trophies / 9 atlases),
+        #     floorMaps, immutable private cache & traversal guard
+        for sid, expected_count in (
+            ("01", 26),
+            ("02", 28),
+            ("03", 17),
+            ("04", 20),
+            ("05", 15),
+            ("06", 19),
+            ("07", 5),
+            ("08", 10),
+        ):
+            st, _, raw = self.request("GET", f"/api/games/nioh3/stages/{sid}", cookie=cookie_a)
+            self.assertEqual(st, 200)
+            n3_stage = json.loads(raw)["stage"]
+            self.assertEqual(len(n3_stage["checklist"]), expected_count)
+            self.assertEqual(len(n3_stage["maps"]), 1)
+            m = n3_stage["maps"][0]
+            self.assertEqual(m["file"], f"stage{sid}-map1.webp")
+            self.assertTrue(m.get("hash"))
+            vurl = f"/content/nioh3/assets/{m['file']}?v={m['hash']}"
+            st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+            self.assertEqual(st, 200)
+            self.assertIn("image/webp", headers.get("Content-Type", ""))
+            self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+            st, _, raw304 = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+            self.assertEqual(st, 304)
+            self.assertEqual(raw304, b"")
+
+        st, _, _ = self.request("GET", "/api/games/nioh3/dossier")
+        self.assertEqual(st, 401)
+        st, _, _ = self.request("GET", "/content/nioh3/media/map-sengoku-early.webp")
+        self.assertEqual(st, 303)
+        self.assertTrue(nioh3.get("dossierInfo", {}).get("hash"))
+        self.assertEqual(len(nioh3["dossierInfo"].get("media", [])), 9)
+        n3_s01_summary = next((s for s in nioh3["publishedStages"] if s["id"] == "01"), None)
+        self.assertIsNotNone(n3_s01_summary)
+        self.assertEqual(len(n3_s01_summary.get("floorMaps", [])), 1)
+        self.assertTrue(all(fm.get("hash") for fm in n3_s01_summary["floorMaps"]))
+        n3_s04_summary = next((s for s in nioh3["publishedStages"] if s["id"] == "04"), None)
+        self.assertIsNotNone(n3_s04_summary)
+        self.assertEqual(len(n3_s04_summary.get("floorMaps", [])), 2)
+        self.assertTrue(all(fm.get("hash") for fm in n3_s04_summary["floorMaps"]))
+        st, _, raw = self.request("GET", "/api/games/nioh3/stages/01", cookie=cookie_a)
+        n3_s01 = json.loads(raw)["stage"]
+        self.assertEqual(len(n3_s01.get("floorMaps", [])), 1)
+        self.assertTrue(n3_s01["floorMaps"][0].get("hash"))
+        st, headers, raw = self.request("GET", "/api/games/nioh3/dossier", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        n3_dossier = json.loads(raw)["dossier"]
+        self.assertEqual(n3_dossier["systems"]["kind"], "nioh3")
+        self.assertEqual(len(n3_dossier["weapons"]), 14)
+        self.assertEqual(len(n3_dossier["skills"]), 121)
+        self.assertEqual(len(n3_dossier["myths"]), 38)
+        self.assertEqual(len(n3_dossier["regions"]), 30)
+        self.assertEqual(len(n3_dossier["trophies"]), 51)
+        self.assertEqual(len(n3_dossier["twilightSheets"]), 9)
+        sh0 = n3_dossier["twilightSheets"][0]
+        n3_murl = f"/content/nioh3/media/{sh0['file']}?v={sh0['hash']}"
+        st, headers, raw = self.request("GET", n3_murl, cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        st, _, _ = self.request("GET", n3_murl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        st, headers, _ = self.request("GET", f"/content/nioh3/media/{sh0['file']}?v=badhash", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        st, _, _ = self.request("GET", "/content/nioh3/media/..%2Fgame.json", cookie=cookie_a)
+        self.assertEqual(st, 404)
+        st, _, raw = self.request(
+            "POST",
+            "/api/progress/nioh3",
+            {
+                "items": [
+                    {"id": "nioh3_m_01", "checked": True},
+                    {"id": "nioh3_myth_01", "checked": True},
+                    {"id": "nioh3_r_sg_01", "checked": True},
+                    {"id": "nioh3_t_01", "checked": True},
+                ],
+                "lastStage": "01",
+            },
+            cookie=cookie_a,
+        )
+        self.assertEqual(st, 200)
+        st, _, raw = self.request("GET", "/api/progress/nioh3?since=0", cookie=cookie_b)
+        self.assertEqual(st, 200)
+        n3_prog = json.loads(raw)
+        self.assertTrue(n3_prog["checked"].get("nioh3_m_01"))
+        self.assertTrue(n3_prog["checked"].get("nioh3_myth_01"))
+        self.assertTrue(n3_prog["checked"].get("nioh3_r_sg_01"))
+        self.assertTrue(n3_prog["checked"].get("nioh3_t_01"))
 
         # Cross-device sync on infinity-nikki (isolated from oot-switch2)
         st, _, raw = self.request(

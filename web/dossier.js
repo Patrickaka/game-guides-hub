@@ -14,11 +14,13 @@
     armory: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
     substories: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     lockers: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M11 12l9-9"/><path d="M17 6l3 3"/><path d="M14 9l2 2"/></svg>',
+    weapons: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>',
+    skills: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="7" x2="16" y2="7"/><line x1="9" y1="11" x2="16" y2="11"/></svg>',
     book: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
   };
 
-  const VALID_SECTIONS = ['systems', 'coop', 'calendar', 'characters', 'trophies', 'galaxies', 'hub', 'collectibles', 'armory', 'substories', 'lockers'];
+  const VALID_SECTIONS = ['systems', 'coop', 'calendar', 'characters', 'trophies', 'galaxies', 'hub', 'collectibles', 'armory', 'substories', 'lockers', 'weapons', 'skills'];
   const VALID_GRADES = new Set(['platinum', 'gold', 'silver', 'bronze']);
 
   function defaultEscapeHtml(s) {
@@ -91,6 +93,15 @@
     ykLkCity: 'all',
     ykLkFilter: 'all',
     ykLkSearch: '',
+    // Nioh 3 state
+    n3BossGroup: 'all',
+    n3BossSearch: '',
+    n3WepStyle: 'all',
+    n3WepSearch: '',
+    n3SkillCat: 'all',
+    n3SkillSearch: '',
+    n3MythEra: 'all',
+    n3MythSearch: '',
   };
 
   function esc(s) {
@@ -139,6 +150,14 @@
       ui.ykLkCity = 'all';
       ui.ykLkFilter = 'all';
       ui.ykLkSearch = '';
+      ui.n3BossGroup = 'all';
+      ui.n3BossSearch = '';
+      ui.n3WepStyle = 'all';
+      ui.n3WepSearch = '';
+      ui.n3SkillCat = 'all';
+      ui.n3SkillSearch = '';
+      ui.n3MythEra = 'all';
+      ui.n3MythSearch = '';
     }
   }
 
@@ -156,6 +175,27 @@
 
   function renderHeroPillsHtml(game, dossier) {
     const checked = (game && game.checked) || {};
+    if (dossier && dossier.systems && dossier.systems.kind === 'nioh3') {
+      const all = (game && game.allChecklist) || [];
+      let mDone = 0;
+      let myDone = 0;
+      let regDone = 0;
+      let trDone = 0;
+      all.forEach((it) => {
+        if (!it || !it.id || !checked[it.id]) return;
+        const val = Number(it.metricValue || 1);
+        if (it.metric === 'mainStages') mDone += val;
+        else if (it.metric === 'myths') myDone += val;
+        else if (it.metric === 'regions') regDone += val;
+        else if (it.metric === 'trophies') trDone += val;
+      });
+      return `
+        <span class="dos-stat-pill is-accent"><strong>${mDone}/21</strong><span>主线大关</span></span>
+        <span class="dos-stat-pill"><strong>${myDone}/38</strong><span>全奇谭</span></span>
+        <span class="dos-stat-pill"><strong>${regDone}/30</strong><span>探索满级</span></span>
+        <span class="dos-stat-pill"><strong>${trDone}/51</strong><span>白金奖杯</span></span>
+      `;
+    }
     if (dossier && dossier.systems && dossier.systems.kind === 'yk3') {
       const all = (game && game.allChecklist) || [];
       let chDone = 0;
@@ -1689,12 +1729,402 @@
     `;
   }
 
+  /* ==================== NIOH 3 SYSTEMS, 14 WEAPONS, 121 SKILLS & 38 MYTHS ==================== */
+  function renderNioh3BossesHtml(dossier) {
+    const sys = dossier.systems || {};
+    const q = ui.n3BossSearch.trim().toLowerCase();
+    const list = (sys.bosses || []).filter((b) => {
+      if (ui.n3BossGroup !== 'all' && b.group !== ui.n3BossGroup) return false;
+      if (q) {
+        const hay = `${b.name} ${b.loc || ''} ${b.weak || ''} ${b.tip || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到 BOSS 记录，试试搜索时代名、Boss 名或属性词（如：武田、冲田、源赖朝、比留呼、血刀修罗）。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table">
+          <thead><tr><th>时代 / 关卡</th><th>BOSS 名称</th><th>核心弱点与破招思路</th><th>实机多阶段对策详解</th></tr></thead>
+          <tbody>
+            ${list.map((b) => `
+              <tr class="${b.star ? 'is-star' : ''}">
+                <td>
+                  <strong>${esc(b.loc || '')}</strong>
+                  ${b.stage ? `<div style="margin-top:4px;"><button type="button" class="mini-btn" data-dos-jump-stage="${esc(b.stage)}">阶段 ${esc(b.stage)} →</button></div>` : ''}
+                </td>
+                <td><strong>${esc(b.name)}</strong></td>
+                <td class="dos-choice-cell">${esc(b.weak || '')}</td>
+                <td>${esc(b.tip || '')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderNioh3SystemsSection(dossier) {
+    const sys = dossier.systems || {};
+    const styles = sys.styles || [];
+    const pillars = sys.pillars || [];
+    const errata = sys.errata || [];
+    const bossGroups = [
+      { id: 'all', label: `全部 (${(sys.bosses || []).length})` },
+      { id: 'sengoku', label: '1572 战国' },
+      { id: 'heian', label: '1190 平安 & 247 古代' },
+      { id: 'bakumatsu', label: '1864 幕末' },
+      { id: 'edo', label: '1622 江户终战 & 血刀修罗' },
+    ];
+    return `
+      <div class="dos-anchor-strip">
+        <span class="stage-toc-label">专题速跳</span>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-n3-styles">武士 × 忍者双风格</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-n3-pillars">探索度·阴阳箱·铁匠铺</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-n3-boss">全 19 核心 BOSS 与血刀修罗</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-n3-errata">UCG 勘误录</button>
+      </div>
+
+      <section id="dos-n3-styles" class="dos-card">
+        <div class="dos-card-head">
+          <h2>武士风格 × 忍者风格核心机制与双风格大招反击总览</h2>
+          <span class="dos-chip">R2 转心破红光 · 1.03.03 基准</span>
+        </div>
+        <div class="dos-shop-grid">
+          ${styles.map((st) => `
+            <article class="dos-shop-card">
+              <div class="dos-shop-top">
+                <strong>${esc(st.name)}</strong>
+                <span class="dos-mini-pill">${esc(st.tag || '')}</span>
+              </div>
+              <p>${esc(st.desc || '')}</p>
+            </article>
+          `).join('')}
+        </div>
+      </section>
+
+      <section id="dos-n3-pillars" class="dos-card">
+        <div class="dos-card-head">
+          <h2>探索度 Lv4、阴阳箱魂核、四大庇佑、铁匠铺 170/+15 与血刀修罗</h2>
+          <span class="dos-chip">L3 免费无限洗点 · R3 一键吃灵石</span>
+        </div>
+        <div class="dos-split-2">
+          ${pillars.map((p) => `
+            <article class="dos-boss-card">
+              <div class="dos-boss-top">
+                <h3>${esc(p.name)}</h3>
+                <span class="dos-boss-badge">${esc(p.badge || '')}</span>
+              </div>
+              <p>${esc(p.desc || '')}</p>
+            </article>
+          `).join('')}
+        </div>
+      </section>
+
+      <section id="dos-n3-boss" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全五大时代主线 BOSS、冲田总司 & 野外动态血刀修罗破法总表</h2>
+          <span class="dos-chip">含忍者踩踏逃课与涂佛红光假动作提醒</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-n3-boss-search" type="search" class="lib-input" value="${esc(ui.n3BossSearch)}" placeholder="搜 BOSS 名、招式或属性忌讳（如：蛇骨婆、武田信玄、源赖朝、涂佛、冲田、比留呼）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${bossGroups.map((g) => `<button type="button" class="filter-pill${ui.n3BossGroup === g.id ? ' active' : ''}" data-n3-boss-group="${esc(g.id)}">${esc(g.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-n3-boss-results">${renderNioh3BossesHtml(dossier)}</div>
+      </section>
+
+      ${errata.length ? `
+        <section id="dos-n3-errata" class="dos-card">
+          <div class="dos-card-head">
+            <h2>UCG 2026 春季攻略专辑 · 实机交叉核验勘误录</h2>
+            <span class="dos-chip">已全部修正入站 · 共 ${errata.length} 项</span>
+          </div>
+          <div class="dos-table-wrap">
+            <table class="dos-table dos-table-tight">
+              <thead><tr><th>位置</th><th>纸媒原印问题</th><th>实机核验修正结论</th></tr></thead>
+              <tbody>
+                ${errata.map((e) => `
+                  <tr>
+                    <td><strong>${esc(e.where)}</strong></td>
+                    <td class="dos-muted-cell">${esc(e.issue)}</td>
+                    <td class="dos-choice-cell">${esc(e.fix)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ` : ''}
+    `;
+  }
+
+  function renderNioh3WeaponsHtml(dossier) {
+    const q = ui.n3WepSearch.trim().toLowerCase();
+    const list = (dossier.weapons || []).filter((w) => {
+      if (ui.n3WepStyle !== 'all' && w.style !== ui.n3WepStyle) return false;
+      if (q) {
+        const hay = `${w.name} ${w.styleLabel} ${w.stats} ${w.desc} ${w.skills} ${w.combo}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到对应武器或武技，试试输入武技名（如：无想剑、飞天剑、雪月花、连绵、鬼舞、番鹰）。</div>';
+    return `
+      <div class="dos-split-2">
+        ${list.map((w) => `
+          <article class="dos-boss-card">
+            <div class="dos-boss-top">
+              <h3>${esc(w.name)}</h3>
+              <span class="dos-boss-badge">${esc(w.styleLabel)} · ${esc(w.stats)}</span>
+            </div>
+            <p style="margin:0;">${esc(w.desc)}</p>
+            <div class="dos-boss-unlock"><strong>重点武技：</strong>${esc(w.skills)}</div>
+            <div class="dos-warp-callout"><strong>推荐连招 / 立回：</strong>${esc(w.combo)}</div>
+          </article>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderWeaponsSection(dossier) {
+    const list = dossier.weapons || [];
+    const styles = [
+      { id: 'all', label: `全部 14 种武器 (${list.length})` },
+      { id: 'samurai', label: '武士风格（7 种）' },
+      { id: 'ninja', label: '忍者风格（7 种）' },
+    ];
+    return `
+      <section class="dos-card">
+        <div class="dos-card-head">
+          <h2>全 14 种武器心得：补正属性、重点武技与琢技/立回连招循环</h2>
+          <span class="dos-chip">手甲须通关战国篇解锁 · 地狱武技 900 爱用度习得</span>
+        </div>
+        <p class="dos-tip-line">本作武士与忍者各有 7 种完全独立的近战武器与防具配置（装备界面按 R2 切换）。武士武器围绕「残心 / 流转 / 冬月 / 琢技 3 招循环」输出；忍者武器强烈建议将负重压在 30% 以下（A 敏），围绕「200% 背击 / 霞分身 / 识破 / 充能忍术」游击打空精。</p>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-n3-wep-search" type="search" class="lib-input" value="${esc(ui.n3WepSearch)}" placeholder="搜武器名、补正属性、武技或推荐套装（如：无想剑、飞天剑、手甲、旋棍、鬼舞、幻惑吞牛）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${styles.map((s) => `<button type="button" class="filter-pill${ui.n3WepStyle === s.id ? ' active' : ''}" data-n3-wep-style="${esc(s.id)}">${esc(s.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-n3-wep-results">${renderNioh3WeaponsHtml(dossier)}</div>
+      </section>
+    `;
+  }
+
+  function renderNioh3SkillsHtml(dossier) {
+    const q = ui.n3SkillSearch.trim().toLowerCase();
+    const list = (dossier.skills || []).filter((s) => {
+      if (ui.n3SkillCat !== 'all' && s.cat !== ui.n3SkillCat) return false;
+      if (q) {
+        const hay = `${s.no} ${s.catLabel} ${s.name} ${s.how}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到对应技能记录，试试搜地点或技能名（如：流水、残心、妖姿洞、祇园、商人）。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>序号</th><th>流派分类</th><th>技能名称</th><th>实机入手途径（已修正附表多处错印）</th></tr></thead>
+          <tbody>
+            ${list.map((s) => `
+              <tr>
+                <td><strong>#${esc(String(s.no).padStart(3, '0'))}</strong></td>
+                <td><span class="dos-mini-pill">${esc(s.catLabel)}</span></td>
+                <td class="dos-choice-cell"><strong>${esc(s.name)}</strong></td>
+                <td>${esc(s.how)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderNioh3MythsHtml(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const q = ui.n3MythSearch.trim().toLowerCase();
+    const list = (dossier.myths || []).filter((m) => {
+      const done = !!(m.checkId && checked[m.checkId]);
+      if (ui.n3MythEra === 'pending' && done) return false;
+      if (['sengoku', 'heian', 'bakumatsu'].includes(ui.n3MythEra) && m.eraKey !== ui.n3MythEra) return false;
+      if (q) {
+        const hay = `${m.no} ${m.era} ${m.name} ${m.loc} ${m.req} ${m.reward} ${m.tip}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到奇谭支线记录。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>编号</th><th>时代 / 奇谭名</th><th>接取与前置</th><th>奖励与核心攻略要点</th><th>进度</th></tr></thead>
+          <tbody>
+            ${list.map((m) => {
+              const done = !!(m.checkId && checked[m.checkId]);
+              return `
+                <tr class="${done ? 'is-star' : ''}">
+                  <td><strong>#${esc(String(m.no).padStart(2, '0'))}</strong></td>
+                  <td><span class="dos-mini-pill">${esc(m.era)}</span> <strong>${esc(m.name)}</strong></td>
+                  <td>${esc(m.loc)}<div class="dos-muted-cell" style="margin-top:2px;">前置：${esc(m.req)}</div></td>
+                  <td><div class="dos-choice-cell" style="margin-bottom:2px;">奖励：${esc(m.reward)}</div>${esc(m.tip)}</td>
+                  <td>
+                    ${done ? '<span class="dos-status-pill is-max">✓ 已清</span> ' : ''}
+                    ${m.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(m.stage)}">阶段 ${esc(m.stage)} →</button>` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderNioh3RegionsHtml(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const list = dossier.regions || [];
+    if (!list.length) return '';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>时代</th><th>区域名称</th><th>核心收集品与关键强敌速览</th><th>探索满级进度</th></tr></thead>
+          <tbody>
+            ${list.map((r) => {
+              const done = !!(r.checkId && checked[r.checkId]);
+              return `
+                <tr class="${done ? 'is-star' : ''}">
+                  <td><span class="dos-mini-pill">${esc(r.era)}</span></td>
+                  <td><strong>${esc(r.name)}</strong></td>
+                  <td>${esc(r.summary)}</td>
+                  <td>
+                    ${done ? '<span class="dos-status-pill is-max">✓ Lv4</span> ' : ''}
+                    ${r.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(r.stage)}">阶段 ${esc(r.stage)} →</button>` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderSkillsSection(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const myths = dossier.myths || [];
+    const myDone = myths.filter((m) => m.checkId && checked[m.checkId]).length;
+    const regions = dossier.regions || [];
+    const regDone = regions.filter((r) => r.checkId && checked[r.checkId]).length;
+    const sheets = dossier.twilightSheets || [];
+    const skillCats = [
+      { id: 'all', label: `全部 (${(dossier.skills || []).length})` },
+      { id: 'common', label: '共通 (42)' },
+      { id: 'samurai', label: '武士 (39)' },
+      { id: 'ninja', label: '忍者 (40)' },
+    ];
+    const mythEras = [
+      { id: 'all', label: `全部 (${myths.length})` },
+      { id: 'sengoku', label: '1572 战国 (15)' },
+      { id: 'heian', label: '1190 平安 (12)' },
+      { id: 'bakumatsu', label: '1864 幕末 (11)' },
+      { id: 'pending', label: '仅看未完成' },
+    ];
+    return `
+      <div class="dos-anchor-strip">
+        <span class="stage-toc-label">专题速跳</span>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-n3-skills">全 121 项技能入手总表</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-n3-myths">全 38 项奇谭支线（金杯）</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-n3-regions">30 开放区域探索总表</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-n3-maps">全 9 张时代实机地图集</button>
+      </div>
+
+      <section id="dos-n3-skills" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全 121 项被动技能入手总表（共通 42 · 武士 39 · 忍者 40）</h2>
+          <span class="dos-chip">神社「管理技能」按 COST 装配</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-n3-skill-search" type="search" class="lib-input" value="${esc(ui.n3SkillSearch)}" placeholder="搜技能名或地点（如：流水、克刚、残心、识破、滨松、祇园、商人）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${skillCats.map((c) => `<button type="button" class="filter-pill${ui.n3SkillCat === c.id ? ' active' : ''}" data-n3-skill-cat="${esc(c.id)}">${esc(c.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-n3-skill-results">${renderNioh3SkillsHtml(dossier)}</div>
+      </section>
+
+      <section id="dos-n3-myths" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全三大时代 38 项大地图奇谭总索引（对应金杯《回应万民之声者》）</h2>
+          <span class="dos-chip" id="dos-n3-myth-chip">奇谭进度 ${myDone}/${myths.length} · 与流程实时同步</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-n3-myth-search" type="search" class="lib-input" value="${esc(ui.n3MythSearch)}" placeholder="搜奇谭名、NPC、解锁高手或奖励（如：铁匠、大太法师、龙麻吕、风魔、巴御前、冲田）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${mythEras.map((e) => `<button type="button" class="filter-pill${ui.n3MythEra === e.id ? ' active' : ''}" data-n3-myth-era="${esc(e.id)}">${esc(e.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-n3-myth-results">${renderNioh3MythsHtml(game, dossier)}</div>
+      </section>
+
+      ${regions.length ? `
+        <section id="dos-n3-regions" class="dos-card">
+          <div class="dos-card-head">
+            <h2>三大时代全 30 座开放区域探索度 Lv4 总表</h2>
+            <span class="dos-chip" id="dos-n3-reg-chip">已满级 ${regDone}/${regions.length} 区 · 实时同步</span>
+          </div>
+          <div id="dos-n3-reg-results">${renderNioh3RegionsHtml(game, dossier)}</div>
+        </section>
+      ` : ''}
+
+      ${sheets.length ? `
+        <section id="dos-n3-maps" class="dos-card">
+          <div class="dos-card-head">
+            <h2>全五大时代 30 开放区域 & 2 座线性迷宫实机地图集（点击全屏放大）</h2>
+            <span class="dos-chip">共 ${sheets.length} 张高清图集 · 已纳入离线包</span>
+          </div>
+          <div class="dos-tf-sheets">
+            ${sheets.map((sh) => {
+              const sUrl = ctx.mediaUrl(game.id, sh.file, sh.hash);
+              return `
+                <article class="dos-tf-sheet-card">
+                  <div class="dos-tf-sheet-head">
+                    <strong>${esc(sh.title)}</strong>
+                    <span class="dos-muted" style="margin:0;">${esc(sh.caption || '')}</span>
+                  </div>
+                  <button type="button" class="dos-tf-sheet-btn" data-dos-zoom-src="${esc(sUrl)}" data-dos-zoom-cap="${esc(sh.title)}">
+                    <img src="${esc(sUrl)}" alt="${esc(sh.title)}" loading="lazy" decoding="async" />
+                  </button>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      ` : ''}
+    `;
+  }
+
   function renderSystemsSection(game, dossier) {
     const sys = dossier.systems || {};
     if (sys.kind === 'p3r') return renderP3RSystemsSection(dossier);
     if (sys.kind === 'astro-bot') return renderAstroSystemsSection(dossier);
     if (sys.kind === 'dq7r') return renderDq7rSystemsSection(dossier);
     if (sys.kind === 'yk3') return renderYk3SystemsSection(game, dossier);
+    if (sys.kind === 'nioh3') return renderNioh3SystemsSection(dossier);
     const combos = sys.technicalCombos || [];
     const ranks = sys.technicalRanks || [];
     const outings = sys.specialOutings || [];
@@ -2397,6 +2827,8 @@
     else if (sec === 'armory') bodyHtml = renderArmorySection(dossier);
     else if (sec === 'substories') bodyHtml = renderSubstoriesSection(game, dossier);
     else if (sec === 'lockers') bodyHtml = renderLockersSection(game, dossier);
+    else if (sec === 'weapons') bodyHtml = renderWeaponsSection(dossier);
+    else if (sec === 'skills') bodyHtml = renderSkillsSection(game, dossier);
     else if (sec === 'trophies') bodyHtml = renderTrophiesSection(dossier, game);
     else bodyHtml = renderSystemsSection(game, dossier);
 
@@ -2455,6 +2887,25 @@
           if (it && it.id && checked[it.id] && it.metric === 'lockers') lkDone += Number(it.metricValue || 1);
         });
         chipEl.textContent = `当前已勾选 ${lkDone}/100 把 · 点击全屏放大`;
+      }
+    } else if (norm === 'skills') {
+      const myEl = container.querySelector('#dos-n3-myth-results');
+      if (myEl) myEl.innerHTML = renderNioh3MythsHtml(game, dossier);
+      const chipEl = container.querySelector('#dos-n3-myth-chip');
+      if (chipEl) {
+        const checked = (game && game.checked) || {};
+        const myths = dossier.myths || [];
+        const myDone = myths.filter((m) => m.checkId && checked[m.checkId]).length;
+        chipEl.textContent = `奇谭进度 ${myDone}/${myths.length} · 与流程实时同步`;
+      }
+      const regEl = container.querySelector('#dos-n3-reg-results');
+      if (regEl) regEl.innerHTML = renderNioh3RegionsHtml(game, dossier);
+      const regChip = container.querySelector('#dos-n3-reg-chip');
+      if (regChip) {
+        const checked = (game && game.checked) || {};
+        const regions = dossier.regions || [];
+        const regDone = regions.filter((r) => r.checkId && checked[r.checkId]).length;
+        regChip.textContent = `已满级 ${regDone}/${regions.length} 区 · 实时同步`;
       }
     } else if (norm === 'trophies') {
       const resEl = container.querySelector('#dos-trophy-results');
@@ -2672,6 +3123,93 @@
           container.querySelectorAll('[data-yk-boss-group]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-yk-boss-group') === ui.ykBossGroup));
           const resEl = container.querySelector('#dos-yk-boss-results');
           if (resEl) resEl.innerHTML = renderYk3BossesHtml(dossier);
+        });
+      });
+      // Nioh 3 Bosses search & group filter
+      const n3BossInp = container.querySelector('#dos-n3-boss-search');
+      if (n3BossInp) {
+        let comp = false;
+        const apply = () => {
+          ui.n3BossSearch = n3BossInp.value;
+          const resEl = container.querySelector('#dos-n3-boss-results');
+          if (resEl) resEl.innerHTML = renderNioh3BossesHtml(dossier);
+        };
+        n3BossInp.addEventListener('compositionstart', () => { comp = true; });
+        n3BossInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        n3BossInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-n3-boss-group]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.n3BossGroup = btn.getAttribute('data-n3-boss-group') || 'all';
+          container.querySelectorAll('[data-n3-boss-group]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-n3-boss-group') === ui.n3BossGroup));
+          const resEl = container.querySelector('#dos-n3-boss-results');
+          if (resEl) resEl.innerHTML = renderNioh3BossesHtml(dossier);
+        });
+      });
+    }
+
+    if (sec === 'weapons') {
+      const wepInp = container.querySelector('#dos-n3-wep-search');
+      if (wepInp) {
+        let comp = false;
+        const apply = () => {
+          ui.n3WepSearch = wepInp.value;
+          const resEl = container.querySelector('#dos-n3-wep-results');
+          if (resEl) resEl.innerHTML = renderNioh3WeaponsHtml(dossier);
+        };
+        wepInp.addEventListener('compositionstart', () => { comp = true; });
+        wepInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        wepInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-n3-wep-style]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.n3WepStyle = btn.getAttribute('data-n3-wep-style') || 'all';
+          container.querySelectorAll('[data-n3-wep-style]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-n3-wep-style') === ui.n3WepStyle));
+          const resEl = container.querySelector('#dos-n3-wep-results');
+          if (resEl) resEl.innerHTML = renderNioh3WeaponsHtml(dossier);
+        });
+      });
+    }
+
+    if (sec === 'skills') {
+      const skInp = container.querySelector('#dos-n3-skill-search');
+      if (skInp) {
+        let comp = false;
+        const apply = () => {
+          ui.n3SkillSearch = skInp.value;
+          const resEl = container.querySelector('#dos-n3-skill-results');
+          if (resEl) resEl.innerHTML = renderNioh3SkillsHtml(dossier);
+        };
+        skInp.addEventListener('compositionstart', () => { comp = true; });
+        skInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        skInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-n3-skill-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.n3SkillCat = btn.getAttribute('data-n3-skill-cat') || 'all';
+          container.querySelectorAll('[data-n3-skill-cat]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-n3-skill-cat') === ui.n3SkillCat));
+          const resEl = container.querySelector('#dos-n3-skill-results');
+          if (resEl) resEl.innerHTML = renderNioh3SkillsHtml(dossier);
+        });
+      });
+      const myInp = container.querySelector('#dos-n3-myth-search');
+      if (myInp) {
+        let comp = false;
+        const apply = () => {
+          ui.n3MythSearch = myInp.value;
+          const resEl = container.querySelector('#dos-n3-myth-results');
+          if (resEl) resEl.innerHTML = renderNioh3MythsHtml(game, dossier);
+        };
+        myInp.addEventListener('compositionstart', () => { comp = true; });
+        myInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        myInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-n3-myth-era]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.n3MythEra = btn.getAttribute('data-n3-myth-era') || 'all';
+          container.querySelectorAll('[data-n3-myth-era]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-n3-myth-era') === ui.n3MythEra));
+          const resEl = container.querySelector('#dos-n3-myth-results');
+          if (resEl) resEl.innerHTML = renderNioh3MythsHtml(game, dossier);
         });
       });
     }

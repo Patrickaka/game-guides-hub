@@ -216,8 +216,19 @@
 
     <section class="shelf-section">
       <div class="shelf-head">
-        <h2>手札书架</h2>
-        <div id="shelf-filters" class="shelf-filters" role="tablist" aria-label="按手札类型筛选"></div>
+        <div class="shelf-title-wrap">
+          <h2>手札书架</h2>
+          <span id="shelf-result-badge" class="shelf-result-badge hidden"></span>
+        </div>
+        <div id="shelf-filters" class="shelf-filters" role="tablist" aria-label="按游戏平台筛选"></div>
+      </div>
+      <div id="shelf-toolbar" class="shelf-toolbar" aria-label="手札书架多维筛选与排序">
+        <div class="shelf-search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="shelf-search" class="shelf-search-input" type="search" placeholder="搜索游戏名、简称、题材或平台（如：JRPG、仁王、如龙、PS5、重制）..." aria-label="搜索攻略手札" />
+          <button id="btn-shelf-search-clear" class="shelf-search-clear hidden" type="button" aria-label="清空搜索">✕</button>
+        </div>
+        <div id="shelf-subfilters" class="shelf-subfilters"></div>
       </div>
       <div id="games-grid" class="games-grid"></div>
     </section>
