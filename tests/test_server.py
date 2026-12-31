@@ -522,12 +522,12 @@ class TestGuideServer(unittest.TestCase):
                 self.assertEqual(st, 304)
                 self.assertEqual(raw, b"")
 
-        # 6c-bis. Verify P5R Dossier endpoint, stage floorMaps, and /content/p5r/media/ caching & traversal guard
+        # 6c-bis. Verify P5R & P3R Dossier endpoints, stage floorMaps, and /content/<gid>/media/ caching & traversal guard
         st, _, _ = self.request("GET", "/api/games/p5r/dossier")
         self.assertEqual(st, 401)
         st, _, _ = self.request("GET", "/content/p5r/media/c_joker.webp")
         self.assertEqual(st, 303)
-        st, _, _ = self.request("GET", "/api/games/p3r/dossier", cookie=cookie_a)
+        st, _, _ = self.request("GET", "/api/games/oot-switch2/dossier", cookie=cookie_a)
         self.assertEqual(st, 404)
         self.assertTrue(p5r.get("dossierInfo", {}).get("hash"))
         self.assertEqual(len(p5r["dossierInfo"].get("media", [])), 11)
@@ -564,6 +564,53 @@ class TestGuideServer(unittest.TestCase):
         s09 = json.loads(raw)["stage"]
         self.assertEqual(len(s09.get("floorMaps", [])), 4)
         self.assertTrue(all(fm.get("hash") for fm in s09["floorMaps"]))
+
+        # Verify P3R Dossier endpoint, 13 portraits + 3 twilight sheets & immutable media cache
+        self.assertTrue(p3r.get("dossierInfo", {}).get("hash"))
+        self.assertEqual(len(p3r["dossierInfo"].get("media", [])), 16)
+        st, headers, raw = self.request("GET", "/api/games/p3r/dossier", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        p3r_dossier = json.loads(raw)["dossier"]
+        self.assertEqual(len(p3r_dossier["socialLinks"]), 22)
+        self.assertEqual(len(p3r_dossier["trophies"]), 49)
+        self.assertEqual(len(p3r_dossier["characters"]), 13)
+        self.assertEqual(len(p3r_dossier["quizzes"]), 53)
+        self.assertEqual(len(p3r_dossier.get("twilightSheets", [])), 3)
+        self.assertTrue(all(ts.get("hash") for ts in p3r_dossier["twilightSheets"]))
+        makoto_ch = p3r_dossier["characters"][0]
+        self.assertEqual(makoto_ch["portrait"], "c_makoto.webp")
+        self.assertTrue(makoto_ch.get("portraitHash"))
+        p3r_murl = f"/content/p3r/media/c_makoto.webp?v={makoto_ch['portraitHash']}"
+        st, headers, _ = self.request("GET", p3r_murl, cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        st, _, _ = self.request("GET", p3r_murl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        tf_sheet = p3r_dossier["twilightSheets"][0]
+        tf_url = f"/content/p3r/media/{tf_sheet['file']}?v={tf_sheet['hash']}"
+        st, headers, _ = self.request("GET", tf_url, cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        st, _, _ = self.request("GET", tf_url, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        st, headers, _ = self.request("GET", f"/content/p3r/media/{tf_sheet['file']}?v=wronghash", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        p3r_stage_map = {s["id"]: s for s in p3r.get("publishedStages", [])}
+        self.assertEqual(len(p3r_stage_map["01"].get("floorMaps", [])), 2)
+        self.assertTrue(all(fm.get("hash") for fm in p3r_stage_map["01"]["floorMaps"]))
+        self.assertEqual(len(p3r_stage_map["02"].get("floorMaps", [])), 1)
+        self.assertTrue(all(fm.get("hash") for fm in p3r_stage_map["02"]["floorMaps"]))
+        st, _, raw = self.request("GET", "/api/games/p3r/stages/01", cookie=cookie_a)
+        p3r_s01 = json.loads(raw)["stage"]
+        self.assertEqual(len(p3r_s01.get("floorMaps", [])), 2)
+        self.assertTrue(all(fm.get("hash") for fm in p3r_s01["floorMaps"]))
+        st, _, raw = self.request("GET", "/api/games/p3r/stages/02", cookie=cookie_a)
+        p3r_s02 = json.loads(raw)["stage"]
+        self.assertEqual(len(p3r_s02.get("floorMaps", [])), 1)
+        self.assertTrue(all(fm.get("hash") for fm in p3r_s02["floorMaps"]))
 
         # 6d. Verify all 12 P3R stages & 25 WebP map assets, calendar metadata, immutable cache & ETag/304
         for sid, expected_count, map_count in (

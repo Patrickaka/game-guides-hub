@@ -162,6 +162,10 @@ def main() -> None:
                 pf = ch.get("portrait")
                 if pf and not (gdir / "media" / pf).is_file():
                     raise SystemExit(f"{gdir.name}/dossier.json: missing character portrait {pf}")
+            for ts in ddata.get("twilightSheets", []):
+                tf = ts.get("file")
+                if tf and not (gdir / "media" / tf).is_file():
+                    raise SystemExit(f"{gdir.name}/dossier.json: missing twilight sheet {tf}")
             for m in ddata.get("calendarMonths", []):
                 sid = m.get("stage")
                 if sid and str(sid) not in seen_stages:
@@ -170,10 +174,26 @@ def main() -> None:
                 sid = q.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/dossier.json: broken quizzes.stage={sid}")
+            for le in ddata.get("linkedEpisodes", []):
+                sid = le.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken linkedEpisodes.stage={sid}")
             for tr in ddata.get("trophies", []):
                 sid = tr.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/dossier.json: broken trophies.stage={sid}")
+            tsum = ddata.get("trophySummary")
+            if isinstance(tsum, dict) and ddata.get("trophies"):
+                counts = {"platinum": 0, "gold": 0, "silver": 0, "bronze": 0}
+                for tr in ddata["trophies"]:
+                    g = tr.get("grade")
+                    if g in counts:
+                        counts[g] += 1
+                for g, actual in counts.items():
+                    if g in tsum and tsum[g] != actual:
+                        raise SystemExit(
+                            f"{gdir.name}/dossier.json: trophySummary.{g}={tsum[g]} != actual {actual}"
+                        )
 
     print(f"Content validation passed: {len(game_dirs)} game(s), {total_stages} stage(s), {total_items} checklist item(s).")
 

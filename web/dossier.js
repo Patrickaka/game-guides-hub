@@ -39,10 +39,14 @@
 
   const ui = {
     gameId: '',
-    // Systems interactive state
+    // Systems interactive state (P5R + P3R)
     bpCount: 2,
     bpRank: 3,
     techActive: '',
+    bossGroup: 'all',
+    bossSearch: '',
+    reqCat: 'all',
+    reqSearch: '',
     // COOP state
     coopFilter: 'all',
     coopSearch: '',
@@ -68,6 +72,10 @@
       ui.bpCount = 2;
       ui.bpRank = 3;
       ui.techActive = '';
+      ui.bossGroup = 'all';
+      ui.bossSearch = '';
+      ui.reqCat = 'all';
+      ui.reqSearch = '';
       ui.coopFilter = 'all';
       ui.coopSearch = '';
       ui.coopExpanded = new Set();
@@ -148,8 +156,231 @@
     `;
   }
 
+  function renderP3RBossTableHtml(dossier) {
+    const sys = dossier.systems || {};
+    const q = ui.bossSearch.trim().toLowerCase();
+    const list = (sys.bossWeaknesses || []).filter((b) => {
+      if (ui.bossGroup !== 'all' && b.group !== ui.bossGroup) return false;
+      if (q) {
+        const hay = `${b.loc} ${b.name} ${b.weak} ${b.resist} ${b.tip}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">未找到匹配的 Boss 或守门怪，试试换个楼层/名称关键词。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table">
+          <thead><tr><th>位置 / 日期</th><th>敌人名称</th><th>弱点</th><th>耐性 / 无效 / 反射 / 吸收</th><th>实战避坑要点</th></tr></thead>
+          <tbody>
+            ${list.map((b) => `
+              <tr class="${b.group === 'story' || String(b.resist).includes('反') || String(b.resist).includes('吸') ? 'is-star' : ''}">
+                <td><strong>${esc(b.loc)}</strong></td>
+                <td><strong>${esc(b.name)}</strong></td>
+                <td class="dos-choice-cell">${esc(b.weak)}</td>
+                <td>${esc(b.resist)}</td>
+                <td class="dos-muted-cell">${esc(b.tip)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderP3RRequestTableHtml(dossier) {
+    const sys = dossier.systems || {};
+    const q = ui.reqSearch.trim().toLowerCase();
+    const list = (sys.elizabethRequests || []).filter((r) => {
+      if (ui.reqCat !== 'all' && r.cat !== ui.reqCat) return false;
+      if (q) {
+        const hay = `${r.no} ${r.name} ${r.deadline} ${r.how} ${r.reward}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">未找到匹配的伊丽莎白委托。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table">
+          <thead><tr><th>编号</th><th>委托名称</th><th>期限</th><th>获取 / 完成方法</th><th>奖励与解锁</th></tr></thead>
+          <tbody>
+            ${list.map((r) => `
+              <tr class="${r.cat === 'missable' || String(r.name).includes('★') ? 'is-star' : ''}">
+                <td><strong>${esc(r.no)}</strong></td>
+                <td><strong>${esc(r.name)}</strong></td>
+                <td><span class="dos-mini-pill">${esc(r.deadline)}</span></td>
+                <td>${esc(r.how)}</td>
+                <td class="dos-muted-cell">${esc(r.reward)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderP3RSystemsSection(dossier) {
+    const sys = dossier.systems || {};
+    const party = sys.theurgyParty || [];
+    const spells = sys.fusionSpells || [];
+    const dorms = sys.dormTraits || [];
+    const tvs = sys.tvShopping || [];
+    const ngPlus = sys.ngPlus || [];
+    const bossGroups = [
+      { id: 'all', label: `全部 (${(sys.bossWeaknesses || []).length})` },
+      { id: 'story', label: '满月与剧情 Boss' },
+      { id: 'thebel', label: '台伯勒' },
+      { id: 'arqa', label: '阿尔卡' },
+      { id: 'yabbashah', label: '亚巴扎' },
+      { id: 'tziah', label: '茨伊阿' },
+      { id: 'harabah', label: '哈拉瓦' },
+      { id: 'adamah', label: '亚达玛' },
+    ];
+    const reqCats = [
+      { id: 'all', label: `全部精选 (${(sys.elizabethRequests || []).length})` },
+      { id: 'missable', label: '16 项限时/绝版' },
+      { id: 'fusion', label: '合体解禁链' },
+      { id: 'city', label: '高收益日常' },
+      { id: 'outing', label: '伊丽莎白外出' },
+      { id: 'boss', label: '终盘强敌' },
+    ];
+    return `
+      <div class="dos-anchor-strip">
+        <span class="stage-toc-label">专题速跳</span>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-sec-theurgy">神通法与合体大招</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-sec-boss-table">全 55 Boss 弱点耐性表</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-sec-elizabeth">伊丽莎白 101 委托核心</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-sec-dorm-tv">宿舍特性 · 32 期电视购物 · 继承</button>
+      </div>
+
+      <section id="dos-sec-theurgy" class="dos-card">
+        <div class="dos-card-head">
+          <h2>S.E.E.S. 全员神通法（Theurgy）& 主角 7 大合体神通法</h2>
+          <span class="dos-chip">6/13 晚解禁</span>
+        </div>
+        <p class="dos-tip-line">${esc(sys.theurgyNote || '')}</p>
+        <div class="dos-split-2">
+          <div class="dos-subpanel">
+            <h3>全 10 名成员充能个性与进化神通法</h3>
+            <div class="dos-table-wrap">
+              <table class="dos-table dos-table-tight">
+                <thead><tr><th>角色</th><th>加速充能个性</th><th>初始 → 二觉神通法</th></tr></thead>
+                <tbody>
+                  ${party.map((p) => `
+                    <tr class="${String(p.name).includes('荒垣') ? 'is-star' : ''}">
+                      <td><strong>${esc(p.name)}</strong></td>
+                      <td>${esc(p.trait)}</td>
+                      <td class="dos-muted-cell">${esc(p.skill1)}${p.skill2 && p.skill2 !== '（无二觉）' ? ` → ${esc(p.skill2)}` : ''}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="dos-subpanel">
+            <h3>主角全 7 种合体神通法（全书登录过素材即解锁）</h3>
+            <div class="dos-compact-list">
+              ${spells.map((sp) => `
+                <div class="dos-compact-row is-stack">
+                  <div class="dos-shop-top" style="width:100%;margin-bottom:2px;">
+                    <strong>${esc(sp.name)}</strong>
+                    <span class="dos-mini-pill">${esc(sp.personas)}</span>
+                  </div>
+                  <span class="dos-muted" style="margin:0;">${esc(sp.effect)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="dos-sec-boss-table" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全满月剧情 Boss & 六大区块塔尔塔罗斯守卫弱点/反吸总表</h2>
+          <span class="dos-chip">防反射/防吸收回血必查</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-boss-search" type="search" class="lib-input" value="${esc(ui.bossSearch)}" placeholder="搜楼层、Boss 名或弱点/反弹（如：136F、命运、212F、光反、弱火）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${bossGroups.map((g) => `<button type="button" class="filter-pill${ui.bossGroup === g.id ? ' active' : ''}" data-boss-group="${g.id}">${esc(g.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-boss-results">${renderP3RBossTableHtml(dossier)}</div>
+      </section>
+
+      <section id="dos-sec-elizabeth" class="dos-card">
+        <div class="dos-card-head">
+          <h2>伊丽莎白 101 项委托 · 全部 16 项限时/绝版与核心解禁链</h2>
+          <span class="dos-chip">5/10 晚开放 · 80 项拿银杯</span>
+        </div>
+        <p class="dos-tip-line">${esc(sys.elizabethSummary || '')}</p>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-req-search" type="search" class="lib-input" value="${esc(ui.reqSearch)}" placeholder="搜索委托编号、物品或截止日期（如：#40、安全鞋、关东煮、10/2、路西法）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${reqCats.map((c) => `<button type="button" class="filter-pill${ui.reqCat === c.id ? ' active' : ''}" data-req-cat="${c.id}">${esc(c.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-req-results">${renderP3RRequestTableHtml(dossier)}</div>
+      </section>
+
+      <section id="dos-sec-dorm-tv" class="dos-card">
+        <div class="dos-card-head">
+          <h2>宿舍双阶段特性（3+3 升级）、全 32 期电视购物与二周目继承</h2>
+          <span class="dos-chip">7/12 必买超级安全鞋</span>
+        </div>
+        <div class="dos-split-2">
+          <div class="dos-subpanel">
+            <h3>全 9 名队友宿舍活动特性（6/16 起开放）</h3>
+            <p class="dos-muted">陪同一位同伴完成活动 A 满 3 次解锁 Lv.1 特性，再完成活动 B 满 3 次升级为 Lv.2 高级特性！</p>
+            <div class="dos-compact-list">
+              ${dorms.map((d) => `
+                <div class="dos-compact-row is-stack">
+                  <div class="dos-shop-top" style="width:100%;margin-bottom:2px;">
+                    <strong>${esc(d.name)}</strong>
+                    <span class="dos-mini-pill">${esc(d.acts)}</span>
+                  </div>
+                  <span class="dos-muted" style="margin:0;">${esc(d.effect)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div class="dos-subpanel">
+            <h3>全学年 32 期周日电视购物一览（★为必买/高性价比）</h3>
+            <div class="dos-table-wrap" style="max-height:560px;overflow-y:auto;">
+              <table class="dos-table dos-table-tight">
+                <thead><tr><th>日期</th><th>商品组合</th><th>价格</th><th>实用备注</th></tr></thead>
+                <tbody>
+                  ${tvs.map((t) => `
+                    <tr class="${String(t.note).includes('★') || String(t.items).includes('★') ? 'is-star' : ''}">
+                      <td><strong>${esc(t.date)}</strong></td>
+                      <td>${esc(t.items)}</td>
+                      <td>${esc(t.price)}</td>
+                      <td class="dos-muted-cell">${esc(t.note)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="dos-ngplus-box" style="margin-top:16px;">
+          <h3>通关后二周目（NG+）继承规则</h3>
+          <ul>${ngPlus.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>
+        </div>
+      </section>
+    `;
+  }
+
   function renderSystemsSection(dossier) {
     const sys = dossier.systems || {};
+    if (sys.kind === 'p3r') return renderP3RSystemsSection(dossier);
     const combos = sys.technicalCombos || [];
     const ranks = sys.technicalRanks || [];
     const outings = sys.specialOutings || [];
@@ -218,7 +449,7 @@
               <div class="dos-tech-top">
                 <strong class="dos-tech-name">${esc(c.status)}</strong>
                 <div class="dos-tech-triggers">
-                  ${(c.triggers || []).map((t) => `<span class="dos-elem-tag${t.includes('*') ? ' is-book' : ''}">${esc(t)}</span>`).join('')}
+                  ${(c.triggers || []).map((t) => `<span class="dos-elem-tag${String(t || '').includes('*') ? ' is-book' : ''}">${esc(t)}</span>`).join('')}
                 </div>
               </div>
               <p>${esc(c.effect)}</p>
@@ -264,7 +495,7 @@
                 <thead><tr><th>日期</th><th>习得技能</th><th>推荐与可学对象</th></tr></thead>
                 <tbody>
                   ${jazzSun.map((s) => `
-                    <tr class="${s.skill.includes('★') ? 'is-star' : ''}">
+                    <tr class="${String(s.skill || '').includes('★') ? 'is-star' : ''}">
                       <td><strong>${esc(s.date)}</strong></td>
                       <td><strong>${esc(s.skill)}</strong></td>
                       <td>${esc(s.who)}</td>
@@ -362,11 +593,13 @@
     const q = ui.coopSearch.trim().toLowerCase();
     return (dossier.socialLinks || []).filter((sl) => {
       const isMax = !!(sl.maxCheckId && checked[sl.maxCheckId]);
-      if (ui.coopFilter === 'party' && sl.category !== 'party') return false;
-      if (ui.coopFilter === 'town' && sl.category !== 'town') return false;
-      if (ui.coopFilter === 'auto' && sl.category !== 'auto') return false;
-      if (ui.coopFilter === 'pending' && isMax) return false;
-      if (ui.coopFilter === 'warning' && !sl.warning) return false;
+      if (ui.coopFilter === 'pending') {
+        if (isMax) return false;
+      } else if (ui.coopFilter === 'warning') {
+        if (!sl.warning) return false;
+      } else if (ui.coopFilter !== 'all' && sl.category !== ui.coopFilter) {
+        return false;
+      }
       if (q) {
         const hay = `${sl.roman} ${sl.arcana} ${sl.name} ${sl.unlock} ${sl.highlight} ${sl.warning || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -379,8 +612,14 @@
     const checked = (game && game.checked) || {};
     const list = getFilteredCoops(game, dossier);
     if (!list.length) {
-      return '<div class="dos-empty">没有符合当前筛选条件的协助人，试试清空搜索词或切换分类。</div>';
+      return '<div class="dos-empty">没有符合当前筛选条件的社群 / 协助人，试试清空搜索词或切换分类。</div>';
     }
+    const catLabelMap = { party: '怪盗团', school: '校内社群', town: '城市协助', night: '夜间专属', auto: '剧情自动' };
+    (dossier.coopCategories || []).forEach((c) => {
+      if (c && c.id && c.label && !['all', 'pending', 'warning'].includes(c.id)) {
+        catLabelMap[c.id] = c.label;
+      }
+    });
     return `
       <div class="dos-coop-grid">
         ${list.map((sl) => {
@@ -390,7 +629,7 @@
           const isOpen = ui.coopExpanded.has(key);
           const statusTxt = isMax ? '✓ 已 MAX' : (isUnl ? '已建联' : '待建联');
           const statusCls = isMax ? 'is-max' : (isUnl ? 'is-unlocked' : '');
-          const catTxt = sl.category === 'party' ? '怪盗团' : (sl.category === 'auto' ? '剧情自动' : '城市协助');
+          const catTxt = catLabelMap[sl.category] || '城镇社群';
           return `
             <article class="dos-coop-card${isMax ? ' is-max' : ''}${isOpen ? ' is-open' : ''}" data-coop-key="${esc(key)}">
               <div class="dos-coop-head">
@@ -445,29 +684,80 @@
   function renderCoopSection(game, dossier) {
     const sls = dossier.socialLinks || [];
     const allOpen = sls.length > 0 && ui.coopExpanded.size >= sls.length;
-    const filters = [
-      { id: 'all', label: `全部 (${sls.length})` },
-      { id: 'party', label: '怪盗团主力' },
-      { id: 'town', label: '城市协助人' },
-      { id: 'auto', label: '剧情自动' },
-      { id: 'pending', label: '仅看未满级' },
-      { id: 'warning', label: '生死红线' },
-    ];
+    const filters = Array.isArray(dossier.coopCategories) && dossier.coopCategories.length
+      ? dossier.coopCategories
+      : [
+          { id: 'all', label: `全部 (${sls.length})` },
+          { id: 'party', label: '怪盗团主力' },
+          { id: 'town', label: '城市协助人' },
+          { id: 'auto', label: '剧情自动' },
+          { id: 'pending', label: '仅看未满级' },
+          { id: 'warning', label: '生死红线' },
+        ];
+    const tipText = dossier.coopTip || '提示：选项编号 ①②③ 对应游戏内每次对话的顺位选项，记得携带对应阿尔卡纳人格面具并善用命运 R5「相性占卜」零耗补好感；状态徽章与本站进度实时双向同步。';
+    const linked = dossier.linkedEpisodes || [];
+    const missing = dossier.missingPersons || [];
     return `
       <section class="dos-card">
         <div class="dos-toolbar">
           <div class="dos-search-box">
             ${ICON_SVG.search}
-            <input id="dos-coop-search" type="search" class="lib-input" value="${esc(ui.coopSearch)}" placeholder="搜索角色、塔罗牌或能力（如：瞬杀、按摩、相性占卜、明智）..." />
+            <input id="dos-coop-search" type="search" class="lib-input" value="${esc(ui.coopSearch)}" placeholder="搜索角色、塔罗牌或解锁条件..." />
           </div>
           <div class="dos-filter-row">
-            ${filters.map((f) => `<button type="button" class="filter-pill${ui.coopFilter === f.id ? ' active' : ''}" data-coop-filter="${f.id}">${esc(f.label)}</button>`).join('')}
+            ${filters.map((f) => `<button type="button" class="filter-pill${ui.coopFilter === f.id ? ' active' : ''}" data-coop-filter="${esc(f.id)}">${esc(f.label)}</button>`).join('')}
             <button type="button" class="ghost-action-btn dos-toggle-all-btn" id="dos-coop-toggle-all">${allOpen ? '全部收起' : '全部展开选项表'}</button>
           </div>
         </div>
-        <p class="dos-tip-line">提示：选项编号 ①②③ 对应游戏内每次对话的顺位选项，记得携带对应阿尔卡纳人格面具并善用命运 R5「相性占卜」零耗补好感；状态徽章与本站进度实时双向同步。</p>
+        <p class="dos-tip-line">${esc(tipText)}</p>
         <div id="dos-coop-results">${renderCoopCardsHtml(game, dossier)}</div>
       </section>
+      ${linked.length ? `
+        <section class="dos-card">
+          <div class="dos-card-head">
+            <h2>全 6 位同伴联动剧情（Link Episodes）死线总览</h2>
+            <span class="dos-chip">解锁专属满级面具</span>
+          </div>
+          <div class="dos-boss-grid">
+            ${linked.map((le) => `
+              <article class="dos-boss-card">
+                <div class="dos-boss-top">
+                  <h3>${esc(le.name)}</h3>
+                  <span class="dos-boss-badge">${esc(le.persona)}</span>
+                </div>
+                <div class="dos-boss-unlock">${esc(le.windows)}</div>
+                ${le.warning ? `<div class="dos-coop-warn">${esc(le.warning)}</div>` : ''}
+                ${le.stage ? `<div style="margin-top:auto;"><button type="button" class="mini-btn" data-dos-jump-stage="${esc(le.stage)}">查看阶段 ${esc(le.stage)} →</button></div>` : ''}
+              </article>
+            `).join('')}
+          </div>
+        </section>
+      ` : ''}
+      ${missing.length ? `
+        <section class="dos-card">
+          <div class="dos-card-head">
+            <h2>全 20 名塔尔塔罗斯失踪者官中名、楼层与实机截止表</h2>
+            <span class="dos-chip">文吉 / 舞子逾期断社群！</span>
+          </div>
+          <div class="dos-table-wrap">
+            <table class="dos-table dos-table-tight">
+              <thead><tr><th>官中姓名</th><th>公告日</th><th>最后可救夜</th><th>楼层</th><th>派出所奖励</th><th>警告 / 备注</th></tr></thead>
+              <tbody>
+                ${missing.map((mp) => `
+                  <tr class="${mp.warn ? 'is-star' : ''}">
+                    <td><strong>${esc(mp.name)}</strong></td>
+                    <td>${esc(mp.appear)}</td>
+                    <td><strong>${esc(mp.deadline)}</strong></td>
+                    <td>${esc(mp.floor)}</td>
+                    <td>${esc(mp.reward)}</td>
+                    <td class="dos-muted-cell">${esc(mp.warn || '—')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ` : ''}
     `;
   }
 
@@ -484,7 +774,11 @@
       return true;
     });
     if (!list.length) {
-      return '<div class="dos-empty">没有匹配到相关问答或填字，试试输入更短的关键词（如「四色」「樱花」「源义经」）。</div>';
+      const isP3R = dossier.systems && dossier.systems.kind === 'p3r';
+      const emptyHint = dossier.quizEmptyHint || (isP3R
+        ? '没有匹配到相关课堂或考试题，试试输入更短的关键词（如「鲤鱼旗」「阿涅西」「马德里」「孤注一掷」）。'
+        : '没有匹配到相关问答或填字，试试输入更短的关键词（如「四色」「樱花」「源义经」）。');
+      return `<div class="dos-empty">${esc(emptyHint)}</div>`;
     }
     const kindLabel = { class: '课堂', exam: '考试', crossword: '简中填字', tv: '电视问答' };
     return `
@@ -506,19 +800,27 @@
 
   function renderCalendarSection(dossier) {
     const months = dossier.calendarMonths || [];
-    const quizMonths = ['all', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月', '1月'];
-    const kinds = [
-      { id: 'all', label: `全部 (${(dossier.quizzes || []).length})` },
+    const quizzes = dossier.quizzes || [];
+    const monthSet = [];
+    quizzes.forEach((q) => {
+      if (q.month && !monthSet.includes(q.month)) monthSet.push(q.month);
+    });
+    const quizMonths = ['all', ...monthSet];
+    const kindDefs = [
       { id: 'crossword', label: '38 简中填字' },
       { id: 'class', label: '日常课堂' },
       { id: 'exam', label: '4 次期中/期末' },
       { id: 'tv', label: '电视问答' },
     ];
+    const kinds = [
+      { id: 'all', label: `全部 (${quizzes.length})` },
+      ...kindDefs.filter((kd) => quizzes.some((q) => q.kind === kd.id)),
+    ];
     return `
       <section class="dos-card">
         <div class="dos-card-head">
-          <h2>全年关键日程与宫殿/红线月历（4 月 – 2 月）</h2>
-          <span class="dos-chip">10 个月度总览</span>
+          <h2>${esc(dossier.calendarTitle || '全年关键日程与宫殿/红线月历（4 月 – 2 月）')}</h2>
+          <span class="dos-chip">${months.length} 个月度总览</span>
         </div>
         <div class="dos-cal-grid">
           ${months.map((m) => `
@@ -538,19 +840,19 @@
 
       <section class="dos-card">
         <div class="dos-card-head">
-          <h2>全学年简中课堂、期中期末、38 道填字与电视问答速查</h2>
-          <span class="dos-chip">2022 简中复刻版实核</span>
+          <h2>${esc(dossier.quizTitle || '全学年简中课堂、期中期末、38 道填字与电视问答速查')}</h2>
+          <span class="dos-chip">${esc(dossier.quizBadge || '2022 简中复刻版实核')}</span>
         </div>
         <div class="dos-toolbar">
           <div class="dos-search-box">
             ${ICON_SVG.search}
-            <input id="dos-quiz-search" type="search" class="lib-input" value="${esc(ui.quizSearch)}" placeholder="输入日期、题面关键词或谜底瞬间检索（如：7/11、填字、普利策、源义经）..." />
+            <input id="dos-quiz-search" type="search" class="lib-input" value="${esc(ui.quizSearch)}" placeholder="输入日期、题面关键词或答案瞬间检索..." />
           </div>
           <div class="dos-filter-row">
             ${kinds.map((k) => `<button type="button" class="filter-pill${ui.quizKind === k.id ? ' active' : ''}" data-quiz-kind="${k.id}">${esc(k.label)}</button>`).join('')}
           </div>
           <div class="dos-filter-row dos-month-row">
-            ${quizMonths.map((mo) => `<button type="button" class="dos-seg-btn${ui.quizMonth === mo ? ' active' : ''}" data-quiz-month="${mo}">${mo === 'all' ? '全年' : esc(mo)}</button>`).join('')}
+            ${quizMonths.map((mo) => `<button type="button" class="dos-seg-btn${ui.quizMonth === mo ? ' active' : ''}" data-quiz-month="${esc(mo)}">${mo === 'all' ? '全年' : esc(mo)}</button>`).join('')}
           </div>
         </div>
         <div id="dos-quiz-results">${renderQuizResultsHtml(dossier)}</div>
@@ -558,13 +860,17 @@
     `;
   }
 
-  /* ==================== 4. CHARACTER GALLERY ==================== */
+  /* ==================== 4. CHARACTER GALLERY (+ OPTIONAL TWILIGHT FRAGMENT SHEETS) ==================== */
   function renderCharactersSection(game, dossier) {
     const chars = dossier.characters || [];
+    const sheets = dossier.twilightSheets || [];
+    const checked = (game && game.checked) || {};
+    const tfList = (game && game.meta && game.meta.companion && game.meta.companion.twilightFragments) || [];
+    const tfDone = tfList.filter((tf) => tf.checkId && checked[tf.checkId]).length;
     return `
       <section class="dos-card">
         <div class="dos-card-head">
-          <h2>心灵怪盗团 & 天鹅绒房间 · 全 11 角色设定画廊</h2>
+          <h2>全 ${chars.length} 角色设定与专属人格面具画廊</h2>
           <span class="dos-chip">点击立绘可全屏欣赏</span>
         </div>
         <div class="dos-char-grid">
@@ -597,6 +903,30 @@
           }).join('')}
         </div>
       </section>
+      ${sheets.length ? `
+        <section class="dos-card">
+          <div class="dos-card-head">
+            <h2>现实世界 17 枚黄昏碎片实机红圈定位图鉴</h2>
+            <span class="dos-chip" id="dos-tf-progress">${tfList.length ? `已收 ${tfDone}/${tfList.length} 枚 · 点击放大` : '点击图片全屏放大'}</span>
+          </div>
+          <div class="dos-tf-sheets">
+            ${sheets.map((sh) => {
+              const sUrl = ctx.mediaUrl(game.id, sh.file, sh.hash);
+              return `
+                <article class="dos-tf-sheet-card">
+                  <div class="dos-tf-sheet-head">
+                    <strong>${esc(sh.title)}</strong>
+                    <span class="dos-muted" style="margin:0;">${esc(sh.caption || '')}</span>
+                  </div>
+                  <button type="button" class="dos-tf-sheet-btn" data-dos-zoom-src="${esc(sUrl)}" data-dos-zoom-cap="${esc(sh.title)}">
+                    <img src="${esc(sUrl)}" alt="${esc(sh.title)}" loading="lazy" decoding="async" />
+                  </button>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      ` : ''}
     `;
   }
 
@@ -640,17 +970,31 @@
   function renderTrophiesSection(dossier) {
     const sum = dossier.trophySummary || {};
     const spinoffs = dossier.spinoffs || [];
-    const cats = [
-      { id: 'all', label: `全部 (${(dossier.trophies || []).length})` },
-      { id: 'story', label: '主线与殿堂' },
-      { id: 'coop', label: '社群与五维' },
-      { id: 'battle', label: '战斗与合体' },
-      { id: 'daily', label: '东京日常彩蛋' },
-    ];
+    const isP3R = dossier.systems && dossier.systems.kind === 'p3r';
+    const cats = Array.isArray(dossier.trophyCategories) && dossier.trophyCategories.length
+      ? dossier.trophyCategories
+      : (isP3R
+        ? [
+            { id: 'all', label: `全部 (${(dossier.trophies || []).length})` },
+            { id: 'story', label: '主线与满月' },
+            { id: 'coop', label: '社群与三围' },
+            { id: 'battle', label: '战斗与塔内' },
+            { id: 'daily', label: '港湾日常与彩蛋' },
+          ]
+        : [
+            { id: 'all', label: `全部 (${(dossier.trophies || []).length})` },
+            { id: 'story', label: '主线与殿堂' },
+            { id: 'coop', label: '社群与五维' },
+            { id: 'battle', label: '战斗与合体' },
+            { id: 'daily', label: '东京日常彩蛋' },
+          ]);
+    const trophyPlaceholder = dossier.trophySearchPlaceholder || (isP3R
+      ? '搜索奖杯名或条件（如：猎杀者、神通法、蒙纳多、碎片、宿舍、社群）...'
+      : '搜索奖杯名或条件（如：猎杀者、彩票、女仆、印章、澡堂）...');
     return `
       <section class="dos-card">
         <div class="dos-card-head">
-          <h2>全 53 枚白金 / 成就完整图鉴与防漏指南</h2>
+          <h2>全 ${(dossier.trophies || []).length} 枚白金 / 成就完整图鉴与防漏指南</h2>
           <span class="dos-chip">${esc(sum.playthroughs || '1 周目白金')}</span>
         </div>
 
@@ -666,7 +1010,7 @@
         <div class="dos-toolbar">
           <div class="dos-search-box">
             ${ICON_SVG.search}
-            <input id="dos-trophy-search" type="search" class="lib-input" value="${esc(ui.trophySearch)}" placeholder="搜索奖杯名或条件（如：猎杀者、彩票、女仆、印章、澡堂）..." />
+            <input id="dos-trophy-search" type="search" class="lib-input" value="${esc(ui.trophySearch)}" placeholder="${esc(trophyPlaceholder)}" />
           </div>
           <div class="dos-filter-row">
             ${cats.map((c) => `<button type="button" class="filter-pill${ui.trophyCat === c.id ? ' active' : ''}" data-trophy-cat="${c.id}">${esc(c.label)}</button>`).join('')}
@@ -678,7 +1022,7 @@
 
       <section class="dos-card">
         <div class="dos-card-head">
-          <h2>《女神异闻录 5》全系列衍生作品编年史（2016–2023）</h2>
+          <h2>${esc(dossier.spinoffsTitle || '《女神异闻录 5》全系列衍生作品编年史（2016–2023）')}</h2>
           <span class="dos-chip">${spinoffs.length} 部作品</span>
         </div>
         <div class="dos-spinoff-grid">
@@ -706,6 +1050,7 @@
       container._dosClickHandler = null;
     }
     delete container.dataset.dosActive;
+    delete container.dataset.dosGame;
   }
 
   function render(container, game, dossier, sectionId) {
@@ -721,17 +1066,28 @@
     else bodyHtml = renderSystemsSection(dossier);
 
     container.dataset.dosActive = '1';
+    container.dataset.dosGame = game.id;
     container.innerHTML = `${renderHeader(game, dossier, sec)}${bodyHtml}`;
     bind(container, game, dossier, sec);
   }
 
   function syncProgress(container, game, dossier, sectionId) {
     if (!container || !game || !dossier || container.dataset.dosActive !== '1') return;
+    if (container.dataset.dosGame !== game.id || ui.gameId !== game.id) return;
     const pillsEl = container.querySelector('#dos-hero-pills');
     if (pillsEl) pillsEl.innerHTML = renderHeroPillsHtml(game, dossier);
-    if (normalizeSection(game, sectionId) === 'coop') {
+    const norm = normalizeSection(game, sectionId);
+    if (norm === 'coop') {
       const resEl = container.querySelector('#dos-coop-results');
       if (resEl) resEl.innerHTML = renderCoopCardsHtml(game, dossier);
+    } else if (norm === 'characters') {
+      const tfEl = container.querySelector('#dos-tf-progress');
+      const tfList = (game && game.meta && game.meta.companion && game.meta.companion.twilightFragments) || [];
+      if (tfEl && tfList.length) {
+        const checked = (game && game.checked) || {};
+        const tfDone = tfList.filter((tf) => tf.checkId && checked[tf.checkId]).length;
+        tfEl.textContent = `已收 ${tfDone}/${tfList.length} 枚 · 点击放大`;
+      }
     }
   }
 
@@ -812,6 +1168,48 @@
           const st = card.getAttribute('data-tech-status') || '';
           ui.techActive = ui.techActive === st ? '' : st;
           container.querySelectorAll('[data-tech-status]').forEach((c) => c.classList.toggle('active', c.getAttribute('data-tech-status') === ui.techActive));
+        });
+      });
+      // P3R Boss Weaknesses search & group filter
+      const bossInp = container.querySelector('#dos-boss-search');
+      if (bossInp) {
+        let comp = false;
+        const apply = () => {
+          ui.bossSearch = bossInp.value;
+          const resEl = container.querySelector('#dos-boss-results');
+          if (resEl) resEl.innerHTML = renderP3RBossTableHtml(dossier);
+        };
+        bossInp.addEventListener('compositionstart', () => { comp = true; });
+        bossInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        bossInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-boss-group]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.bossGroup = btn.getAttribute('data-boss-group') || 'all';
+          container.querySelectorAll('[data-boss-group]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-boss-group') === ui.bossGroup));
+          const resEl = container.querySelector('#dos-boss-results');
+          if (resEl) resEl.innerHTML = renderP3RBossTableHtml(dossier);
+        });
+      });
+      // P3R Elizabeth Requests search & category filter
+      const reqInp = container.querySelector('#dos-req-search');
+      if (reqInp) {
+        let comp = false;
+        const apply = () => {
+          ui.reqSearch = reqInp.value;
+          const resEl = container.querySelector('#dos-req-results');
+          if (resEl) resEl.innerHTML = renderP3RRequestTableHtml(dossier);
+        };
+        reqInp.addEventListener('compositionstart', () => { comp = true; });
+        reqInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        reqInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-req-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.reqCat = btn.getAttribute('data-req-cat') || 'all';
+          container.querySelectorAll('[data-req-cat]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-req-cat') === ui.reqCat));
+          const resEl = container.querySelector('#dos-req-results');
+          if (resEl) resEl.innerHTML = renderP3RRequestTableHtml(dossier);
         });
       });
     }

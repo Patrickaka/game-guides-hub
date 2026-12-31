@@ -6494,6 +6494,10 @@ html, body {
   color: var(--muted);
   white-space: nowrap;
 }
+.dos-compact-row .dos-mini-pill {
+  white-space: normal;
+  line-height: 1.35;
+}
 .dos-muted {
   color: var(--muted);
   font-size: 13px;
@@ -6766,9 +6770,10 @@ html, body {
 }
 .dos-shop-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   margin-bottom: 5px;
   font-size: 13.5px;
 }
@@ -7237,6 +7242,60 @@ html, body {
 .dos-persona-head span { color: var(--muted); font-weight: 700; }
 .dos-persona-head strong { color: var(--primary); }
 .dos-persona-box p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+/* P3R Twilight Fragment Real Screenshot Sheets inside Dossier */
+.dos-tf-sheets {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.dos-tf-sheet-card {
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.dos-tf-sheet-head {
+  padding: 12px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-bottom: 1px solid var(--border);
+}
+.dos-tf-sheet-head strong { font-size: 14.5px; color: var(--text); }
+.dos-tf-sheet-btn {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  border: none;
+  background: #0b1830;
+  cursor: zoom-in;
+}
+.dos-tf-sheet-btn img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 680px;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 8px;
+}
+
+/* Cobalt theme warning contrast polish */
+#view-game[data-game-theme="cobalt"] .dos-char-art-btn {
+  background: #f6f8fc;
+}
+#view-game[data-game-theme="cobalt"] .dos-status-pill.is-unlocked,
+#view-game[data-game-theme="cobalt"] .dos-elem-tag.is-book,
+#view-game[data-game-theme="cobalt"] .dos-reward-tag {
+  color: #0369a1;
+}
+[data-theme="dark"] #view-game[data-game-theme="cobalt"] .dos-status-pill.is-unlocked,
+[data-theme="dark"] #view-game[data-game-theme="cobalt"] .dos-elem-tag.is-book,
+[data-theme="dark"] #view-game[data-game-theme="cobalt"] .dos-reward-tag {
+  color: var(--gold);
+}
 
 /* 53 Trophies & Spinoffs */
 .dos-trophy-summary {
