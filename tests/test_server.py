@@ -711,6 +711,47 @@ class TestGuideServer(unittest.TestCase):
                 self.assertEqual(raw, b"")
 
         # Cross-device sync on astro-bot (including Lost Galaxy warp & platinum companion checkIds)
+        # 6d-bis. Verify Astro Bot Dossier endpoint, 4 hub overhead maps, floorMaps & immutable media cache
+        st, _, _ = self.request("GET", "/api/games/astro-bot/dossier")
+        self.assertEqual(st, 401)
+        st, _, _ = self.request("GET", "/content/astro-bot/media/m_hub_jungle.webp")
+        self.assertEqual(st, 303)
+        self.assertTrue(astro.get("dossierInfo", {}).get("hash"))
+        self.assertEqual(len(astro["dossierInfo"].get("media", [])), 4)
+        ab_s01_summary = next((s for s in astro["publishedStages"] if s["id"] == "01"), None)
+        ab_s08_summary = next((s for s in astro["publishedStages"] if s["id"] == "08"), None)
+        self.assertIsNotNone(ab_s01_summary)
+        self.assertIsNotNone(ab_s08_summary)
+        self.assertEqual(len(ab_s01_summary.get("floorMaps", [])), 1)
+        self.assertEqual(len(ab_s08_summary.get("floorMaps", [])), 4)
+        st, headers, raw = self.request("GET", "/api/games/astro-bot/dossier", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        ab_dossier = json.loads(raw)["dossier"]
+        self.assertEqual(ab_dossier["systems"]["kind"], "astro-bot")
+        self.assertEqual(len(ab_dossier["trophies"]), 63)
+        self.assertEqual(len(ab_dossier.get("hubMaps", [])), 4)
+        self.assertTrue(all(hm.get("hash") for hm in ab_dossier["hubMaps"]))
+        hm0 = ab_dossier["hubMaps"][0]
+        ab_murl = f"/content/astro-bot/media/{hm0['file']}?v={hm0['hash']}"
+        st, headers, raw = self.request("GET", ab_murl, cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        self.assertEqual(raw[:4], b"RIFF")
+        self.assertEqual(raw[8:12], b"WEBP")
+        st, _, _ = self.request("GET", ab_murl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        st, headers, _ = self.request("GET", f"/content/astro-bot/media/{hm0['file']}?v=wronghash", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        st, _, _ = self.request("GET", "/content/astro-bot/media/..%2Fgame.json", cookie=cookie_a)
+        self.assertEqual(st, 404)
+        st, _, raw = self.request("GET", "/api/games/astro-bot/stages/08", cookie=cookie_a)
+        ab_s08 = json.loads(raw)["stage"]
+        self.assertEqual(len(ab_s08.get("floorMaps", [])), 4)
+        self.assertTrue(all(fm.get("hash") for fm in ab_s08["floorMaps"]))
+
         st, _, raw = self.request(
             "POST",
             "/api/progress/astro-bot",

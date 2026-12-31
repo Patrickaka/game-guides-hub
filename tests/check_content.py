@@ -166,6 +166,23 @@ def main() -> None:
                 tf = ts.get("file")
                 if tf and not (gdir / "media" / tf).is_file():
                     raise SystemExit(f"{gdir.name}/dossier.json: missing twilight sheet {tf}")
+            for hm in ddata.get("hubMaps", []):
+                hf = hm.get("file")
+                if hf and not (gdir / "media" / hf).is_file():
+                    raise SystemExit(f"{gdir.name}/dossier.json: missing hub map media {hf}")
+                sid = hm.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken hubMaps.stage={sid}")
+            for lv in ddata.get("levels", []):
+                cid = lv.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken levels.checkId={cid}")
+                wcid = lv.get("warpCheckId")
+                if wcid and wcid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken levels.warpCheckId={wcid}")
+                sid = lv.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken levels.stage={sid}")
             for m in ddata.get("calendarMonths", []):
                 sid = m.get("stage")
                 if sid and str(sid) not in seen_stages:
@@ -178,7 +195,16 @@ def main() -> None:
                 sid = le.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/dossier.json: broken linkedEpisodes.stage={sid}")
+            sys_obj = ddata.get("systems")
+            if isinstance(sys_obj, dict):
+                for b in sys_obj.get("bosses", []):
+                    sid = b.get("stage")
+                    if sid and str(sid) not in seen_stages:
+                        raise SystemExit(f"{gdir.name}/dossier.json: broken systems.bosses.stage={sid}")
             for tr in ddata.get("trophies", []):
+                cid = tr.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken trophies.checkId={cid}")
                 sid = tr.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/dossier.json: broken trophies.stage={sid}")

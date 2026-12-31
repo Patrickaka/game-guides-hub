@@ -678,6 +678,13 @@ class ContentRepository:
                         mh = self.media_hash(entry.name, tf)
                         if mh:
                             d_media.append({"file": tf, "hash": mh})
+                for hm in d_raw.get("hubMaps", []):
+                    hf = hm.get("file")
+                    if isinstance(hf, str) and hf and hf not in seen_media:
+                        seen_media.add(hf)
+                        mh = self.media_hash(entry.name, hf)
+                        if mh:
+                            d_media.append({"file": hf, "hash": mh})
                 dossier_info = {"hash": d_hash, "media": d_media}
             game_entry = {
                 "id": entry.name,
@@ -763,6 +770,17 @@ class ContentRepository:
                         item["hash"] = th
                 sheets.append(item)
             out["twilightSheets"] = sheets
+        if isinstance(raw.get("hubMaps"), list):
+            hmaps = []
+            for hm in raw["hubMaps"]:
+                item = dict(hm)
+                hf = item.get("file")
+                if isinstance(hf, str) and hf:
+                    hh = self.media_hash(game_id, hf)
+                    if hh:
+                        item["hash"] = hh
+                hmaps.append(item)
+            out["hubMaps"] = hmaps
         return out
 
     def resolve_asset(self, game_id: str, rel_name: str) -> Path | None:

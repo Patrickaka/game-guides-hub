@@ -8,11 +8,13 @@
     calendar: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
     characters: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="9" cy="12" r="1.5" fill="currentColor"/><circle cx="15" cy="12" r="1.5" fill="currentColor"/></svg>',
     trophies: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
+    galaxies: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>',
+    hub: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>',
     book: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
   };
 
-  const VALID_SECTIONS = ['systems', 'coop', 'calendar', 'characters', 'trophies'];
+  const VALID_SECTIONS = ['systems', 'coop', 'calendar', 'characters', 'trophies', 'galaxies', 'hub'];
   const VALID_GRADES = new Set(['platinum', 'gold', 'silver', 'bronze']);
 
   function defaultEscapeHtml(s) {
@@ -60,6 +62,12 @@
     trophyCat: 'all',
     trophyGrade: 'all',
     trophySearch: '',
+    // Astro Bot state
+    abPowerCat: 'all',
+    abPowerSearch: '',
+    abGalaxy: 'all',
+    abLevelFilter: 'all',
+    abLevelSearch: '',
   };
 
   function esc(s) {
@@ -86,6 +94,11 @@
       ui.trophyCat = 'all';
       ui.trophyGrade = 'all';
       ui.trophySearch = '';
+      ui.abPowerCat = 'all';
+      ui.abPowerSearch = '';
+      ui.abGalaxy = 'all';
+      ui.abLevelFilter = 'all';
+      ui.abLevelSearch = '';
     }
   }
 
@@ -103,6 +116,26 @@
 
   function renderHeroPillsHtml(game, dossier) {
     const checked = (game && game.checked) || {};
+    if (dossier && dossier.systems && dossier.systems.kind === 'astro-bot') {
+      const all = (game && game.allChecklist) || [];
+      let botsDone = 0;
+      let puzzlesDone = 0;
+      let warpsDone = 0;
+      all.forEach((it) => {
+        if (!it || !it.id || !checked[it.id]) return;
+        const val = Number(it.metricValue || 1);
+        if (it.metric === 'bots') botsDone += val;
+        else if (it.metric === 'puzzles') puzzlesDone += val;
+        else if (it.metric === 'warps') warpsDone += val;
+      });
+      const trophiesTotal = (dossier.trophies || []).length;
+      return `
+        <span class="dos-stat-pill is-accent"><strong>${botsDone}/301</strong><span>本篇机器人</span></span>
+        <span class="dos-stat-pill"><strong>${puzzlesDone}/120</strong><span>母舰拼图</span></span>
+        <span class="dos-stat-pill"><strong>${warpsDone}/10</strong><span>失落旋涡</span></span>
+        <span class="dos-stat-pill"><strong>${trophiesTotal}</strong><span>全奖杯图鉴</span></span>
+      `;
+    }
     const sls = dossier.socialLinks || [];
     const slMax = sls.filter((s) => s.maxCheckId && checked[s.maxCheckId]).length;
     const slUnl = sls.filter((s) => (s.unlockCheckId && checked[s.unlockCheckId]) || (s.maxCheckId && checked[s.maxCheckId])).length;
@@ -378,9 +411,348 @@
     `;
   }
 
+  /* ==================== ASTRO BOT SYSTEMS & ENCYCLOPEDIA ==================== */
+  function renderAstroPowerupsHtml(dossier) {
+    const sys = dossier.systems || {};
+    const q = ui.abPowerSearch.trim().toLowerCase();
+    const list = (sys.powerups || []).filter((p) => {
+      if (ui.abPowerCat !== 'all' && p.cat !== ui.abPowerCat) return false;
+      if (q) {
+        const hay = `${p.name} ${p.en || ''} ${p.controls || ''} ${p.levels || ''} ${p.tip || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到相关强化装备或机关道具，试试清空搜索词或切换分类。</div>';
+    return `
+      <div class="dos-shop-grid">
+        ${list.map((p) => `
+          <article class="dos-shop-card">
+            <div class="dos-shop-top">
+              <strong>${esc(p.name)}</strong>
+              <span class="dos-mini-pill">${esc(p.controls || '')}</span>
+            </div>
+            ${p.en ? `<div class="dos-level-en" style="margin-bottom:4px;">${esc(p.en)} · ${esc(p.levels || '')}</div>` : ''}
+            <p>${esc(p.tip || '')}</p>
+          </article>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderAstroSystemsSection(dossier) {
+    const sys = dossier.systems || {};
+    const powerCats = [
+      { id: 'all', label: `全部 (${(sys.powerups || []).length})` },
+      { id: 'backpack', label: '常驻背包装备' },
+      { id: 'collab', label: '联名专属武器' },
+      { id: 'scene', label: '场景互动机关' },
+    ];
+    const bosses = sys.bosses || [];
+    const gmSteps = sys.greatMasterSteps || [];
+    const economy = sys.economyNotes || [];
+    return `
+      <div class="dos-anchor-strip">
+        <span class="stage-toc-label">专题速跳</span>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-ab-powerups">全强化装备与防坑</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-ab-bosses">星系 Boss 与五大母舰零件归属</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-ab-master">大师挑战（301）全 8 段手把手</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-ab-economy">332+14 全账目与 169 扭蛋</button>
+      </div>
+
+      <section id="dos-ab-powerups" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全 ${(sys.powerups || []).length} 种强化装备、联名武器与高频易混机关速查</h2>
+          <span class="dos-chip">按键与实机避坑</span>
+        </div>
+        <p class="dos-tip-line">${esc(sys.powerupsNote || '')}</p>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-ab-power-search" type="search" class="lib-input" value="${esc(ui.abPowerSearch)}" placeholder="搜索装备名、关卡或按键（如：火箭狗、吸尘器、利维坦、铜钹、沙漏）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${powerCats.map((c) => `<button type="button" class="filter-pill${ui.abPowerCat === c.id ? ' active' : ''}" data-ab-power-cat="${esc(c.id)}">${esc(c.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-ab-power-results">${renderAstroPowerupsHtml(dossier)}</div>
+      </section>
+
+      <section id="dos-ab-bosses" class="dos-card">
+        <div class="dos-card-head">
+          <h2>主线星系 Boss、五大母舰零件真实归属 & 终局轮盘 5 装备全解</h2>
+          <span class="dos-chip">五大零件全出自联名关底！</span>
+        </div>
+        <p class="dos-tip-line">${esc(sys.bossesNote || '')}</p>
+        <div class="dos-table-wrap">
+          <table class="dos-table">
+            <thead><tr><th>星系 / 关卡</th><th>Boss 名称与门槛</th><th>装备与实机多阶段破法</th><th>真正奖励与母舰零件归属</th></tr></thead>
+            <tbody>
+              ${bosses.map((b) => `
+                <tr class="${b.star ? 'is-star' : ''}">
+                  <td>
+                    <strong>${esc(b.galaxy)}</strong>
+                    ${b.stage ? `<div style="margin-top:4px;"><button type="button" class="mini-btn" data-dos-jump-stage="${esc(b.stage)}">阶段 ${esc(b.stage)} →</button></div>` : ''}
+                  </td>
+                  <td><strong>${esc(b.name)}</strong><div class="dos-muted-cell">${esc(b.req || '')}</div></td>
+                  <td>${esc(b.strategy)}</td>
+                  <td class="dos-choice-cell">${esc(b.reward)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="dos-ab-master" class="dos-card">
+        <div class="dos-card-head">
+          <h2>终极无检查点「大师挑战」（第 301 只 · 洋葱大师）全 8 段手把手攻略</h2>
+          <span class="dos-chip">300 人垂直人墙登月球</span>
+        </div>
+        <p class="dos-tip-line">${esc(sys.greatMasterNote || '')}</p>
+        <div class="dos-step-grid">
+          ${gmSteps.map((st) => `
+            <article class="dos-step-card${st.star ? ' is-star' : ''}">
+              <div class="dos-step-head">
+                <strong>${esc(st.title)}</strong>
+                ${st.badge ? `<span class="dos-warn-tag">${esc(st.badge)}</span>` : ''}
+              </div>
+              <p>${esc(st.detail)}</p>
+            </article>
+          `).join('')}
+        </div>
+      </section>
+
+      <section id="dos-ab-economy" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全图鉴 332 机器人 + 14 彩蛋 VIP 总账、169 扭蛋与寻宝小鸟机制</h2>
+          <span class="dos-chip">0 永久错过</span>
+        </div>
+        <div class="dos-ngplus-box">
+          <h3>关键全局规则速览</h3>
+          <ul>${economy.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderAstroLevelsHtml(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const q = ui.abLevelSearch.trim().toLowerCase();
+    const list = (dossier.levels || []).filter((lv) => {
+      if (ui.abGalaxy !== 'all' && lv.galaxyId !== ui.abGalaxy) return false;
+      if (ui.abLevelFilter === 'warp' && !lv.warp) return false;
+      if (ui.abLevelFilter === 'trophy' && !lv.trophy) return false;
+      if (ui.abLevelFilter === 'pending') {
+        const mainDone = !!(lv.checkId && checked[lv.checkId]);
+        const warpDone = !lv.warpCheckId || !!checked[lv.warpCheckId];
+        if (mainDone && warpDone) return false;
+      }
+      if (q) {
+        const hay = `${lv.galaxy} ${lv.name} ${lv.en || ''} ${lv.powerup || ''} ${(lv.vips || []).join(' ')} ${lv.warp || ''} ${lv.trophy || ''} ${lv.note || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到关卡或 VIP 角色，试试输入作品名（如：战神、血源、古惑狼、2B、克劳德、但丁）。</div>';
+    return `
+      <div class="dos-level-grid">
+        ${list.map((lv) => {
+          const isDone = !!(lv.checkId && checked[lv.checkId]);
+          const warpDone = !!(lv.warpCheckId && checked[lv.warpCheckId]);
+          return `
+            <article class="dos-level-card${isDone ? ' is-done' : ''}">
+              <div class="dos-level-top">
+                <div class="dos-level-title-block">
+                  <div class="dos-level-title-row">
+                    <span class="dos-mini-pill">${esc(lv.galaxy)}</span>
+                    <h3>${esc(lv.name)}</h3>
+                    ${isDone ? '<span class="dos-status-pill is-max">✓ 已清</span>' : ''}
+                  </div>
+                  ${lv.en ? `<span class="dos-level-en">${esc(lv.en)}</span>` : ''}
+                </div>
+                ${lv.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(lv.stage)}">阶段 ${esc(lv.stage)} →</button>` : ''}
+              </div>
+              <div class="dos-level-meta">
+                ${lv.counts ? `<span class="dos-elem-tag">${esc(lv.counts)}</span>` : ''}
+                ${lv.powerup ? `<span class="dos-mini-pill">装备：${esc(lv.powerup)}</span>` : ''}
+                ${lv.trophy ? `<span class="dos-warn-tag">奖杯：${esc(lv.trophy)}</span>` : ''}
+              </div>
+              ${(lv.vips && lv.vips.length) ? `
+                <div class="dos-vip-row">
+                  ${lv.vips.map((v) => `<span class="dos-vip-tag">${esc(v)}</span>`).join('')}
+                </div>
+              ` : ''}
+              ${lv.note ? `<p class="dos-level-note">${esc(lv.note)}</p>` : ''}
+              ${lv.warp ? `<div class="dos-warp-callout"><strong>失落旋涡${warpDone ? '（✓ 已开）' : ''}：</strong>${esc(lv.warp)}</div>` : ''}
+            </article>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function renderGalaxiesSection(game, dossier) {
+    const levels = dossier.levels || [];
+    const galaxies = Array.isArray(dossier.galaxyFilters) && dossier.galaxyFilters.length
+      ? dossier.galaxyFilters
+      : [{ id: 'all', label: `全部星系 (${levels.length})` }];
+    const quickFilters = [
+      { id: 'all', label: '不限类型' },
+      { id: 'warp', label: '含 10 处失落旋涡' },
+      { id: 'trophy', label: '含专属关卡奖杯' },
+      { id: 'pending', label: '仅看未勾选' },
+    ];
+    return `
+      <section class="dos-card">
+        <div class="dos-card-head">
+          <h2>全星系 ${levels.length} 座关卡、VIP 传奇角色与 10 处失落旋涡总索引</h2>
+          <span class="dos-chip">支持搜作品/角色/旋涡 · 进度实时同步</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-ab-level-search" type="search" class="lib-input" value="${esc(ui.abLevelSearch)}" placeholder="搜关卡名、VIP 角色或出处（如：但丁、奎托斯、劳拉、2B、萨菲罗斯、乌鸦、旋涡）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${galaxies.map((g) => `<button type="button" class="filter-pill${ui.abGalaxy === g.id ? ' active' : ''}" data-ab-galaxy="${esc(g.id)}">${esc(g.label)}</button>`).join('')}
+          </div>
+          <div class="dos-filter-row">
+            ${quickFilters.map((f) => `<button type="button" class="dos-seg-btn${ui.abLevelFilter === f.id ? ' active' : ''}" data-ab-level-filter="${esc(f.id)}">${esc(f.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-ab-level-results">${renderAstroLevelsHtml(game, dossier)}</div>
+      </section>
+    `;
+  }
+
+  function renderHubSection(game, dossier) {
+    const hubMaps = dossier.hubMaps || [];
+    const hubPuzzles = dossier.hubPuzzles || [];
+    const hubEggs = dossier.hubEggs || [];
+    const facilities = dossier.hubFacilities || [];
+    return `
+      <div class="dos-anchor-strip">
+        <span class="stage-toc-label">专题速跳</span>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-hub-maps">四大遗迹实机俯瞰图（A–J）</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-hub-puzzles">全 11 块基地拼图防漏表</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-hub-eggs">全 14 枚蛋中 VIP（含 200/250 人）</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-hub-facilities">5 大设施拼图门槛</button>
+      </div>
+
+      <section id="dos-hub-maps" class="dos-card">
+        <div class="dos-card-head">
+          <h2>飞船坠落点 · 四大遗迹实机俯瞰坐标图（A–J 逐点对照）</h2>
+          <span class="dos-chip">点击俯瞰图全屏放大</span>
+        </div>
+        <p class="dos-tip-line">${esc(dossier.hubTip || '飞船坠落点常规计数为 30 机器人 + 11 拼图（最高仅需 120 机器人，另含 1 块保龄球扭蛋隐藏拼图）；四处遗迹与探奇公园共另藏 14 枚蛋中动物/特殊 VIP（含 150/200/250 人回访点），不计入 30/30 与 300 门槛计数。')}</p>
+        ${hubMaps.map((hm) => {
+          const imgUrl = ctx.mediaUrl(game.id, hm.file, hm.hash);
+          return `
+            <article class="dos-hub-zone-card">
+              <div class="dos-hub-map-col">
+                <button type="button" class="dos-hub-map-btn" data-dos-zoom-src="${esc(imgUrl)}" data-dos-zoom-cap="${esc(`${hm.title} · ${hm.subtitle || ''}`)}">
+                  <img src="${esc(imgUrl)}" alt="${esc(hm.title)} 实机俯瞰坐标图" loading="lazy" decoding="async" />
+                </button>
+                <div class="dos-hub-map-cap">${esc(hm.entry || '')}</div>
+              </div>
+              <div class="dos-hub-table-col">
+                <div class="dos-hub-zone-head">
+                  <div>
+                    <h3>${esc(hm.title)}</h3>
+                    <span class="dos-level-en">${esc(hm.subtitle || '')}</span>
+                  </div>
+                  ${hm.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(hm.stage)}">阶段 ${esc(hm.stage)} →</button>` : ''}
+                </div>
+                <div class="dos-table-wrap">
+                  <table class="dos-table dos-table-tight">
+                    <thead><tr><th>坐标</th><th>门槛</th><th>产出类型</th><th>实机点位与拿法</th></tr></thead>
+                    <tbody>
+                      ${(hm.points || []).map((pt) => `
+                        <tr class="${pt.star ? 'is-star' : ''}">
+                          <td><strong>${esc(pt.code)}</strong></td>
+                          <td><span class="dos-mini-pill">${esc(pt.req || '无')}</span></td>
+                          <td class="dos-choice-cell">${esc(pt.reward)}</td>
+                          <td>${esc(pt.how)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </section>
+
+      <section id="dos-hub-puzzles" class="dos-card">
+        <div class="dos-card-head">
+          <h2>飞船坠落点 · 全 11 块基地拼图防漏专表（卡 119/120 必查！）</h2>
+          <span class="dos-chip">头号盲点：保龄球扭蛋全倒</span>
+        </div>
+        <div class="dos-table-wrap">
+          <table class="dos-table dos-table-tight">
+            <thead><tr><th>编号</th><th>所在区域</th><th>门槛 / 前置</th><th>实机拿法</th></tr></thead>
+            <tbody>
+              ${hubPuzzles.map((pz) => `
+                <tr class="${pz.star ? 'is-star' : ''}">
+                  <td><strong>${esc(pz.no)}</strong></td>
+                  <td><strong>${esc(pz.area)}</strong></td>
+                  <td><span class="dos-mini-pill">${esc(pz.req)}</span></td>
+                  <td>${esc(pz.how)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="dos-hub-eggs" class="dos-card">
+        <div class="dos-card-head">
+          <h2>飞船坠落点 · 全 14 枚蛋中动物 / 特殊 VIP 清单</h2>
+          <span class="dos-chip">不计入 30/30 与 300 门槛</span>
+        </div>
+        <div class="dos-table-wrap">
+          <table class="dos-table dos-table-tight">
+            <thead><tr><th>区域与点位</th><th>所需人数</th><th>VIP 名称与出处</th><th>破蛋拿法</th></tr></thead>
+            <tbody>
+              ${hubEggs.map((eg) => `
+                <tr class="${eg.star ? 'is-star' : ''}">
+                  <td><strong>${esc(eg.loc)}</strong></td>
+                  <td><span class="dos-mini-pill">${esc(eg.req)}</span></td>
+                  <td class="dos-choice-cell">${esc(eg.name)}</td>
+                  <td>${esc(eg.how)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="dos-hub-facilities" class="dos-card">
+        <div class="dos-card-head">
+          <h2>基地拼图设施解锁与奖杯里程碑</h2>
+          <span class="dos-chip">16 → 120 拼图</span>
+        </div>
+        <div class="dos-shop-grid">
+          ${facilities.map((fc) => `
+            <article class="dos-shop-card">
+              <div class="dos-shop-top">
+                <strong>${esc(fc.name)}</strong>
+                <span class="dos-mini-pill">${esc(fc.req)}</span>
+              </div>
+              <p>${esc(fc.note)}</p>
+            </article>
+          `).join('')}
+        </div>
+      </section>
+    `;
+  }
+
   function renderSystemsSection(dossier) {
     const sys = dossier.systems || {};
     if (sys.kind === 'p3r') return renderP3RSystemsSection(dossier);
+    if (sys.kind === 'astro-bot') return renderAstroSystemsSection(dossier);
     const combos = sys.technicalCombos || [];
     const ranks = sys.technicalRanks || [];
     const outings = sys.specialOutings || [];
@@ -930,15 +1302,16 @@
     `;
   }
 
-  /* ==================== 5. 53 TROPHIES & SERIES ==================== */
-  function renderTrophyListHtml(dossier) {
+  /* ==================== 5. TROPHIES & SERIES ==================== */
+  function renderTrophyListHtml(dossier, game) {
+    const checked = (game && game.checked) || {};
     const q = ui.trophySearch.trim().toLowerCase();
     const list = (dossier.trophies || []).filter((t) => {
       if (ui.trophyCat !== 'all' && t.cat !== ui.trophyCat) return false;
       if (ui.trophyGrade === 'high' && t.grade === 'bronze') return false;
       if (ui.trophyGrade === 'bronze' && t.grade !== 'bronze') return false;
       if (q) {
-        const hay = `${t.name} ${t.desc} ${t.tip || ''}`.toLowerCase();
+        const hay = `${t.name} ${t.en || ''} ${t.desc} ${t.tip || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -949,28 +1322,34 @@
     const gradeZh = { platinum: '白金', gold: '金杯', silver: '银杯', bronze: '铜杯' };
     return `
       <div class="dos-trophy-grid">
-        ${list.map((t) => `
-          <div class="dos-trophy-card is-${esc(t.grade)}">
-            <div class="dos-trophy-icon">${trophyIconSvg(t.grade)}</div>
-            <div class="dos-trophy-body">
-              <div class="dos-trophy-top">
-                <strong>${esc(t.name)}</strong>
-                <span class="dos-grade-pill is-${esc(t.grade)}">${gradeZh[t.grade] || '奖杯'}</span>
-                ${t.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(t.stage)}">阶段 ${esc(t.stage)}</button>` : ''}
+        ${list.map((t) => {
+          const isDone = !!(t.checkId && checked[t.checkId]);
+          return `
+            <div class="dos-trophy-card is-${esc(t.grade)}${isDone ? ' is-done' : ''}">
+              <div class="dos-trophy-icon">${trophyIconSvg(t.grade)}</div>
+              <div class="dos-trophy-body">
+                <div class="dos-trophy-top">
+                  <strong>${esc(t.name)}</strong>
+                  <span class="dos-grade-pill is-${esc(t.grade)}">${gradeZh[t.grade] || '奖杯'}</span>
+                  ${isDone ? '<span class="dos-status-pill is-max">✓ 已达成</span>' : ''}
+                  ${t.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(t.stage)}">阶段 ${esc(t.stage)}</button>` : ''}
+                </div>
+                ${t.en ? `<div class="dos-level-en" style="margin-bottom:3px;">${esc(t.en)}</div>` : ''}
+                <p class="dos-trophy-desc">${esc(t.desc)}</p>
+                ${t.tip ? `<p class="dos-trophy-tip">避坑：${esc(t.tip)}</p>` : ''}
               </div>
-              <p class="dos-trophy-desc">${esc(t.desc)}</p>
-              ${t.tip ? `<p class="dos-trophy-tip">避坑：${esc(t.tip)}</p>` : ''}
             </div>
-          </div>
-        `).join('')}
+          `;
+        }).join('')}
       </div>
     `;
   }
 
-  function renderTrophiesSection(dossier) {
+  function renderTrophiesSection(dossier, game) {
     const sum = dossier.trophySummary || {};
     const spinoffs = dossier.spinoffs || [];
     const isP3R = dossier.systems && dossier.systems.kind === 'p3r';
+    const isAstro = dossier.systems && dossier.systems.kind === 'astro-bot';
     const cats = Array.isArray(dossier.trophyCategories) && dossier.trophyCategories.length
       ? dossier.trophyCategories
       : (isP3R
@@ -990,11 +1369,13 @@
           ]);
     const trophyPlaceholder = dossier.trophySearchPlaceholder || (isP3R
       ? '搜索奖杯名或条件（如：猎杀者、神通法、蒙纳多、碎片、宿舍、社群）...'
-      : '搜索奖杯名或条件（如：猎杀者、彩票、女仆、印章、澡堂）...');
+      : (isAstro
+        ? '搜索奖杯名、英文名或条件（如：乌鸦、金蛋、拌线、雷神、扭蛋、险恶虚空）...'
+        : '搜索奖杯名或条件（如：猎杀者、彩票、女仆、印章、澡堂）...'));
     return `
       <section class="dos-card">
         <div class="dos-card-head">
-          <h2>全 ${(dossier.trophies || []).length} 枚白金 / 成就完整图鉴与防漏指南</h2>
+          <h2>${esc(dossier.trophyHeading || `全 ${(dossier.trophies || []).length} 枚白金 / 成就完整图鉴与防漏指南`)}</h2>
           <span class="dos-chip">${esc(sum.playthroughs || '1 周目白金')}</span>
         </div>
 
@@ -1013,11 +1394,11 @@
             <input id="dos-trophy-search" type="search" class="lib-input" value="${esc(ui.trophySearch)}" placeholder="${esc(trophyPlaceholder)}" />
           </div>
           <div class="dos-filter-row">
-            ${cats.map((c) => `<button type="button" class="filter-pill${ui.trophyCat === c.id ? ' active' : ''}" data-trophy-cat="${c.id}">${esc(c.label)}</button>`).join('')}
+            ${cats.map((c) => `<button type="button" class="filter-pill${ui.trophyCat === c.id ? ' active' : ''}" data-trophy-cat="${esc(c.id)}">${esc(c.label)}</button>`).join('')}
             <button type="button" class="dos-seg-btn${ui.trophyGrade === 'high' ? ' active' : ''}" data-trophy-grade="high">仅白金/金/银</button>
           </div>
         </div>
-        <div id="dos-trophy-results">${renderTrophyListHtml(dossier)}</div>
+        <div id="dos-trophy-results">${renderTrophyListHtml(dossier, game)}</div>
       </section>
 
       <section class="dos-card">
@@ -1062,7 +1443,9 @@
     else if (sec === 'coop') bodyHtml = renderCoopSection(game, dossier);
     else if (sec === 'calendar') bodyHtml = renderCalendarSection(dossier);
     else if (sec === 'characters') bodyHtml = renderCharactersSection(game, dossier);
-    else if (sec === 'trophies') bodyHtml = renderTrophiesSection(dossier);
+    else if (sec === 'galaxies') bodyHtml = renderGalaxiesSection(game, dossier);
+    else if (sec === 'hub') bodyHtml = renderHubSection(game, dossier);
+    else if (sec === 'trophies') bodyHtml = renderTrophiesSection(dossier, game);
     else bodyHtml = renderSystemsSection(dossier);
 
     container.dataset.dosActive = '1';
@@ -1080,6 +1463,12 @@
     if (norm === 'coop') {
       const resEl = container.querySelector('#dos-coop-results');
       if (resEl) resEl.innerHTML = renderCoopCardsHtml(game, dossier);
+    } else if (norm === 'galaxies') {
+      const resEl = container.querySelector('#dos-ab-level-results');
+      if (resEl) resEl.innerHTML = renderAstroLevelsHtml(game, dossier);
+    } else if (norm === 'trophies') {
+      const resEl = container.querySelector('#dos-trophy-results');
+      if (resEl) resEl.innerHTML = renderTrophyListHtml(dossier, game);
     } else if (norm === 'characters') {
       const tfEl = container.querySelector('#dos-tf-progress');
       const tfList = (game && game.meta && game.meta.companion && game.meta.companion.twilightFragments) || [];
@@ -1212,6 +1601,58 @@
           if (resEl) resEl.innerHTML = renderP3RRequestTableHtml(dossier);
         });
       });
+      // Astro Bot Powerups search & category filter
+      const abPowInp = container.querySelector('#dos-ab-power-search');
+      if (abPowInp) {
+        let comp = false;
+        const apply = () => {
+          ui.abPowerSearch = abPowInp.value;
+          const resEl = container.querySelector('#dos-ab-power-results');
+          if (resEl) resEl.innerHTML = renderAstroPowerupsHtml(dossier);
+        };
+        abPowInp.addEventListener('compositionstart', () => { comp = true; });
+        abPowInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        abPowInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-ab-power-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.abPowerCat = btn.getAttribute('data-ab-power-cat') || 'all';
+          container.querySelectorAll('[data-ab-power-cat]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-ab-power-cat') === ui.abPowerCat));
+          const resEl = container.querySelector('#dos-ab-power-results');
+          if (resEl) resEl.innerHTML = renderAstroPowerupsHtml(dossier);
+        });
+      });
+    }
+
+    if (sec === 'galaxies') {
+      const inp = container.querySelector('#dos-ab-level-search');
+      if (inp) {
+        let comp = false;
+        const apply = () => {
+          ui.abLevelSearch = inp.value;
+          const resEl = container.querySelector('#dos-ab-level-results');
+          if (resEl) resEl.innerHTML = renderAstroLevelsHtml(game, dossier);
+        };
+        inp.addEventListener('compositionstart', () => { comp = true; });
+        inp.addEventListener('compositionend', () => { comp = false; apply(); });
+        inp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-ab-galaxy]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.abGalaxy = btn.getAttribute('data-ab-galaxy') || 'all';
+          container.querySelectorAll('[data-ab-galaxy]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-ab-galaxy') === ui.abGalaxy));
+          const resEl = container.querySelector('#dos-ab-level-results');
+          if (resEl) resEl.innerHTML = renderAstroLevelsHtml(game, dossier);
+        });
+      });
+      container.querySelectorAll('[data-ab-level-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.abLevelFilter = btn.getAttribute('data-ab-level-filter') || 'all';
+          container.querySelectorAll('[data-ab-level-filter]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-ab-level-filter') === ui.abLevelFilter));
+          const resEl = container.querySelector('#dos-ab-level-results');
+          if (resEl) resEl.innerHTML = renderAstroLevelsHtml(game, dossier);
+        });
+      });
     }
 
     if (sec === 'coop') {
@@ -1290,7 +1731,7 @@
         const apply = () => {
           ui.trophySearch = inp.value;
           const resEl = container.querySelector('#dos-trophy-results');
-          if (resEl) resEl.innerHTML = renderTrophyListHtml(dossier);
+          if (resEl) resEl.innerHTML = renderTrophyListHtml(dossier, game);
         };
         inp.addEventListener('compositionstart', () => { comp = true; });
         inp.addEventListener('compositionend', () => { comp = false; apply(); });
@@ -1301,7 +1742,7 @@
           ui.trophyCat = btn.getAttribute('data-trophy-cat') || 'all';
           container.querySelectorAll('[data-trophy-cat]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-trophy-cat') === ui.trophyCat));
           const resEl = container.querySelector('#dos-trophy-results');
-          if (resEl) resEl.innerHTML = renderTrophyListHtml(dossier);
+          if (resEl) resEl.innerHTML = renderTrophyListHtml(dossier, game);
         });
       });
       container.querySelectorAll('[data-trophy-grade]').forEach((btn) => {
@@ -1310,7 +1751,7 @@
           ui.trophyGrade = ui.trophyGrade === g ? 'all' : g;
           btn.classList.toggle('active', ui.trophyGrade === g);
           const resEl = container.querySelector('#dos-trophy-results');
-          if (resEl) resEl.innerHTML = renderTrophyListHtml(dossier);
+          if (resEl) resEl.innerHTML = renderTrophyListHtml(dossier, game);
         });
       });
     }

@@ -2256,12 +2256,14 @@
     const floorMaps = Array.isArray(stage.floorMaps) ? stage.floorMaps : [];
     if (state.activeFloorMapIdx >= floorMaps.length) state.activeFloorMapIdx = 0;
     const activeFloorMap = floorMaps[state.activeFloorMapIdx];
+    const floorMapsHeading = stage.floorMapsHeading || '实机迷宫走法图解';
+    const floorMapsTag = stage.floorMapsTag || '带编号步序 · 实机对照';
     const floorMapsHtml = floorMaps.length ? `
       <section class="maps-block floor-maps-block">
         <div class="maps-head">
           <div class="floor-maps-title-wrap">
-            <strong>实机迷宫走法图解</strong>
-            <span class="floor-maps-tag">带编号步序 · 实机对照</span>
+            <strong>${escapeHtml(floorMapsHeading)}</strong>
+            <span class="floor-maps-tag">${escapeHtml(floorMapsTag)}</span>
           </div>
           <div class="maps-tabs">
             ${floorMaps.map((fm, idx) => `
