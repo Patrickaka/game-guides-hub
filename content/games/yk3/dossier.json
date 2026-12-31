@@ -1,0 +1,2421 @@
+{
+  "title": "《如龙 极 3 / 如龙 3 外传 Dark Ties》终极档案",
+  "subtitle": "基于 UCG 2026 春季攻略专辑（20 页全量结构化入站）并经 PowerPyx / Game8 / Kamigame 实机勘误修正",
+  "trophyHeading": "全 62 枚白金 / 成就完整图鉴与防漏指南（1 白金 · 0 金 · 9 银 · 52 铜 = 1000 点）",
+  "trophySearchPlaceholder": "搜索奖杯名或条件（如：亚门、尽得真传、苦瓜、神田、地狱生存战、像个傻瓜）...",
+  "trophyCategories": [
+    {
+      "id": "all",
+      "label": "全部 (62)"
+    },
+    {
+      "id": "story",
+      "label": "本篇主线"
+    },
+    {
+      "id": "kiryu",
+      "label": "桐生养成/支线/亚门"
+    },
+    {
+      "id": "gang",
+      "label": "不良之龙"
+    },
+    {
+      "id": "morning",
+      "label": "牵牛花"
+    },
+    {
+      "id": "darkties",
+      "label": "外传 Dark Ties"
+    }
+  ],
+  "trophySummary": {
+    "platinum": 1,
+    "gold": 0,
+    "silver": 9,
+    "bronze": 52,
+    "difficulty": "3/10",
+    "hours": "30–50 小时",
+    "playthroughs": "1 周目白金（无难度杯 · 0 错过）"
+  },
+  "systems": {
+    "kind": "yk3",
+    "styles": [
+      {
+        "name": "堂岛之龙·极（桐生）",
+        "tag": "经典硬派徒手",
+        "desc": "招牌干架风格，轻连重连招、抓取敌人、拾取街边道具砸击；闪身后接攻击可发动闪身攻击（完美闪身下击必暴击）。空手无法防御刀枪，遇刀枪改用闪身。"
+      },
+      {
+        "name": "琉球风格（桐生·第2章解锁）",
+        "tag": "8 武器攻防一体 · 亚门神技",
+        "desc": "可切换铁尺、双节棍（X 长按）、短拐/船桨（Y 长按）、指虎/链镖（B 长按）等 8 种琉球武器，大范围压制群敌；持盾防御可硬挡刀枪（配「反弹子弹」秒破亚门斗气），防中按 X/Y 反击、精准防御下击必暴击！"
+      },
+      {
+        "name": "暗觉醒（峰义孝·外传专属）",
+        "tag": "单/双暗之心爆发",
+        "desc": "攻击积攒血条下方「暗之心」，满 1 颗按 RT 进暗觉醒、长按消耗 2 颗进更强暗觉醒，大幅提伤并改变连招；对准敌人按住 B/○ 可发动峰专属特殊动作（50 次跳杯）。"
+      }
+    ],
+    "statusEffects": [
+      {
+        "name": "流血状态",
+        "effect": "一段时间内每秒持续扣血。"
+      },
+      {
+        "name": "昏厥状态",
+        "effect": "一段时间内无法行动，连按指定按键可加快解除。"
+      },
+      {
+        "name": "中毒状态",
+        "effect": "一段时间内每秒持续扣血。"
+      },
+      {
+        "name": "触电状态",
+        "effect": "一段时间内麻痹倒地无法起身。"
+      },
+      {
+        "name": "燃烧状态",
+        "effect": "持续受伤且短时间内动弹不得。"
+      },
+      {
+        "name": "畏缩状态",
+        "effect": "一段时间内无法进行防御。"
+      },
+      {
+        "name": "愤怒状态",
+        "effect": "攻击频率显著提高。"
+      },
+      {
+        "name": "感冒状态",
+        "effect": "一段时间内难以正常发动攻击。"
+      },
+      {
+        "name": "魅惑状态",
+        "effect": "命中敌人暂时化友军，不断攻击其他敌人。"
+      }
+    ],
+    "sideModes": [
+      {
+        "name": "不良之龙（暴走族团战）",
+        "badge": "50人大会 + 25.2万满改",
+        "desc": "开战前比拼双方「不良之魂」决定强弱压制；战斗内不可开菜单吃药，只能靠队长技或打木箱回血！攻坚战遇敌人支援/毒气/火烧须优先断源（火烧怪提前半路拦截）、倒地队长及时救起；歼灭战禁不良武器须全灭敌方并抢「不良作战」限时任务。满改机车+战袍需 252,000 日元；50 人全体大会券在嗨赛积分点花 120 点直换。"
+      },
+      {
+        "name": "牵牛花（最强爸爸 3 阶段暴富）",
+        "badge": "金钱独立 · 苦瓜饮料印钞",
+        "desc": "牵牛花金钱与本篇不互通！①初期种菜交委托存钱不乱花，町内会仅买「牛、鸡（共22万，优先买！）」与「极品鱼叉」；②中期做完「神龙杂炒」后扩建最右两格全种苦瓜，厨房量产「苦瓜饮料」（7苦瓜+2砂糖成本5000，单卖1万、大成功产3杯净赚2.5万+！）凑22万买满牛鸡；③后期用3000元顶级饲料每次收3轮（每轮12奶×800+18蛋×500），优先升满一整行菜地至 Lv.5 种 1×4 草莓做终极料理；8名孩子好感缺口靠「黑白棋」（赢+150/输+100）极速刷满！"
+      },
+      {
+        "name": "神田社会形象重塑计划（外传）",
+        "badge": "白金仅需 Rank 10",
+        "desc": "分「行善任务」（锦山组事务所 NPC 统一接）、「日常行善」（地图直标快速任务）与「形象重塑挑战」。满级 15 级，白金仅需升至 Rank.10 解锁全部神田友情剧场，同时是外传最稳的来钱渠道。"
+      },
+      {
+        "name": "地狱竞技场 & 地狱生存战（外传）",
+        "badge": "身体觉醒叠 800%+ 稳通",
+        "desc": "5 大试炼（最初的试炼 20 本福音书，其余 4 区各 25 本）：优先开宝箱刷各区前两组「身体觉醒」福音书拉高地狱能力值，配「秘宝探寻」「力之祝福」「神脚的解放（地狱·对决）」「终刻的突破（商店）」。开完地图可见箱直接从逃离点撤离反复刷书至出钱再下层，强化率达 800%+ 配第 2 关谋略开箱拿到的「天堂鸡尾酒」（免疫陷阱与异常）与雇佣神田强稳通终焉试炼！"
+      }
+    ],
+    "loadouts": [
+      {
+        "mode": "亚门丈单挑毕业手机配装",
+        "items": [
+          "天线：金色闪耀亿砣石（竞技场「黄金级武器大师」）",
+          "挂饰 1：桐生像（不良之龙歼灭战「最终决战」）",
+          "挂饰 2：真岛像（神室町寄存箱 F5）",
+          "挂饰 3：金色马桶（竞技场「黄金级街头斗殴」）",
+          "待机画面：High! Sight! 我爱琉头（通关不良之龙）"
+        ]
+      },
+      {
+        "mode": "不良之龙攻坚/歼灭战推荐手机配装",
+        "items": [
+          "天线：阿现的钟（完成支线 #18「拜托你了！阿现 东京篇」）",
+          "挂饰 1：桐生像（歼灭战「最终决战」）",
+          "挂饰 2：真岛像（神室町寄存箱 F5）",
+          "挂饰 3：按需自由搭配",
+          "待机画面：阿现（完成支线 #17「拜托你了！阿现 冲绳篇」）"
+        ]
+      }
+    ],
+    "specialRecruits": [
+      {
+        "name": "伊达真",
+        "how": "本篇主线通关"
+      },
+      {
+        "name": "名嘉原茂",
+        "how": "本篇主线通关"
+      },
+      {
+        "name": "滨崎豪",
+        "how": "本篇主线通关"
+      },
+      {
+        "name": "岛袋力也",
+        "how": "本篇主线通关"
+      },
+      {
+        "name": "新垣干夫",
+        "how": "本篇主线通关"
+      },
+      {
+        "name": "膳场",
+        "how": "外传 Dark Ties 通关"
+      },
+      {
+        "name": "碇新平",
+        "how": "外传 Dark Ties 通关"
+      },
+      {
+        "name": "神田强",
+        "how": "外传 Dark Ties 通关"
+      },
+      {
+        "name": "峰义孝",
+        "how": "外传 Dark Ties 通关"
+      }
+    ],
+    "bosses": [
+      {
+        "group": "story",
+        "loc": "本篇 第1章 · 千禧塔",
+        "name": "西田 & 真岛吾朗（初战）",
+        "weak": "闪避反击破斗气",
+        "tip": "西田俯身抬手红光冲刺向侧面躲；真岛普连 3–4 击（肘击/踢击收尾），闪完前两下别急追、等打完整套再输出，俯身蓄力冲刺上勾拳侧闪即可。",
+        "stage": "01"
+      },
+      {
+        "group": "story",
+        "loc": "本篇 第2章 · 琉球街",
+        "name": "岛袋力也",
+        "weak": "琉球风格持盾反击",
+        "tip": "普连 2–3 击上勾拳/踢击收尾，单发踢击带昏厥需闪避；二段必杀为砸拳接飞踢，务必躲完飞踢再反击破状态。",
+        "stage": "01"
+      },
+      {
+        "group": "story",
+        "loc": "本篇 第3章 · 玉城组事务所",
+        "name": "玉城铁生（初战）",
+        "weak": "贴身压制防飞刀",
+        "tip": "会连扔 3 把飞刀，贴身打最安全；3 连挥拳后摆明显；半血触发 QTE；必杀为两连拳接踢击，躲完反打。",
+        "stage": "01"
+      },
+      {
+        "group": "story",
+        "loc": "本篇 第4章 · 星尘",
+        "name": "长谷部",
+        "weak": "先清远程杂兵 + 侧闪刀技",
+        "tip": "一辉/裕也助阵以多打少；降血后拔长刀，见举刀闪避，必杀前方二连斩朝侧面躲。",
+        "stage": "02"
+      },
+      {
+        "group": "story",
+        "loc": "本篇 第5章 · 神室町",
+        "name": "神秘的外国人A",
+        "weak": "拉距看白光打落地破绽",
+        "tip": "先清杂兵；普连前摇短需拉距，第 3 下白光重击与单独白光蹲起转体踢前摇明显，躲完落地瞬间猛反击。",
+        "stage": "02"
+      },
+      {
+        "group": "story",
+        "loc": "本篇 第6章 · 宾馆顶层",
+        "name": "神田强（宾馆战）",
+        "weak": "二阶搬石两连挥后硬直",
+        "tip": "正确寻房顺序 502→507→606→601（601 避野口滑垫冲锋）。一阶单发猛拳闪后即反；二阶搬巨石先过 QTE，等半圈+整圈两连挥后打硬直（反复两次），白光转身摆拳横躲，见底 QTE 处决。",
+        "stage": "02",
+        "star": true
+      },
+      {
+        "group": "story",
+        "loc": "本篇 第7章 · 剧场前 / 赛之河原",
+        "name": "神田强（再战）& 真岛吾朗（分身）",
+        "weak": "先清杂兵 / 打真岛本体",
+        "tip": "剧场前神田强红光会抓杂兵当武器（拉开距离）、白光近身旋风；赛之河原真岛红光抓取必闪、刀红光三连击后反击、半血 QTE 后招 2 分身，专打本体并躲本体+分身三连冲锋。",
+        "stage": "03",
+        "star": true
+      },
+      {
+        "group": "story",
+        "loc": "本篇 第8章 · 赛之河原突围",
+        "name": "刘家龙（三形态）",
+        "weak": "按阶段切距躲完收尾反击",
+        "tip": "1 阶长刀（3/4 血转阶）：转刀竖砍→踢→横砍后追击；2 阶空手（半血转阶）：后蓄三连击后反打；3 阶双爪：防双圈旋击、QTE 与红光空翻抓接冲锋。",
+        "stage": "03",
+        "star": true
+      },
+      {
+        "group": "story",
+        "loc": "本篇 第10–11章 · 琉球夜总会 / 斗牛场",
+        "name": "风间让二 & 玉城铁生（斗牛场）",
+        "weak": "绝不贪刀 / 持枪反击技",
+        "tip": "风间让二极善化招反打（二阶更快），被断连立刻防/闪，半血换场 QTE；玉城铁生先打斗牛 QTE，紧盯头顶红警示闪枪击，每掉 1/4 血招杂兵先清小怪。",
+        "stage": "03"
+      },
+      {
+        "group": "story",
+        "loc": "本篇 终章 · 东都大学附属医院 & 屋顶",
+        "name": "CIA 雇员（双战）& 峰义孝",
+        "weak": "等白光反击 / 护头回血猛拆",
+        "tip": "二战双枪 CIA 盯红警示，红光必杀分两波枪击务必连闪两波！峰义孝：普连打 2–3 下即收手勿贪刀；白光二连旋击或跳起黑光扫踢必闪；红光连续冲拳最后横向躲（后段持续后退再闪冲踢）；半血护头回血立刻上前猛揍打断！",
+        "stage": "03",
+        "star": true
+      },
+      {
+        "group": "amon",
+        "loc": "本篇漫游 · 深山竞技场 & 不良之龙",
+        "name": "亚门丈 & 亚门三兄弟（暴走团）",
+        "weak": "琉球持盾精准防御 + 反弹子弹一键破斗气！",
+        "tip": "亚门丈：全程琉球风格，点出「攻击强化·防守」「反弹子弹」「爆发蓄力·防守」「必杀流转」（可选降虎），烟雾弹后掏枪直接弹反破斗气开神龙爆发猛轰、掏关刀大龙卷直接按住防御、红刀气翻滚绕背！亚门三兄弟（攻坚战）：全队 Lv.40+ 带回复兵器，大哥 HP 最高留最后清，队友倒地速救。",
+        "stage": "04",
+        "star": true
+      },
+      {
+        "group": "darkties",
+        "loc": "外传 第1–3章 · 中道 / 码头 / 终章",
+        "name": "神田强 & 碇新平（双战）",
+        "weak": "暗觉醒（长按 2 心强化）破防",
+        "tip": "外传神田强前摇长闪第一下即反、红光二连旋挥带微追踪需连闪；二章码头碇新平双手红光抓取立刻远离、2/3 血 QTE、红光三连前攻拉距让其打空；终章球棍碇新平蓄力挥棍一闪即反、半血 QTE 后红光三连棍躲完反击，防其格挡反击。",
+        "stage": "05",
+        "star": true
+      },
+      {
+        "group": "darkties",
+        "loc": "外传 地狱竞技场 · 5 大试炼",
+        "name": "地狱生存战（最初/谋略/袭击/毒牙/终焉）",
+        "weak": "刷「身体觉醒」福音书至强化率 800%+",
+        "tip": "搜打撤机制：每区前两组「身体觉醒」必刷，辅以「秘宝探寻」「力之祝福」「神脚的解放（地狱·对决）」「终刻的突破（商店）」。开完当前可见宝箱即可直接从逃离点撤离反复刷书直至开出钱，叠满 800%+ 强化率在第 2 关谋略的试炼开箱入手「天堂鸡尾酒」（免疫陷阱与异常+微量回血）并雇佣神田强稳通终焉试炼！",
+        "stage": "06",
+        "star": true
+      }
+    ],
+    "errata": [
+      {
+        "where": "琉球街钥匙大地图 P140",
+        "issue": "50 把钥匙却标出 51 个点：`A4` 重复 2 处、`E4` 重复 2 处、`F4` 完全缺失。",
+        "fix": "联网实核并已直接修正站内精裁地图：`A4` 为初町大街北侧中部（Canal Grande 右墙下），移除洼地桥多余标；`E4` 为公办市场前（日文底图作公設市場）（Ayako 店前）；琉球中央街道误标的第 1 处 `E4` 实为 `F4`（CD《新·专情武士》）！"
+      },
+      {
+        "where": "神室町钥匙表 P143（B1）",
+        "issue": "B1 奖励误印作「CD【神室内雪月花】」。",
+        "fix": "修正为系列名曲「CD【神室雪月花】」。"
+      },
+      {
+        "where": "支线表 P136–137 & 钥匙 A1",
+        "issue": "支线 #3 误印「JEWLERY&STYLEY」、#10 印「嘉利吉商品街」、#18 印「天下第一大道」；琉球 A1 印「顶级动物饲料×3」；#31 亚门丈触发条件前后略异。",
+        "fix": "已按实机正名修正为「JEWELRY & STYLE」「嘉利吉商店街」「天下第一大街」（注：简中实机小地图确作「公办市场前」，日文底图作「公設市場」）；琉球 A1 依日英实机核正为×2；亚门丈明示通关+全 9 竞技场并附补齐 30 支线/36 复仇者兜底。"
+      },
+      {
+        "where": "系统与奖杯文字 P128/P130/P145",
+        "issue": "P128 按键表 PS 栏地图键印「分享键」（实机通常为触摸板）；P130 写「攻击力极怒气」；P145 第 20 项写「28650 点挑战项目」；P138/139 多处叠字漏字。",
+        "fix": "已全部修正规范为「及怒气」「28,650 成就/挑战点数」并清除所有排版重字。"
+      }
+    ]
+  },
+  "substories": [
+    {
+      "no": 1,
+      "name": "红线LaLaLa",
+      "unlock": "第一章·自动触发",
+      "area": "神室町",
+      "loc": "医院东侧大街",
+      "tip": "解锁手机自定义、搜寻模式（LT）与 LaLaLa 爱之岛好友通讯。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_01"
+    },
+    {
+      "no": 2,
+      "name": "恋爱丘比特",
+      "unlock": "第二章",
+      "area": "琉球街",
+      "loc": "琉球大道东侧，微笑汉堡前",
+      "tip": "剧情选项随意，末尾触发一场强制战斗。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_02"
+    },
+    {
+      "no": 3,
+      "name": "多谢惠顾！冲绳面条到了！",
+      "unlock": "第二章",
+      "area": "琉球街",
+      "loc": "琉球街南侧，公办市场（日文底图作公設市場）面馆前",
+      "tip": "比嘉先生需大声喊、知念先生需轻声（两人均在北边，看名牌辨认）；其余 5 处：POPPO 琉球大道东侧店、我行我路（Going My Way）、珠宝&时尚（JEWELRY & STYLE）、满香叔果汁、真荣田药店。送错扣时间，注意抬头看店招。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_03"
+    },
+    {
+      "no": 4,
+      "name": "打中有赏 in 冲绳",
+      "unlock": "第二章",
+      "area": "琉球街",
+      "loc": "牵牛花外的沙滩上",
+      "tip": "30 秒内击中目标即可；强烈推荐琉球风格「轻→轻→重→重」，末两段投掷铁尺远程偷袭极稳。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_04"
+    },
+    {
+      "no": 5,
+      "name": "打中有赏 in 冲绳 再临",
+      "unlock": "第三章",
+      "area": "琉球街",
+      "loc": "牵牛花外的沙滩上",
+      "tip": "完成支线 #4 后触发，同样用琉球风格「轻→轻→重→重」投铁尺速清。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_05"
+    },
+    {
+      "no": 6,
+      "name": "打中有赏 in 冲绳 终局",
+      "unlock": "第三章",
+      "area": "琉球街",
+      "loc": "牵牛花外的沙滩上",
+      "tip": "完成支线 #5 后触发，打法同前两战。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_06"
+    },
+    {
+      "no": 7,
+      "name": "撞人男子们",
+      "unlock": "第二章",
+      "area": "琉球街",
+      "loc": "初町大街北侧",
+      "tip": "关键选项：对话中选择「拒绝」。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_07"
+    },
+    {
+      "no": 8,
+      "name": "撞人男子们的逆袭",
+      "unlock": "第二章·夜晚",
+      "area": "琉球街",
+      "loc": "初町大街北侧",
+      "tip": "完成 #7 后触发，进入强制战斗。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_08"
+    },
+    {
+      "no": 9,
+      "name": "撞人男子们的旅途开始",
+      "unlock": "第二章·夜晚",
+      "area": "琉球街",
+      "loc": "初町大街北侧",
+      "tip": "完成 #8 后触发，完结后「辉代」加入不良之龙。",
+      "recruit": "辉代",
+      "stage": "01",
+      "checkId": "yk3_sub_09"
+    },
+    {
+      "no": 10,
+      "name": "幸福·到来了？",
+      "unlock": "第二章（经过商店街自动触发）",
+      "area": "琉球街",
+      "loc": "嘉利吉商店街（修正杂志「商品街」）",
+      "tip": "主线经过嘉利吉商店街自动触发，当场抽 1 次奖并拍入口招牌即可完结，解锁「抽奖」与「摄影巡回赛」。",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_10"
+    },
+    {
+      "no": 11,
+      "name": "梦想中的下一代机器",
+      "unlock": "第二章·夜晚",
+      "area": "琉球街",
+      "loc": "琉球大道（二阶段：牛排小屋 冲绳ONE 总店前）",
+      "tip": "完成后解锁代步神器「OKA 冲浪者」（方向键↓召唤），跑图效率翻倍！",
+      "recruit": "",
+      "stage": "01",
+      "checkId": "yk3_sub_11"
+    },
+    {
+      "no": 12,
+      "name": "要珍惜生命",
+      "unlock": "第四章",
+      "area": "琉球街",
+      "loc": "稻成桥",
+      "tip": "对话选项随意，完成后「软弱的女性」加入不良之龙。",
+      "recruit": "软弱的女性",
+      "stage": "02",
+      "checkId": "yk3_sub_12"
+    },
+    {
+      "no": 13,
+      "name": "相亲相爱的家人",
+      "unlock": "第四章",
+      "area": "琉球街",
+      "loc": "琉球大道西侧",
+      "tip": "即使失败数次也会直接完成且奖励剧情无差，完结后「丽子」加入不良之龙。",
+      "recruit": "丽子",
+      "stage": "02",
+      "checkId": "yk3_sub_13"
+    },
+    {
+      "no": 14,
+      "name": "憧憬的东京",
+      "unlock": "第四章",
+      "area": "琉球街",
+      "loc": "洼地桥",
+      "tip": "完成后「进京少女 阳菜」加入不良之龙。",
+      "recruit": "进京少女 阳菜",
+      "stage": "02",
+      "checkId": "yk3_sub_14"
+    },
+    {
+      "no": 15,
+      "name": "大人真辛苦",
+      "unlock": "第四章",
+      "area": "琉球街",
+      "loc": "牵牛花外的沙滩上",
+      "tip": "触发牵牛花日常支线前篇。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_15"
+    },
+    {
+      "no": 16,
+      "name": "加油啊大人们",
+      "unlock": "第四章",
+      "area": "琉球街",
+      "loc": "牵牛花的狗屋旁",
+      "tip": "完成支线 #15 后触发。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_16"
+    },
+    {
+      "no": 17,
+      "name": "拜托你了！阿现 冲绳篇",
+      "unlock": "第四章·赴神室町前",
+      "area": "琉球街",
+      "loc": "琉球大道",
+      "tip": "奖励推荐手机待机画面「阿现」，并开启神室町后续篇。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_17"
+    },
+    {
+      "no": 18,
+      "name": "拜托你了！阿现 东京篇",
+      "unlock": "第六章·与嗨赛大姐头汇合后",
+      "area": "神室町",
+      "loc": "天下第一大街入口（修正杂志「大道」）",
+      "tip": "完成后「阿现」正式加入不良之龙，同步跳铜杯《拜托你了！阿现》并奖励天线「阿现的钟」！",
+      "recruit": "阿现",
+      "stage": "02",
+      "checkId": "yk3_sub_18"
+    },
+    {
+      "no": 19,
+      "name": "夺回龙宫城",
+      "unlock": "第五章·千禧塔周边解封后",
+      "area": "神室町",
+      "loc": "公园前大街",
+      "tip": "完成后解锁娱乐场所「龙宫城（日式赌场）」。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_19"
+    },
+    {
+      "no": 20,
+      "name": "欢迎来到信息社会",
+      "unlock": "第五章·千禧塔解封后",
+      "area": "神室町",
+      "loc": "千禧塔东侧",
+      "tip": "按标记推进即可完成。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_20"
+    },
+    {
+      "no": 21,
+      "name": "苦恼的新员工",
+      "unlock": "第五章·千禧塔解封后",
+      "area": "神室町",
+      "loc": "西公园",
+      "tip": "须准备任意「非酒精且非能量饮料」（如普通茶/矿泉水），随后触发强制战斗。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_21"
+    },
+    {
+      "no": 22,
+      "name": "红色气球",
+      "unlock": "第九章",
+      "area": "神室町",
+      "loc": "七福大街西侧·儿童公园",
+      "tip": "第九章抵达神室町自由行动时顺手清理。",
+      "recruit": "",
+      "stage": "03",
+      "checkId": "yk3_sub_22"
+    },
+    {
+      "no": 23,
+      "name": "那孩子的去向",
+      "unlock": "第五章·千禧塔解封后",
+      "area": "神室町",
+      "loc": "泰平大街北侧",
+      "tip": "按标记推进即可完成。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_23"
+    },
+    {
+      "no": 24,
+      "name": "在口袋里",
+      "unlock": "第五章·千禧塔解封后",
+      "area": "神室町",
+      "loc": "剧场前广场",
+      "tip": "按标记推进即可完成。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_24"
+    },
+    {
+      "no": 25,
+      "name": "火星战士 归来",
+      "unlock": "第五章·千禧塔解封后",
+      "area": "神室町",
+      "loc": "剧场前广场",
+      "tip": "按标记推进即可完成。",
+      "recruit": "",
+      "stage": "02",
+      "checkId": "yk3_sub_25"
+    },
+    {
+      "no": 26,
+      "name": "小混混与拉面",
+      "unlock": "第五章·千禧塔解封后",
+      "area": "神室町",
+      "loc": "千两大街",
+      "tip": "完成后「正彦」加入不良之龙。",
+      "recruit": "正彦",
+      "stage": "02",
+      "checkId": "yk3_sub_26"
+    },
+    {
+      "no": 27,
+      "name": "变身韩流明星",
+      "unlock": "第五章·千禧塔解封后",
+      "area": "神室町",
+      "loc": "剧场前大街",
+      "tip": "三连选项必选：「温柔甜蜜地打招呼」→「超厚菜包肉」→「靠气势签上李幻尹」；完成后「富美」「清美」加入不良之龙。",
+      "recruit": "富美、清美",
+      "stage": "02",
+      "checkId": "yk3_sub_27"
+    },
+    {
+      "no": 28,
+      "name": "人生之路，还远没有结束",
+      "unlock": "第五章·千禧塔解封后",
+      "area": "神室町",
+      "loc": "粉红大街入口",
+      "tip": "完成后「占卜师 天灵」加入不良之龙。",
+      "recruit": "占卜师 天灵",
+      "stage": "02",
+      "checkId": "yk3_sub_28"
+    },
+    {
+      "no": 29,
+      "name": "爱与骄傲",
+      "unlock": "第六章·夜晚（自动/新瑟蕾娜）",
+      "area": "神室町",
+      "loc": "新瑟蕾娜（先对话后于神室町解锁不良之龙再返店救人）",
+      "tip": "完成后「瑟蕾娜的老板娘」加入不良之龙。",
+      "recruit": "瑟蕾娜的老板娘",
+      "stage": "02",
+      "checkId": "yk3_sub_29"
+    },
+    {
+      "no": 30,
+      "name": "星尘·出道",
+      "unlock": "第六章",
+      "area": "神室町",
+      "loc": "星尘内（新瑟蕾娜对面）",
+      "tip": "完成后「一辉」「裕也」加入不良之龙。",
+      "recruit": "一辉、裕也",
+      "stage": "02",
+      "checkId": "yk3_sub_30"
+    },
+    {
+      "no": 31,
+      "name": "与宿敌的决战（亚门丈）",
+      "unlock": "通关后·漫游模式",
+      "area": "深山竞技场",
+      "loc": "收到短信后打车赴「深山竞技场」",
+      "tip": "须本篇通关 + 完成全部 9 项竞技场赛事（不限评价）；若未收短信请同步清完前 30 支线与全部 36 名复仇者。全程琉球风格持盾精准防御 + 反弹子弹一键破斗气！",
+      "recruit": "",
+      "stage": "04",
+      "checkId": "yk3_sub_31"
+    }
+  ],
+  "lockers": [
+    {
+      "code": "A1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町大街北侧偏西（A4西侧）",
+      "special": "",
+      "isHigh": false,
+      "reward": "顶级动物饲料×2（实机核正，原刊误印×3）",
+      "stage": "01",
+      "checkId": "yk3_lk_r_a"
+    },
+    {
+      "code": "A2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町稻荷大街南端东侧、稻成桥西北岸",
+      "special": "",
+      "isHigh": false,
+      "reward": "BJ护身符、爆牌护身符、皇家王牌",
+      "stage": "01",
+      "checkId": "yk3_lk_r_a"
+    },
+    {
+      "code": "A3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町大街西端、初町稻荷大街东侧拐角",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【绝望深渊Pride（真岛&桐生）】",
+      "stage": "01",
+      "checkId": "yk3_lk_r_a"
+    },
+    {
+      "code": "A4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町大街北侧中部（麻将露营地西侧、Canal Grande 入口右侧墙下，已修正杂志重复标位）",
+      "special": "",
+      "isHigh": false,
+      "reward": "沙滩裤（热带风情）",
+      "stage": "01",
+      "checkId": "yk3_lk_r_a"
+    },
+    {
+      "code": "A5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町稻荷大街中段西侧「大众酒场 るーぱ」与橙牌间电线杆上方",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "紧身衣（琉球絣）",
+      "stage": "01",
+      "checkId": "yk3_lk_r_a"
+    },
+    {
+      "code": "B1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町南侧、洼地川侧道北靠西（稻成桥北偏东）",
+      "special": "",
+      "isHigh": false,
+      "reward": "阿罗哈衬衫（热带风情）",
+      "stage": "01",
+      "checkId": "yk3_lk_r_b"
+    },
+    {
+      "code": "B2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "洼地桥南端、洼地川侧道南靠东",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【少女心金属乐my life（遥）】",
+      "stage": "01",
+      "checkId": "yk3_lk_r_b"
+    },
+    {
+      "code": "B3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "稻成桥东南侧、洼地川侧道南西端",
+      "special": "",
+      "isHigh": false,
+      "reward": "西裤（光泽）",
+      "stage": "01",
+      "checkId": "yk3_lk_r_b"
+    },
+    {
+      "code": "B4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "B3 东偏南、琉球大道西以北街区（F2 西北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "贴纸：樱桃",
+      "stage": "01",
+      "checkId": "yk3_lk_r_b"
+    },
+    {
+      "code": "B5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道西北侧牛排小屋蓝色招牌左侧屋檐高处",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "武道服",
+      "stage": "01",
+      "checkId": "yk3_lk_r_b"
+    },
+    {
+      "code": "C1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球中央街道北段东侧（I1 正南）",
+      "special": "",
+      "isHigh": false,
+      "reward": "金制盘子",
+      "stage": "01",
+      "checkId": "yk3_lk_r_c"
+    },
+    {
+      "code": "C2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町东侧、洼地川侧道北北岸（I3 西北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "高级的鱼饲料×2",
+      "stage": "01",
+      "checkId": "yk3_lk_r_c"
+    },
+    {
+      "code": "C3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球中央街道西侧中段（J1 南、J3 北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "红宝石、黑宝石、虚无宝石、PLAYER棋子、BANKER棋子",
+      "stage": "01",
+      "checkId": "yk3_lk_r_c"
+    },
+    {
+      "code": "C4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町大街东端北侧、洼地桥以北",
+      "special": "室内：美丽酒馆二楼",
+      "isHigh": false,
+      "reward": "贴纸：刨冰",
+      "stage": "01",
+      "checkId": "yk3_lk_r_c"
+    },
+    {
+      "code": "C5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "初町稻荷大街东侧灰色水泥大楼 2–3 层外墙左上角",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "酸梅人装扮套装、酸梅人安全帽、酸梅人无核梅干/梅味糖果/甘梅一番",
+      "stage": "01",
+      "checkId": "yk3_lk_r_c"
+    },
+    {
+      "code": "D1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道西南侧、汤匙瓶大街北口",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【你幸福就好（真岛）】",
+      "stage": "01",
+      "checkId": "yk3_lk_r_d"
+    },
+    {
+      "code": "D2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道南侧、嘉利吉商店街北口西侧",
+      "special": "",
+      "isHigh": false,
+      "reward": "西装（光泽）",
+      "stage": "01",
+      "checkId": "yk3_lk_r_d"
+    },
+    {
+      "code": "D3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道东北侧东段（J4 东侧）",
+      "special": "",
+      "isHigh": false,
+      "reward": "工装裤（中裤）",
+      "stage": "01",
+      "checkId": "yk3_lk_r_d"
+    },
+    {
+      "code": "D4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道东南侧街区东南角（G5 东、H3 东北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "泪滴墨镜",
+      "stage": "01",
+      "checkId": "yk3_lk_r_d"
+    },
+    {
+      "code": "D5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "洼地川侧道南中段冲绳料理楼梯旁上方黄色招牌高处",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "西装（堂岛组代纹）",
+      "stage": "01",
+      "checkId": "yk3_lk_r_d"
+    },
+    {
+      "code": "E1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道南侧、嘉利吉商店街以东街区",
+      "special": "",
+      "isHigh": false,
+      "reward": "天线：草莓",
+      "stage": "01",
+      "checkId": "yk3_lk_r_e"
+    },
+    {
+      "code": "E2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "嘉利吉商店街中段西侧（G1 南、G2 北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "铜银金盘子各一个",
+      "stage": "01",
+      "checkId": "yk3_lk_r_e"
+    },
+    {
+      "code": "E3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "汤匙瓶大街西侧中段（D1 西南）",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【As a man, As a brother】",
+      "stage": "01",
+      "checkId": "yk3_lk_r_e"
+    },
+    {
+      "code": "E4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "公办市场（日文图作公設市場）前西侧「Ayako」店前（已修正杂志地图重复标位）",
+      "special": "",
+      "isHigh": false,
+      "reward": "瓶底眼镜",
+      "stage": "01",
+      "checkId": "yk3_lk_r_e"
+    },
+    {
+      "code": "E5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球中央街道中南段东侧红色 Hormel 牌左侧竖排霓虹高处",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "CD【启航之歌-grandioso-】",
+      "stage": "01",
+      "checkId": "yk3_lk_r_e"
+    },
+    {
+      "code": "F1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "公办市场（日文图作公設市場）前东侧（J5 正东）",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：爱心（天蓝）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_f"
+    },
+    {
+      "code": "F2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道西北侧",
+      "special": "室内：牛排小屋 冲绳ONE 琉球大道店内",
+      "isHigh": false,
+      "reward": "挂饰：冲绳起司猫",
+      "stage": "03",
+      "checkId": "yk3_lk_r_f"
+    },
+    {
+      "code": "F3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "公办市场（日文图作公設市場）东侧巷口（G3 正南）",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【Fly】",
+      "stage": "03",
+      "checkId": "yk3_lk_r_f"
+    },
+    {
+      "code": "F4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球中央街道北段西侧（うまちー旁、J1 正北；修正杂志 P140 漏标并误作 E4）",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【新·专情武士（桐生）】",
+      "stage": "03",
+      "checkId": "yk3_lk_r_f"
+    },
+    {
+      "code": "F5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球广场北侧红棕瓷砖公寓楼 2–3 层外墙阳台沿",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "CD【愿幸福之花轻盈绽放（桐生）】",
+      "stage": "03",
+      "checkId": "yk3_lk_r_f"
+    },
+    {
+      "code": "G1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "嘉利吉商店街北段（D2/I5 南侧）",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【Receive You】",
+      "stage": "03",
+      "checkId": "yk3_lk_r_g"
+    },
+    {
+      "code": "G2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "嘉利吉商店街南段（E2 南侧）",
+      "special": "",
+      "isHigh": false,
+      "reward": "菠萝×3",
+      "stage": "03",
+      "checkId": "yk3_lk_r_g"
+    },
+    {
+      "code": "G3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "嘉利吉商店街南端出口东侧（G4 西、F3 北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "阿罗哈裤（热带风情）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_g"
+    },
+    {
+      "code": "G4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球广场西侧入口（G3 东、H5 西北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "砂糖×3",
+      "stage": "03",
+      "checkId": "yk3_lk_r_g"
+    },
+    {
+      "code": "G5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道东南侧舞蹈教室旁橙白竖排招牌中上段",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "天线：壶蛇",
+      "stage": "03",
+      "checkId": "yk3_lk_r_g"
+    },
+    {
+      "code": "H1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球广场南部、白色寄存箱图标正下方",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：爱心（绿色）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_h"
+    },
+    {
+      "code": "H2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球广场东北街区（G5 南、H3 西）",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：蝴蝶结（绿色）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_h"
+    },
+    {
+      "code": "H3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "H2 正东、D4 正南街区",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：水滴（紫色）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_h"
+    },
+    {
+      "code": "H4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球广场东侧、白色寄存箱图标紧右侧",
+      "special": "储物柜附近",
+      "isHigh": false,
+      "reward": "CD【一定能Change myself（遥）】",
+      "stage": "03",
+      "checkId": "yk3_lk_r_h"
+    },
+    {
+      "code": "H5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "商店街后侧巷道、琉球广场西南米黄瓷砖楼顶右侧屋檐",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "挂饰：嘉利吉文文",
+      "stage": "03",
+      "checkId": "yk3_lk_r_h"
+    },
+    {
+      "code": "I1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "地图东北角、洼地桥东南方向",
+      "special": "室内：牛排小屋 冲绳ONE 总店内",
+      "isHigh": false,
+      "reward": "顶级肥料×2",
+      "stage": "03",
+      "checkId": "yk3_lk_r_i"
+    },
+    {
+      "code": "I2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道南侧偏东（E1 东北、G5 西北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：蝴蝶结（黄色）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_i"
+    },
+    {
+      "code": "I3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "洼地川侧道北中东段、洼地桥西北侧",
+      "special": "室内：微笑汉堡 琉球店内",
+      "isHigh": false,
+      "reward": "立体贴纸：水滴（粉色）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_i"
+    },
+    {
+      "code": "I4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道南侧中段（I5 东、E1 西北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "挂饰：贝壳（白色）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_i"
+    },
+    {
+      "code": "I5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球街商店街拱廊上方风狮爷直销店与绿牌之间二楼招牌处",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "待机画面：琉球街",
+      "stage": "03",
+      "checkId": "yk3_lk_r_i"
+    },
+    {
+      "code": "J1",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球中央街道西侧（F4 正南、C3 正北）",
+      "special": "室内：屋麦祈内",
+      "isHigh": false,
+      "reward": "无袖背心（斑马）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_j"
+    },
+    {
+      "code": "J2",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道西北侧偏西（B5 西北）",
+      "special": "",
+      "isHigh": false,
+      "reward": "牛仔夹克（T恤）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_j"
+    },
+    {
+      "code": "J3",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道北侧中段（C3 正南）",
+      "special": "",
+      "isHigh": false,
+      "reward": "沙滩裤（纯色）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_j"
+    },
+    {
+      "code": "J4",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "琉球大道北侧偏东（J3 东、D3 西）",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：爱心（黄色）",
+      "stage": "03",
+      "checkId": "yk3_lk_r_j"
+    },
+    {
+      "code": "J5",
+      "city": "琉球街",
+      "cityKey": "ryukyu",
+      "loc": "公办市场（日文图作公設市場）正门上方蛇皮食品招牌左下角与入口牌上方拱廊桁架",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "贴纸：迪斯科桐生",
+      "stage": "03",
+      "checkId": "yk3_lk_r_j"
+    },
+    {
+      "code": "A1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "北部宾馆街中部建筑南侧巷口（H4/J5 右侧、I3 左侧）",
+      "special": "",
+      "isHigh": false,
+      "reward": "原声CD【DAYTONA】",
+      "stage": "02",
+      "checkId": "yk3_lk_k_a"
+    },
+    {
+      "code": "A2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东北角公园前大街最东端西公园入口处",
+      "special": "室内：西公园厕所里",
+      "isHigh": false,
+      "reward": "大姐大战袍的垫扣·极×2",
+      "stage": "02",
+      "checkId": "yk3_lk_k_a"
+    },
+    {
+      "code": "A3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "中南部天下第一大街后巷北段、第三公园北侧巷内",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：水滴（天蓝）",
+      "stage": "02",
+      "checkId": "yk3_lk_k_a"
+    },
+    {
+      "code": "A4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部泰平大街东南侧、粉红大街与千两大街之间",
+      "special": "",
+      "isHigh": false,
+      "reward": "棒球外套",
+      "stage": "02",
+      "checkId": "yk3_lk_k_a"
+    },
+    {
+      "code": "A5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "南部中道大街南口西侧建筑 2F–3F 外墙粉色招牌右侧边缘",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "盔甲、头盔、护手",
+      "stage": "02",
+      "checkId": "yk3_lk_k_a"
+    },
+    {
+      "code": "B1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西北部宾馆街西南角街道（H4 正下方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【神室雪月花】（修正杂志P143错印神室内雪月花）",
+      "stage": "02",
+      "checkId": "yk3_lk_k_b"
+    },
+    {
+      "code": "B2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东部七福大街东最东端、冠军街北侧道路",
+      "special": "",
+      "isHigh": false,
+      "reward": "紧身衣",
+      "stage": "02",
+      "checkId": "yk3_lk_k_b"
+    },
+    {
+      "code": "B3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西南部天下第一大街入口西侧街道（E5 正上方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "短袖衬衫（鳄鱼）",
+      "stage": "02",
+      "checkId": "yk3_lk_k_b"
+    },
+    {
+      "code": "B4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东北部七福大街东北侧、公园前大街南侧街区中部",
+      "special": "",
+      "isHigh": false,
+      "reward": "大米×3",
+      "stage": "02",
+      "checkId": "yk3_lk_k_b"
+    },
+    {
+      "code": "B5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "中北部七福大街北侧蓝色竖牌隐形眼镜 3F 右上边缘高处",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "真岛建筑公司安全帽",
+      "stage": "02",
+      "checkId": "yk3_lk_k_b"
+    },
+    {
+      "code": "C1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西北部吉田击球中心建筑处",
+      "special": "屋顶：吉田击球中心屋顶",
+      "isHigh": false,
+      "reward": "V领衬衫（外套）",
+      "stage": "02",
+      "checkId": "yk3_lk_k_c"
+    },
+    {
+      "code": "C2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部冠军街东南角、泰平大街东北侧尽头",
+      "special": "",
+      "isHigh": false,
+      "reward": "T恤（英文）",
+      "stage": "02",
+      "checkId": "yk3_lk_k_c"
+    },
+    {
+      "code": "C3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西南部甲鱼大街南侧西端小巷（E3 正下方、D5 正上方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【MachineGun Kiss（桐生）】",
+      "stage": "02",
+      "checkId": "yk3_lk_k_c"
+    },
+    {
+      "code": "C4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西南部天下第一大街后巷西侧、第三公园左下方",
+      "special": "室内：麻将摇篮曲内",
+      "isHigh": false,
+      "reward": "西裤（豹纹）",
+      "stage": "02",
+      "checkId": "yk3_lk_k_c"
+    },
+    {
+      "code": "C5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "剧场前广场西南保龄球瓶霓虹左侧、2F 招牌右侧外墙高处",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "蛇纹眼罩",
+      "stage": "02",
+      "checkId": "yk3_lk_k_c"
+    },
+    {
+      "code": "D1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "北部中段街道东侧（千禧塔北侧通道北沿）",
+      "special": "",
+      "isHigh": false,
+      "reward": "连帽卫衣",
+      "stage": "02",
+      "checkId": "yk3_lk_k_d"
+    },
+    {
+      "code": "D2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "南部第三公园正南、昭和大街西北侧街区",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【TONIGHT-restart from this night-（桐生）】",
+      "stage": "02",
+      "checkId": "yk3_lk_k_d"
+    },
+    {
+      "code": "D3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部中道大街后巷南端小巷（G3 右侧、F4 左下方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "长袖衬衫（黄金）",
+      "stage": "02",
+      "checkId": "yk3_lk_k_d"
+    },
+    {
+      "code": "D4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "南部中道大街东侧、昭和大街北侧建筑南缘",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【鼓动】",
+      "stage": "02",
+      "checkId": "yk3_lk_k_d"
+    },
+    {
+      "code": "D5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "新瑟蕾娜后巷外墙高处空调外机与管线下方、百叶窗右侧墙面",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "天线：真岛建筑公司安全帽",
+      "stage": "02",
+      "checkId": "yk3_lk_k_d"
+    },
+    {
+      "code": "E1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西北部吉田击球中心西侧街道",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：蝴蝶结（紫色）",
+      "stage": "02",
+      "checkId": "yk3_lk_k_e"
+    },
+    {
+      "code": "E2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部泰平大街东南侧、千两大街东侧街区",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【Now or Never】",
+      "stage": "02",
+      "checkId": "yk3_lk_k_e"
+    },
+    {
+      "code": "E3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西南部甲鱼大街西口（C3 正上方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "大姐大战袍的垫扣·特×3",
+      "stage": "02",
+      "checkId": "yk3_lk_k_e"
+    },
+    {
+      "code": "E4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部粉红大街入口东侧、昭和大街东北侧",
+      "special": "室内：Le Marche 内",
+      "isHigh": false,
+      "reward": "工装裤",
+      "stage": "02",
+      "checkId": "yk3_lk_k_e"
+    },
+    {
+      "code": "E5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "天下第一大街入口右侧绿白咖啡雨棚上方二楼暗墙处",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "挂饰：Game Gear",
+      "stage": "02",
+      "checkId": "yk3_lk_k_e"
+    },
+    {
+      "code": "F1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东北部公园前大街南侧街区西北角",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：蝴蝶结（天蓝）",
+      "stage": "03",
+      "checkId": "yk3_lk_k_f"
+    },
+    {
+      "code": "F2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部千两大街东侧、昭和大街东北侧偏东",
+      "special": "",
+      "isHigh": false,
+      "reward": "壮健饮ZZ",
+      "stage": "03",
+      "checkId": "yk3_lk_k_f"
+    },
+    {
+      "code": "F3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西部七福大街西南侧、剧场前广场西北端",
+      "special": "",
+      "isHigh": false,
+      "reward": "西装（豹纹）",
+      "stage": "03",
+      "checkId": "yk3_lk_k_f"
+    },
+    {
+      "code": "F4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部粉红大街西侧中段（F5 正下方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "三同数羊羹、双十带一章、幸运花牌、宝灯牌",
+      "stage": "03",
+      "checkId": "yk3_lk_k_f"
+    },
+    {
+      "code": "F5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "粉红大街北段绿色竖牌 2F 与横牌倾城馆之间二楼管线高处（必拿推荐挂饰！）",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "挂饰：真岛像",
+      "stage": "03",
+      "checkId": "yk3_lk_k_f"
+    },
+    {
+      "code": "G1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东北部公园前大街南侧偏东（B4 右上方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "金制盘子",
+      "stage": "03",
+      "checkId": "yk3_lk_k_g"
+    },
+    {
+      "code": "G2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部粉红大街后巷西侧中下段",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【Let Me See You Dancin'】",
+      "stage": "03",
+      "checkId": "yk3_lk_k_g"
+    },
+    {
+      "code": "G3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "南部中道大街东侧中下段（D3 左侧）",
+      "special": "",
+      "isHigh": false,
+      "reward": "原声CD【North Star】",
+      "stage": "03",
+      "checkId": "yk3_lk_k_g"
+    },
+    {
+      "code": "G4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部千两大街西侧、泰平大街东南侧",
+      "special": "",
+      "isHigh": false,
+      "reward": "蛇皮鞋",
+      "stage": "03",
+      "checkId": "yk3_lk_k_g"
+    },
+    {
+      "code": "G5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "七福大街与千禧塔东大街交叉口东北角蓝白招租牌左下方高墙",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "待机画面：神室町",
+      "stage": "03",
+      "checkId": "yk3_lk_k_g"
+    },
+    {
+      "code": "H1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西部剧场前广场后巷南段（C5 左下方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "CD【暴雪小调】",
+      "stage": "03",
+      "checkId": "yk3_lk_k_h"
+    },
+    {
+      "code": "H2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东南部千两大街西侧、粉红大街后巷东侧（H5 正上方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "挂饰：电水壶",
+      "stage": "03",
+      "checkId": "yk3_lk_k_h"
+    },
+    {
+      "code": "H3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "中部偏南泰平大街与千禧塔东大街交界处",
+      "special": "",
+      "isHigh": false,
+      "reward": "裸身夹克",
+      "stage": "03",
+      "checkId": "yk3_lk_k_h"
+    },
+    {
+      "code": "H4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西北部宾馆街西侧尽头（J5 左下方、B1 正上方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "围一符、一二三口香糖、小恭山的石头、丁五郎的念珠、失衡牌香烟",
+      "stage": "03",
+      "checkId": "yk3_lk_k_h"
+    },
+    {
+      "code": "H5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "千两大街西侧靠南居酒屋「满满足家」白招牌左侧街灯灯臂高处",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "CD【24小时的辛德瑞拉（真岛）】",
+      "stage": "03",
+      "checkId": "yk3_lk_k_h"
+    },
+    {
+      "code": "I1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西部剧场前广场中央偏西",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：星星（绿色）",
+      "stage": "03",
+      "checkId": "yk3_lk_k_i"
+    },
+    {
+      "code": "I2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "中部偏东泰平大街北侧、千两大街北西侧",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：星星（粉色）",
+      "stage": "03",
+      "checkId": "yk3_lk_k_i"
+    },
+    {
+      "code": "I3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "北部宾馆街东侧巷口（A1 右侧）",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：水滴（绿色）",
+      "stage": "03",
+      "checkId": "yk3_lk_k_i"
+    },
+    {
+      "code": "I4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "中北部七福大街北侧（B5 右下方、G5 左上方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "露指手套",
+      "stage": "03",
+      "checkId": "yk3_lk_k_i"
+    },
+    {
+      "code": "I5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "冠军街南端与泰平大街东交界狭窄街巷二楼空调外机旁高墙",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "CD【神室町狂想曲（桐生）】",
+      "stage": "03",
+      "checkId": "yk3_lk_k_i"
+    },
+    {
+      "code": "J1",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "西部七福大街西与儿童公园南侧路口",
+      "special": "",
+      "isHigh": false,
+      "reward": "立体贴纸：星星（黄色）",
+      "stage": "03",
+      "checkId": "yk3_lk_k_j"
+    },
+    {
+      "code": "J2",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "南部中道大街入口最南端、昭和大街西东端",
+      "special": "",
+      "isHigh": false,
+      "reward": "铜银金盘子各一个",
+      "stage": "03",
+      "checkId": "yk3_lk_k_j"
+    },
+    {
+      "code": "J3",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "东部冠军街北段西侧（B2 正下方）",
+      "special": "",
+      "isHigh": false,
+      "reward": "西装（东城会代纹）",
+      "stage": "03",
+      "checkId": "yk3_lk_k_j"
+    },
+    {
+      "code": "J4",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "中南部泰平大街南侧、剧场前大街与中道大街之间",
+      "special": "",
+      "isHigh": false,
+      "reward": "菠萝×3",
+      "stage": "03",
+      "checkId": "yk3_lk_k_j"
+    },
+    {
+      "code": "J5",
+      "city": "神室町",
+      "cityKey": "kamurocho",
+      "loc": "宾馆街最北端红砖建筑前复古多头欧式街灯左侧高墙",
+      "special": "高处（搜寻 L2/LT + R2/RT 通讯）",
+      "isHigh": true,
+      "reward": "贴纸：迪斯科真岛",
+      "stage": "03",
+      "checkId": "yk3_lk_k_j"
+    }
+  ],
+  "twilightSheets": [
+    {
+      "title": "琉球街全 50 把寄存箱钥匙大地图（已修正 A4/E4/F4 错印！）",
+      "file": "map-ryukyu-lockers.webp",
+      "caption": "点击全屏放大对照 A1–J5 全部 50 处点位（已修正杂志漏标 F4 与重复 A4/E4 错误）"
+    },
+    {
+      "title": "神室町全 50 把寄存箱钥匙实机大地图（A1–J5）",
+      "file": "map-kamurocho-lockers.webp",
+      "caption": "点击全屏放大对照神室町全部 50 处钥匙坐标（尾号 5 均在高处需 L2/LT 搜寻 + R2/RT 通讯）"
+    },
+    {
+      "title": "琉球街全 10 处高空「x5」钥匙实机瞄准合集（A5–J5）",
+      "file": "map-ryukyu-high-keys.webp",
+      "caption": "琉球街全部 10 把屋檐/招牌高处钥匙的实景视角与小地图红点定位"
+    },
+    {
+      "title": "神室町全 10 处高空「x5」钥匙实机瞄准合集（A5–J5）",
+      "file": "map-kamurocho-high-keys.webp",
+      "caption": "神室町全部 10 把招牌/街灯高处钥匙的实景视角与小地图定位（含 F5 真岛像挂饰！）"
+    },
+    {
+      "title": "本篇第 5 章｜神室町避警巡逻红线实机路线图",
+      "file": "map-ch5-stealth.webp",
+      "caption": "自天下第一大街经小巷绕行中道大街、粉红大街折入中道大街支路避开巡逻警察"
+    },
+    {
+      "title": "外传第 2 章｜天下第一大街支路进地下竞技场实机地图",
+      "file": "map-dt-arena-entry.webp",
+      "caption": "外传神室町从天下第一大街转入支路进入地狱竞技场入口及周边任务点"
+    },
+    {
+      "title": "外传地狱生存战｜界面 HUD ①–⑤ 要素实机图解",
+      "file": "map-survival-hud.webp",
+      "caption": "①生存武器 ②武器成本 ③佣兵及HP ④时间限制 ⑤当前阶段（敲响进阶之钟）"
+    }
+  ],
+  "trophies": [
+    {
+      "no": 1,
+      "name": "如龙 极3 / 如龙3 外传 Dark Ties",
+      "grade": "platinum",
+      "cat": "story",
+      "desc": "已获得所有的 61 枚奖杯（0 永久错过、无难度杯、约 30–50 小时）。",
+      "tip": "不惧剧透可先通外传拿 4 名强力不良之龙角色反哺本篇；重剧情体验推荐先通本篇再打外传。",
+      "stage": "06",
+      "checkId": "yk3_t_01"
+    },
+    {
+      "no": 2,
+      "name": "道别与启程",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第一章。",
+      "tip": "流程必得。",
+      "stage": "01",
+      "checkId": "yk3_t_02"
+    },
+    {
+      "no": 3,
+      "name": "相遇",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第二章。",
+      "tip": "流程必得。",
+      "stage": "01",
+      "checkId": "yk3_t_03"
+    },
+    {
+      "no": 4,
+      "name": "权力来袭",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第三章。",
+      "tip": "流程必得。",
+      "stage": "01",
+      "checkId": "yk3_t_04"
+    },
+    {
+      "no": 5,
+      "name": "画上的男人",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第四章。",
+      "tip": "流程必得。",
+      "stage": "02",
+      "checkId": "yk3_t_05"
+    },
+    {
+      "no": 6,
+      "name": "硝烟初起",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第五章。",
+      "tip": "流程必得。",
+      "stage": "02",
+      "checkId": "yk3_t_06"
+    },
+    {
+      "no": 7,
+      "name": "协助者",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第六章。",
+      "tip": "流程必得。",
+      "stage": "02",
+      "checkId": "yk3_t_07"
+    },
+    {
+      "no": 8,
+      "name": "真岛吾朗",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第七章。",
+      "tip": "流程必得。",
+      "stage": "03",
+      "checkId": "yk3_t_08"
+    },
+    {
+      "no": 9,
+      "name": "设局之人",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第八章。",
+      "tip": "流程必得。",
+      "stage": "03",
+      "checkId": "yk3_t_09"
+    },
+    {
+      "no": 10,
+      "name": "谋略",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第九章。",
+      "tip": "流程必得。",
+      "stage": "03",
+      "checkId": "yk3_t_10"
+    },
+    {
+      "no": 11,
+      "name": "男人的决断",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第十章。",
+      "tip": "流程必得。",
+      "stage": "03",
+      "checkId": "yk3_t_11"
+    },
+    {
+      "no": 12,
+      "name": "危机",
+      "grade": "bronze",
+      "cat": "story",
+      "desc": "通关本篇主线剧情第十一章。",
+      "tip": "流程必得。",
+      "stage": "03",
+      "checkId": "yk3_t_12"
+    },
+    {
+      "no": 13,
+      "name": "野心的尽头",
+      "grade": "silver",
+      "cat": "story",
+      "desc": "通关本篇所有主线剧情。",
+      "tip": "屋顶击败峰义孝通关本篇（30 点银杯）。",
+      "stage": "03",
+      "checkId": "yk3_t_13"
+    },
+    {
+      "no": 14,
+      "name": "渴望",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "通关外传 Dark Ties 第一章。",
+      "tip": "外传流程必得。",
+      "stage": "05",
+      "checkId": "yk3_t_14"
+    },
+    {
+      "no": 15,
+      "name": "共犯",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "通关外传 Dark Ties 第二章。",
+      "tip": "外传流程必得。",
+      "stage": "05",
+      "checkId": "yk3_t_15"
+    },
+    {
+      "no": 16,
+      "name": "麒麟所见之梦",
+      "grade": "silver",
+      "cat": "darkties",
+      "desc": "通关所有外传剧情。",
+      "tip": "通关后同步赠送膳场/碇/神田强/峰义孝至本篇不良之龙！（30 点银杯）",
+      "stage": "05",
+      "checkId": "yk3_t_16"
+    },
+    {
+      "no": 17,
+      "name": "生存之道",
+      "grade": "silver",
+      "cat": "story",
+      "desc": "通关本篇与外传的所有主线剧情。",
+      "tip": "双线全通自动解锁（32 点银杯）。",
+      "stage": "05",
+      "checkId": "yk3_t_17"
+    },
+    {
+      "no": 18,
+      "name": "刚出道的龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "桐生通过强化能力习得至少 20 项能力。",
+      "tip": "第一章解锁强化能力后尽早点满实用技。",
+      "stage": "01",
+      "checkId": "yk3_t_18"
+    },
+    {
+      "no": 19,
+      "name": "颇有建树的龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "桐生通过强化能力习得至少 40 项能力。",
+      "tip": "推进主线与锻炼目录自然解锁。",
+      "stage": "02",
+      "checkId": "yk3_t_19"
+    },
+    {
+      "no": 20,
+      "name": "传说之龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "桐生通过强化能力习得至少 60 项能力。",
+      "tip": "全技能需 28,650 成就/挑战点数（已修正杂志 P145 语病）。",
+      "stage": "04",
+      "checkId": "yk3_t_20"
+    },
+    {
+      "no": 21,
+      "name": "初级之龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "桐生的锻炼等级达到「初级」。",
+      "tip": "第四章主线必经宫叔初级考试。",
+      "stage": "02",
+      "checkId": "yk3_t_21"
+    },
+    {
+      "no": 22,
+      "name": "高级之龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "桐生的锻炼等级达到「高级」。",
+      "tip": "习得宫里流奥义「必杀流转」打亚门极好用。",
+      "stage": "03",
+      "checkId": "yk3_t_22"
+    },
+    {
+      "no": 23,
+      "name": "代理师父之龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "桐生的锻炼等级达到「代理师父」。",
+      "tip": "完成锻炼目录攒分触发宫叔短信考试。",
+      "stage": "03",
+      "checkId": "yk3_t_23"
+    },
+    {
+      "no": 24,
+      "name": "尽得真传之龙",
+      "grade": "silver",
+      "cat": "kiryu",
+      "desc": "桐生的锻炼等级达到「尽得真传」。",
+      "tip": "需累计 20,000 点试炼点数，前往琉球街「美丽酒馆」二楼接最后试炼并可解锁「秘传 降虎」（30 点银杯）。",
+      "stage": "04",
+      "checkId": "yk3_t_24"
+    },
+    {
+      "no": 25,
+      "name": "神龙终结者",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "使用神龙终结打倒至少 10 名敌人。",
+      "tip": "神龙爆发期间按提示施放神龙终结技。",
+      "stage": "01",
+      "checkId": "yk3_t_25"
+    },
+    {
+      "no": 26,
+      "name": "冲绳守护神",
+      "grade": "bronze",
+      "cat": "gang",
+      "desc": "通关不良之龙冲绳篇的剧情。",
+      "tip": "攻克冲绳三巨头推进不良之龙剧情。",
+      "stage": "02",
+      "checkId": "yk3_t_26"
+    },
+    {
+      "no": 27,
+      "name": "称霸全国！",
+      "grade": "silver",
+      "cat": "gang",
+      "desc": "通关不良之龙的所有剧情。",
+      "tip": "通完全部不良之龙主线血斗（30 点银杯）。",
+      "stage": "04",
+      "checkId": "yk3_t_27"
+    },
+    {
+      "no": 28,
+      "name": "冲绳最强战队",
+      "grade": "bronze",
+      "cat": "gang",
+      "desc": "嗨赛大姐头的传说等级达到 4。",
+      "tip": "招募同伴 + 打血斗 + 升武器轻松达标。",
+      "stage": "02",
+      "checkId": "yk3_t_28"
+    },
+    {
+      "no": 29,
+      "name": "日本最强战队",
+      "grade": "bronze",
+      "cat": "gang",
+      "desc": "嗨赛大姐头的传说等级达到 8。",
+      "tip": "中后期持续招募与强化战队。",
+      "stage": "03",
+      "checkId": "yk3_t_29"
+    },
+    {
+      "no": 30,
+      "name": "宇宙最强战队",
+      "grade": "bronze",
+      "cat": "gang",
+      "desc": "嗨赛大姐头的传说等级达到上限。",
+      "tip": "完成全部攻坚/歼灭战、收集同伴、强化部队与不良武器。",
+      "stage": "04",
+      "checkId": "yk3_t_30"
+    },
+    {
+      "no": 31,
+      "name": "投资设施的不良",
+      "grade": "bronze",
+      "cat": "gang",
+      "desc": "将摩托车和大姐大战袍强化到最高等级。",
+      "tip": "在不良之龙「不良商店」强化满级共需 252,000 日元。",
+      "stage": "04",
+      "checkId": "yk3_t_31"
+    },
+    {
+      "no": 32,
+      "name": "成为了大型组织",
+      "grade": "bronze",
+      "cat": "gang",
+      "desc": "招募至少 50 名战队成员并召开全体大会。",
+      "tip": "在「嗨赛积分点」花 120 点直接兑换「全体大会召集券」即可召开。",
+      "stage": "04",
+      "checkId": "yk3_t_32"
+    },
+    {
+      "no": 33,
+      "name": "竞技场常客",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "称霸至少 5 项神室町竞技场赛事。",
+      "tip": "赛之河原竞技场共 9 项赛事，全清还可触发亚门丈。",
+      "stage": "03",
+      "checkId": "yk3_t_33"
+    },
+    {
+      "no": 34,
+      "name": "东城会复仇者",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "击败至少 20 名复仇者。",
+      "tip": "地图与手机复仇者 App 均有红点定位，全图共 36 名。",
+      "stage": "03",
+      "checkId": "yk3_t_34"
+    },
+    {
+      "no": 35,
+      "name": "超越孽缘",
+      "grade": "silver",
+      "cat": "kiryu",
+      "desc": "击败所有亚门成员（本篇亚门丈 + 不良之龙亚门三兄弟）。",
+      "tip": "亚门丈：通关+全 9 场竞技场（如未触发再补齐 30 支线与 36 复仇者）；亚门三兄弟：全清攻坚战与歼灭战（30 点银杯）。",
+      "stage": "04",
+      "checkId": "yk3_t_35"
+    },
+    {
+      "no": 36,
+      "name": "时尚大哥大",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "获得至少 50 种穿搭道具。",
+      "tip": "拾取双城寄存箱钥匙与商店购买轻松超过 50 种。",
+      "stage": "03",
+      "checkId": "yk3_t_36"
+    },
+    {
+      "no": 37,
+      "name": "普通的爸爸",
+      "grade": "bronze",
+      "cat": "morning",
+      "desc": "在牵牛花制作「神龙杂炒」。",
+      "tip": "须先升至爸爸等级 2 并备齐 9 种食材于厨房找遥制作；完成后立刻解锁中期暴富印钞机「苦瓜饮料」配方！",
+      "stage": "01",
+      "checkId": "yk3_t_37"
+    },
+    {
+      "no": 38,
+      "name": "不错的爸爸",
+      "grade": "bronze",
+      "cat": "morning",
+      "desc": "在牵牛花制作「神龙寿司」。",
+      "tip": "推进「最强爸爸的修炼之路」并升级菜园/买齐牛鸡。",
+      "stage": "04",
+      "checkId": "yk3_t_38"
+    },
+    {
+      "no": 39,
+      "name": "最棒的爸爸",
+      "grade": "silver",
+      "cat": "morning",
+      "desc": "通关牵牛花的剧情「最强爸爸的修炼之路」。",
+      "tip": "最后一道菜需 1×4 草莓，尽早把一整行菜地升至满级（Lv.5）并达爸爸等级 6（30 点银杯）。",
+      "stage": "04",
+      "checkId": "yk3_t_39"
+    },
+    {
+      "no": 40,
+      "name": "真诚相对的男人",
+      "grade": "bronze",
+      "cat": "morning",
+      "desc": "完成牵牛花的孩子们中 4 人的亲情支线剧情。",
+      "tip": "主线推进加送礼/小游戏即可达成。",
+      "stage": "02",
+      "checkId": "yk3_t_40"
+    },
+    {
+      "no": 41,
+      "name": "你们会变强",
+      "grade": "bronze",
+      "cat": "morning",
+      "desc": "完成牵牛花的孩子们中 8 人的亲情支线剧情。",
+      "tip": "先做完牵牛花主线再靠答题提好感，剩余缺口用「黑白棋」速刷（赢 +150 / 输 +100，稳赚不赔！）。",
+      "stage": "04",
+      "checkId": "yk3_t_41"
+    },
+    {
+      "no": 42,
+      "name": "以情维系 用爱相连",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "在 LaLaLa 移动窗口体验了手机广告拍摄。",
+      "tip": "须先累计集齐 40 种以上手机自定义配件（不含水钻），进出一次暂停菜单「手机自定义」收到爱泽拉拉邀请短信后，再赴 LaLaLa 移动窗口选择「体验手机广告拍摄」跳杯。",
+      "stage": "04",
+      "checkId": "yk3_t_42"
+    },
+    {
+      "no": 43,
+      "name": "命运的红线",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "用桐生结交 30 名亲密好友。",
+      "tip": "逛街顺手长按 LT 搜寻 + RT 通讯路人好友即可凑齐。",
+      "stage": "01",
+      "checkId": "yk3_t_43"
+    },
+    {
+      "no": 44,
+      "name": "福福福，来来来～！",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "用桐生完成 100 次抽奖。",
+      "tip": "在琉球嘉利吉商店街或神室町剧场前大街每消费 1,500 日元获 1 张抽奖券。",
+      "stage": "04",
+      "checkId": "yk3_t_44"
+    },
+    {
+      "no": 45,
+      "name": "支线剧情LOVER",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "用桐生完成至少 10 个支线剧情。",
+      "tip": "阶段 01 做完冲绳早期 11 支线立刻达成。",
+      "stage": "01",
+      "checkId": "yk3_t_45"
+    },
+    {
+      "no": 46,
+      "name": "支线剧情之龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "用桐生完成至少 20 个支线剧情。",
+      "tip": "阶段 02 扫完冲绳+神室町常规支线立刻达成。",
+      "stage": "02",
+      "checkId": "yk3_t_46"
+    },
+    {
+      "no": 47,
+      "name": "娱乐场所之龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "用桐生游玩至少 10 种娱乐场所。",
+      "tip": "卡拉 OK、飞镖、台球、保龄球、麻将、将棋、赌场、街机等任选 10 种玩一次即可。",
+      "stage": "04",
+      "checkId": "yk3_t_47"
+    },
+    {
+      "no": 48,
+      "name": "大头贴之龙",
+      "grade": "bronze",
+      "cat": "kiryu",
+      "desc": "用桐生拍摄至少 10 张大头贴拍乐。",
+      "tip": "街机厅连续拍 10 张大头贴速跳。",
+      "stage": "04",
+      "checkId": "yk3_t_48"
+    },
+    {
+      "no": 49,
+      "name": "拜托你了！阿现",
+      "grade": "bronze",
+      "cat": "gang",
+      "desc": "完成支线 #18 使阿现加入嗨赛大姐头。",
+      "tip": "第六章与大姐头汇合后于神室町天下第一大街入口触发。",
+      "stage": "02",
+      "checkId": "yk3_t_49"
+    },
+    {
+      "no": 50,
+      "name": "其实我挺能打",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "峰通过强化能力习得至少 20 项能力。",
+      "tip": "外传推主线加行善赚钱点满基础能力。",
+      "stage": "05",
+      "checkId": "yk3_t_50"
+    },
+    {
+      "no": 51,
+      "name": "其实我非常强",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "峰通过强化能力习得至少 40 项能力。",
+      "tip": "提升神田重塑等级领大笔奖金速点 40 项。",
+      "stage": "06",
+      "checkId": "yk3_t_51"
+    },
+    {
+      "no": 52,
+      "name": "黑暗之王",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "使用「暗觉醒」打倒至少 50 名敌人。",
+      "tip": "满 1 颗暗之心按 RT 发动（长按耗 2 颗进强觉醒），主线与地狱竞技场轻松刷满。",
+      "stage": "05",
+      "checkId": "yk3_t_52"
+    },
+    {
+      "no": 53,
+      "name": "当我的垫脚石吧",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "发动峰的特殊动作至少 50 次。",
+      "tip": "对准敌人按住 B / ○ 键即可发动。",
+      "stage": "05",
+      "checkId": "yk3_t_53"
+    },
+    {
+      "no": 54,
+      "name": "可以说是人渣",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "神田的人格魅力等级达到 Rank.3「可以说是人渣」。",
+      "tip": "外传第二章主线推进即达。",
+      "stage": "05",
+      "checkId": "yk3_t_54"
+    },
+    {
+      "no": 55,
+      "name": "可以说是活菩萨",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "神田的人格魅力等级达到 Rank.8「可以说是活菩萨」。",
+      "tip": "多清地图无剧情「日常行善」与行善任务极快升阶。",
+      "stage": "05",
+      "checkId": "yk3_t_55"
+    },
+    {
+      "no": 56,
+      "name": "大慈大悲神田菩萨",
+      "grade": "silver",
+      "cat": "darkties",
+      "desc": "观看神田的所有友情剧场。",
+      "tip": "将神田人格魅力升至 Rank.10 解锁友情剧场终章即可（最高 15 级无需刷满；30 点银杯）。",
+      "stage": "05",
+      "checkId": "yk3_t_56"
+    },
+    {
+      "no": 57,
+      "name": "黑暗英雄",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "在外传完成至少 7 个行善任务。",
+      "tip": "统一在锦山组事务所找 NPC 接取推进。",
+      "stage": "05",
+      "checkId": "yk3_t_57"
+    },
+    {
+      "no": 58,
+      "name": "姑且幸存",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "通关至少 3 关地狱生存战。",
+      "tip": "地狱生存战共 5 大试炼（最初/谋略/袭击/毒牙/终焉）。",
+      "stage": "06",
+      "checkId": "yk3_t_58"
+    },
+    {
+      "no": 59,
+      "name": "地狱重生",
+      "grade": "silver",
+      "cat": "darkties",
+      "desc": "通关地狱生存战的所有 5 个关卡。",
+      "tip": "重点刷各区前两组「身体觉醒」福音书，把地狱能力值叠至 800%+ 即可轻松过终焉试炼（30 点银杯）。",
+      "stage": "06",
+      "checkId": "yk3_t_59"
+    },
+    {
+      "no": 60,
+      "name": "单挑才是男人的浪漫",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "称霸至少 5 项「地狱·对决」赛事。",
+      "tip": "打通还可顺手拿移速神器福音书「神脚的解放」反哺生存战！",
+      "stage": "06",
+      "checkId": "yk3_t_60"
+    },
+    {
+      "no": 61,
+      "name": "其实我很会玩",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "用峰游玩至少 5 种娱乐场所。",
+      "tip": "神室町任选 5 项娱乐项目各体验 1 次。",
+      "stage": "05",
+      "checkId": "yk3_t_61"
+    },
+    {
+      "no": 62,
+      "name": "是峰吧 是峰啊 这就是峰",
+      "grade": "bronze",
+      "cat": "darkties",
+      "desc": "用峰演唱至少 1 次《像个傻瓜》。",
+      "tip": "前往神室町卡拉 OK 馆点唱《像个傻瓜》即跳杯。",
+      "stage": "05",
+      "checkId": "yk3_t_62"
+    }
+  ],
+  "spinoffs": []
+}

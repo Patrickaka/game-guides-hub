@@ -27,6 +27,8 @@
       abTrophySearch: '',
       dqFilter: 'all',
       dqSearch: '',
+      ykFilter: 'all',
+      ykSearch: '',
     },
     isOffline: typeof navigator !== 'undefined' && navigator.onLine === false,
     offlineBusy: false,
@@ -1532,6 +1534,8 @@
       state.companion.abTrophySearch = '';
       state.companion.dqFilter = 'all';
       state.companion.dqSearch = '';
+      state.companion.ykFilter = 'all';
+      state.companion.ykSearch = '';
     }
   }
 
@@ -1539,6 +1543,23 @@
     const comp = game && game.meta && game.meta.companion;
     if (!comp) return null;
     const checked = game.checked || {};
+    if (comp.type === 'yk3') {
+      const subs = Array.isArray(comp.substories) ? comp.substories : [];
+      const lockers = Array.isArray(comp.lockers) ? comp.lockers : [];
+      const bosses = Array.isArray(comp.bosses) ? comp.bosses : [];
+      const trophies = Array.isArray(comp.trophies) ? comp.trophies : [];
+      const lockersDone = lockers.filter((l) => l.checkId && checked[l.checkId]).length;
+      return {
+        type: 'yk3',
+        subsDone: subs.filter((s) => s.checkId && checked[s.checkId]).length,
+        subsTotal: subs.length,
+        lockersDone,
+        lockersTotal: lockers.length,
+        bossesTotal: bosses.length,
+        trophiesDone: trophies.filter((t) => t.checkId && checked[t.checkId]).length,
+        trophiesTotal: trophies.length,
+      };
+    }
     if (comp.type === 'dq7r') {
       const tablets = Array.isArray(comp.tablets) ? comp.tablets : [];
       const medals = Array.isArray(comp.medals) ? comp.medals : [];
@@ -2109,12 +2130,225 @@
     `;
   }
 
+  function renderYk3CompanionResultsHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const tab = state.companion.tab;
+    const checked = game.checked || {};
+    const term = String(state.companion.ykSearch || '').trim().toLowerCase();
+    const flt = state.companion.ykFilter || 'all';
+
+    if (tab === 'substories') {
+      const list = (comp.substories || []).filter((s) => {
+        const done = !!(s.checkId && checked[s.checkId]);
+        if (flt === 'pending' && done) return false;
+        if (flt === 'recruit' && !s.recruit) return false;
+        if ((flt === '琉球街' || flt === '神室町') && s.area !== flt) return false;
+        if (term && !`${s.no} ${s.name} ${s.unlock} ${s.area} ${s.loc} ${s.tip} ${s.recruit || ''}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到支线剧情。</div>';
+      return `
+        <div class="sees-frag-grid">
+          ${list.map((s) => {
+            const isC = !!(s.checkId && checked[s.checkId]);
+            return `
+              <div class="sees-frag-row${isC ? ' checked' : ''}" data-sync-id="${escapeHtml(s.checkId || '')}">
+                <label class="check-inline" style="min-width:0;flex:1;gap:7px;cursor:pointer;">
+                  ${s.checkId ? `<input type="checkbox" data-sees-frag-id="${escapeHtml(s.checkId)}"${isC ? ' checked' : ''} />` : ''}
+                  <span class="sees-frag-loc"><span class="sees-frag-area">#${escapeHtml(String(s.no).padStart(2, '0'))} · ${escapeHtml(s.area)}${s.recruit ? ` · 招募${escapeHtml(s.recruit)}` : ''}</span>${escapeHtml(s.name)}（${escapeHtml(s.loc)}）— ${escapeHtml(s.tip)}</span>
+                </label>
+                ${s.stage ? `<button type="button" class="sees-jump-btn" style="flex:0 0 auto;margin-left:6px;" data-sees-jump-stage="${escapeHtml(s.stage)}">阶段${escapeHtml(s.stage)}</button>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'lockers') {
+      const list = (comp.lockers || []).filter((l) => {
+        const done = !!(l.checkId && checked[l.checkId]);
+        if (flt === 'pending' && done) return false;
+        if (flt === 'ryukyu' && l.cityKey !== 'ryukyu') return false;
+        if (flt === 'kamurocho' && l.cityKey !== 'kamurocho') return false;
+        if (flt === 'high' && !l.isHigh) return false;
+        if (term && !`${l.code} ${l.city} ${l.loc} ${l.special || ''} ${l.reward}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到寄存箱钥匙。</div>';
+      return `
+        <div class="sees-frag-grid">
+          ${list.map((l) => {
+            const isC = !!(l.checkId && checked[l.checkId]);
+            return `
+              <div class="sees-frag-row${isC ? ' checked' : ''}" data-sync-id="${escapeHtml(l.checkId || '')}">
+                <label class="check-inline" style="min-width:0;flex:1;gap:7px;cursor:pointer;">
+                  ${l.checkId ? `<input type="checkbox" data-sees-frag-id="${escapeHtml(l.checkId)}"${isC ? ' checked' : ''} />` : ''}
+                  <span class="sees-frag-loc"><span class="sees-frag-area">${escapeHtml(l.city)} ${escapeHtml(l.code)}${l.isHigh ? ' · 高空L2+R2' : ''} · 5把同组</span>${escapeHtml(l.loc)} → ${escapeHtml(l.reward)}</span>
+                </label>
+                ${l.stage ? `<button type="button" class="sees-jump-btn" style="flex:0 0 auto;margin-left:6px;" data-sees-jump-stage="${escapeHtml(l.stage)}">阶段${escapeHtml(l.stage)}</button>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'bosses') {
+      const grpLabel = { story: '本篇主线', amon: '双亚门终战', darkties: '外传/生存战' };
+      const list = (comp.bosses || []).filter((b) => {
+        if (flt !== 'all' && b.group !== flt) return false;
+        if (term && !`${b.name} ${b.loc || ''} ${b.weak || ''} ${b.tip || ''}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到 Boss 或试炼记录。</div>';
+      return `
+        <div class="sees-sl-grid">
+          ${list.map((b) => `
+            <div class="sees-sl-card${b.star ? ' is-max' : ''}">
+              <div class="sees-sl-head">
+                <span class="sees-sl-name">${escapeHtml(b.name)}</span>
+                <span class="sees-status-badge${b.star ? ' is-max' : ' is-unlocked'}">${escapeHtml(grpLabel[b.group] || '核心首领')}</span>
+              </div>
+              <div class="sees-block-floors">${escapeHtml(b.loc || '')} · 破法：${escapeHtml(b.weak || '')}</div>
+              <div class="sees-sl-meta">${escapeHtml(b.tip || '')}</div>
+              ${b.stage ? `<div class="sees-sl-foot"><span style="color:var(--muted);">实机破招速查</span><button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(b.stage)}">第 ${escapeHtml(b.stage)} 阶段 →</button></div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'trophies') {
+      const gradeZh = { platinum: '白金', gold: '金杯', silver: '银杯', bronze: '铜杯' };
+      const list = (comp.trophies || []).filter((t) => {
+        const done = !!(t.checkId && checked[t.checkId]);
+        if (flt === 'pending' && done) return false;
+        if (flt === 'high' && t.grade === 'bronze') return false;
+        if (flt === 'darkties' && t.cat !== 'darkties') return false;
+        if (term && !`${t.no} ${t.name} ${t.desc} ${t.tip || ''}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到奖杯记录。</div>';
+      return `
+        <div class="sees-frag-grid">
+          ${list.map((t) => {
+            const isC = !!(t.checkId && checked[t.checkId]);
+            return `
+              <div class="sees-frag-row${isC ? ' checked' : ''}" data-sync-id="${escapeHtml(t.checkId || '')}">
+                <label class="check-inline" style="min-width:0;flex:1;gap:7px;cursor:pointer;">
+                  ${t.checkId ? `<input type="checkbox" data-sees-frag-id="${escapeHtml(t.checkId)}"${isC ? ' checked' : ''} />` : ''}
+                  <span class="sees-frag-loc"><span class="sees-frag-area">#${escapeHtml(String(t.no).padStart(2, '0'))} · ${escapeHtml(gradeZh[t.grade] || '奖杯')}</span>${escapeHtml(t.name)} — ${escapeHtml(t.desc)}</span>
+                </label>
+                ${t.stage ? `<button type="button" class="sees-jump-btn" style="flex:0 0 auto;margin-left:6px;" data-sees-jump-stage="${escapeHtml(t.stage)}">阶段${escapeHtml(t.stage)}</button>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    return '';
+  }
+
+  function renderYk3CompanionBodyHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const tab = state.companion.tab;
+    if (!comp || !tab) return '';
+    const filterMap = {
+      substories: [
+        { k: 'all', label: `全部 (${(comp.substories || []).length})` },
+        { k: '琉球街', label: '琉球街' },
+        { k: '神室町', label: '神室町' },
+        { k: 'recruit', label: '招队友' },
+        { k: 'pending', label: '仅看未清' },
+      ],
+      lockers: [
+        { k: 'all', label: '双城全部 (100)' },
+        { k: 'ryukyu', label: '琉球街 (50)' },
+        { k: 'kamurocho', label: '神室町 (50)' },
+        { k: 'high', label: '高空 x5' },
+        { k: 'pending', label: '仅看未收' },
+      ],
+      bosses: [
+        { k: 'all', label: `全部 (${(comp.bosses || []).length})` },
+        { k: 'story', label: '本篇主线' },
+        { k: 'amon', label: '双亚门' },
+        { k: 'darkties', label: '外传/生存战' },
+      ],
+      trophies: [
+        { k: 'all', label: `全部 (${(comp.trophies || []).length})` },
+        { k: 'high', label: '白金/银杯' },
+        { k: 'darkties', label: '外传专属' },
+        { k: 'pending', label: '仅看未解锁' },
+      ],
+    };
+    const placeholderMap = {
+      substories: '搜支线名、编号、选项或队友（如：冲绳面条、冲浪者、阿现、韩流、亚门）...',
+      lockers: '搜钥匙编号、地标或奖励（如：F4、F5、真岛像、雪月花、西公园）...',
+      bosses: '搜 Boss、招式或地点（如：神田、真岛、刘家龙、峰义孝、亚门、800%）...',
+      trophies: '搜奖杯名或条件（如：尽得真传、苦瓜、神田、地狱生存战、像个傻瓜）...',
+    };
+    const filters = filterMap[tab] || [];
+    return `
+      <div class="sees-body">
+        <div class="sees-toolbar">
+          <div class="sees-search-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="yk-comp-search" class="sees-search-input" type="search" value="${escapeHtml(state.companion.ykSearch)}" placeholder="${escapeHtml(placeholderMap[tab] || '输入关键词检索...')}" />
+          </div>
+        </div>
+        ${filters.length ? `
+          <div class="sees-filter-row" style="margin-bottom:10px;">
+            ${filters.map((f) => `<button type="button" class="sees-pill${state.companion.ykFilter === f.k ? ' active' : ''}" data-yk-comp-filter="${escapeHtml(f.k)}">${escapeHtml(f.label)}</button>`).join('')}
+          </div>
+        ` : ''}
+        <div id="yk-comp-results">${renderYk3CompanionResultsHtml(game)}</div>
+      </div>
+    `;
+  }
+
   function renderCompanionHubHtml(game) {
     const comp = game && game.meta && game.meta.companion;
     if (!comp) return '';
     ensureCompanionGameScope(game);
     const stats = getCompanionStats(game);
     const activeTab = state.companion.tab;
+    if (comp.type === 'yk3') {
+      const ykTabs = [
+        { id: 'substories', label: '31 支线速查', count: `${stats.subsDone}/${stats.subsTotal}` },
+        { id: 'lockers', label: '100 钥匙定位', count: `${stats.lockersDone}/${stats.lockersTotal}` },
+        { id: 'bosses', label: 'Boss 与双亚门', count: `${stats.bossesTotal}战` },
+        { id: 'trophies', label: '62 白金奖杯', count: `${stats.trophiesDone}/${stats.trophiesTotal}` },
+      ];
+      return `
+        <section id="sees-companion-root" class="sees-hub" aria-label="${escapeHtml(comp.title || '神室 × 琉球随身终端')}">
+          <div class="sees-head">
+            <div class="sees-brand">
+              <div class="sees-emblem" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M11 12l9-9"/><path d="M17 6l3 3"/><path d="M14 9l2 2"/></svg>
+              </div>
+              <div class="sees-title-wrap">
+                <div class="sees-title-row">
+                  <h2 class="sees-title">${escapeHtml(comp.title || '神室 × 琉球随身终端')}</h2>
+                  <span class="sees-live-chip">支线 ${stats.subsDone}/${stats.subsTotal} · 钥匙 ${stats.lockersDone}/${stats.lockersTotal} · 奖杯 ${stats.trophiesDone}/${stats.trophiesTotal}</span>
+                </div>
+                <p class="sees-sub">${escapeHtml(comp.subtitle || '随时速查全 31 支线（实时勾选同步）、双城 100 把寄存箱钥匙、核心 Boss 破法与 62 白金奖杯')}</p>
+              </div>
+            </div>
+            <div class="sees-tabs" role="tablist">
+              ${ykTabs.map((t) => `
+                <button type="button" role="tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" class="sees-tab-btn${activeTab === t.id ? ' active' : ''}" data-sees-tab="${t.id}">
+                  <span>${escapeHtml(t.label)}</span>
+                  <span class="sees-tab-count">${escapeHtml(t.count)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          ${renderYk3CompanionBodyHtml(game)}
+        </section>
+      `;
+    }
     if (comp.type === 'dq7r') {
       const dqTabs = [
         { id: 'tablets', label: '71 石板速查', count: `${stats.tabletsDone}/${stats.tabletsTotal}` },
@@ -2228,6 +2462,8 @@
         state.companion.tab = state.companion.tab === next ? '' : next;
         state.companion.dqFilter = 'all';
         state.companion.dqSearch = '';
+        state.companion.ykFilter = 'all';
+        state.companion.ykSearch = '';
         refreshCompanionHub(game);
       });
     });
@@ -2370,6 +2606,49 @@
         refreshCompanionHub(game);
       });
     });
+    const ykSearch = root.querySelector('#yk-comp-search');
+    if (ykSearch) {
+      let ykComp = false;
+      const bindYkResults = (resEl) => {
+        resEl.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
+          inp.addEventListener('change', () => {
+            const id = inp.getAttribute('data-sees-frag-id');
+            if (id) applyLocalToggle(game, [{ id, checked: inp.checked }]);
+          });
+        });
+        resEl.querySelectorAll('[data-sees-jump-stage]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            const sid = btn.getAttribute('data-sees-jump-stage');
+            if (!sid) return;
+            if (sid === state.currentStageId) {
+              const el = $('master-checklist');
+              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              return;
+            }
+            openStage(game.id, sid);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+        });
+      };
+      const applyYk = () => {
+        state.companion.ykSearch = ykSearch.value;
+        const resEl = root.querySelector('#yk-comp-results');
+        if (resEl) {
+          resEl.innerHTML = renderYk3CompanionResultsHtml(game);
+          bindYkResults(resEl);
+        }
+      };
+      ykSearch.addEventListener('compositionstart', () => { ykComp = true; });
+      ykSearch.addEventListener('compositionend', () => { ykComp = false; applyYk(); });
+      ykSearch.addEventListener('input', () => { if (!ykComp) applyYk(); });
+    }
+    root.querySelectorAll('[data-yk-comp-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.companion.ykFilter = btn.getAttribute('data-yk-comp-filter') || 'all';
+        refreshCompanionHub(game);
+      });
+    });
     root.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
       inp.addEventListener('change', () => {
         const id = inp.getAttribute('data-sees-frag-id');
@@ -2382,6 +2661,20 @@
     const stats = getCompanionStats(game);
     if (!root || !stats) return;
     const chip = root.querySelector('.sees-title-row .sees-live-chip');
+    if (stats.type === 'yk3') {
+      if (chip) chip.textContent = `支线 ${stats.subsDone}/${stats.subsTotal} · 钥匙 ${stats.lockersDone}/${stats.lockersTotal} · 奖杯 ${stats.trophiesDone}/${stats.trophiesTotal}`;
+      const ykMap = {
+        substories: `${stats.subsDone}/${stats.subsTotal}`,
+        lockers: `${stats.lockersDone}/${stats.lockersTotal}`,
+        bosses: `${stats.bossesTotal}战`,
+        trophies: `${stats.trophiesDone}/${stats.trophiesTotal}`,
+      };
+      Object.entries(ykMap).forEach(([tabId, txt]) => {
+        const cnt = root.querySelector(`[data-sees-tab="${tabId}"] .sees-tab-count`);
+        if (cnt) cnt.textContent = txt;
+      });
+      return;
+    }
     if (stats.type === 'dq7r') {
       if (chip) chip.textContent = `石板 ${stats.tabletsDone}/${stats.tabletsTotal} · 小徽章 ${stats.medalsDone}/${stats.medalsTotal}`;
       const dqMap = {
@@ -2428,8 +2721,22 @@
   function refreshCompanionHub(game, opts = {}) {
     const existing = $('sees-companion-root');
     if (!existing || !game || !game.meta || !game.meta.companion) return;
-    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz' || state.companion.tab === 'challenges' || state.companion.tab === 'vocations' || state.companion.tab === 'puzzles')) {
+    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz' || state.companion.tab === 'challenges' || state.companion.tab === 'vocations' || state.companion.tab === 'puzzles' || state.companion.tab === 'bosses')) {
       updateCompanionLiveCounts(existing, game);
+      return;
+    }
+    const ykSearchEl = existing.querySelector('#yk-comp-search');
+    if (opts.liveSyncOnly && ykSearchEl && ykSearchEl === document.activeElement) {
+      updateCompanionLiveCounts(existing, game);
+      const checkedMap = game.checked || {};
+      existing.querySelectorAll('#yk-comp-results [data-sync-id]').forEach((row) => {
+        const cid = row.getAttribute('data-sync-id');
+        if (!cid) return;
+        const done = !!checkedMap[cid];
+        row.classList.toggle('checked', done);
+        const inp = row.querySelector('input[data-sees-frag-id]');
+        if (inp) inp.checked = done;
+      });
       return;
     }
     const dqSearchEl = existing.querySelector('#dq-comp-search');

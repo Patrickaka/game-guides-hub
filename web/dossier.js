@@ -12,11 +12,13 @@
     hub: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>',
     collectibles: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
     armory: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+    substories: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    lockers: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M11 12l9-9"/><path d="M17 6l3 3"/><path d="M14 9l2 2"/></svg>',
     book: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
   };
 
-  const VALID_SECTIONS = ['systems', 'coop', 'calendar', 'characters', 'trophies', 'galaxies', 'hub', 'collectibles', 'armory'];
+  const VALID_SECTIONS = ['systems', 'coop', 'calendar', 'characters', 'trophies', 'galaxies', 'hub', 'collectibles', 'armory', 'substories', 'lockers'];
   const VALID_GRADES = new Set(['platinum', 'gold', 'silver', 'bronze']);
 
   function defaultEscapeHtml(s) {
@@ -81,6 +83,14 @@
     dqMedalSearch: '',
     dqArmCat: 'all',
     dqArmSearch: '',
+    // YK3 state
+    ykBossGroup: 'all',
+    ykBossSearch: '',
+    ykSubFilter: 'all',
+    ykSubSearch: '',
+    ykLkCity: 'all',
+    ykLkFilter: 'all',
+    ykLkSearch: '',
   };
 
   function esc(s) {
@@ -122,6 +132,13 @@
       ui.dqMedalSearch = '';
       ui.dqArmCat = 'all';
       ui.dqArmSearch = '';
+      ui.ykBossGroup = 'all';
+      ui.ykBossSearch = '';
+      ui.ykSubFilter = 'all';
+      ui.ykSubSearch = '';
+      ui.ykLkCity = 'all';
+      ui.ykLkFilter = 'all';
+      ui.ykLkSearch = '';
     }
   }
 
@@ -139,6 +156,27 @@
 
   function renderHeroPillsHtml(game, dossier) {
     const checked = (game && game.checked) || {};
+    if (dossier && dossier.systems && dossier.systems.kind === 'yk3') {
+      const all = (game && game.allChecklist) || [];
+      let chDone = 0;
+      let subDone = 0;
+      let lkDone = 0;
+      let trDone = 0;
+      all.forEach((it) => {
+        if (!it || !it.id || !checked[it.id]) return;
+        const val = Number(it.metricValue || 1);
+        if (it.metric === 'chapters') chDone += val;
+        else if (it.metric === 'substories') subDone += val;
+        else if (it.metric === 'lockers') lkDone += val;
+        else if (it.metric === 'trophies') trDone += val;
+      });
+      return `
+        <span class="dos-stat-pill is-accent"><strong>${chDone}/15</strong><span>主线与外传</span></span>
+        <span class="dos-stat-pill"><strong>${subDone}/32</strong><span>支线与双亚门</span></span>
+        <span class="dos-stat-pill"><strong>${lkDone}/100</strong><span>双城钥匙</span></span>
+        <span class="dos-stat-pill"><strong>${trDone}/62</strong><span>全白金奖杯</span></span>
+      `;
+    }
     if (dossier && dossier.systems && dossier.systems.kind === 'dq7r') {
       const all = (game && game.allChecklist) || [];
       let tabDone = 0;
@@ -1259,11 +1297,404 @@
     `;
   }
 
-  function renderSystemsSection(dossier) {
+  /* ==================== YK3 SYSTEMS, SUBSTORIES & LOCKERS ==================== */
+  function renderYk3BossesHtml(dossier) {
+    const sys = dossier.systems || {};
+    const q = ui.ykBossSearch.trim().toLowerCase();
+    const list = (sys.bosses || []).filter((b) => {
+      if (ui.ykBossGroup !== 'all' && b.group !== ui.ykBossGroup) return false;
+      if (q) {
+        const hay = `${b.name} ${b.loc || ''} ${b.weak || ''} ${b.tip || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到 Boss 或试炼记录，试试换个章节或招式关键词。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table">
+          <thead><tr><th>出场章节 / 地点</th><th>Boss / 终极试炼</th><th>核心破招要点</th><th>实机多阶段对策详解</th></tr></thead>
+          <tbody>
+            ${list.map((b) => `
+              <tr class="${b.star ? 'is-star' : ''}">
+                <td>
+                  <strong>${esc(b.loc || '')}</strong>
+                  ${b.stage ? `<div style="margin-top:4px;"><button type="button" class="mini-btn" data-dos-jump-stage="${esc(b.stage)}">阶段 ${esc(b.stage)} →</button></div>` : ''}
+                </td>
+                <td><strong>${esc(b.name)}</strong></td>
+                <td class="dos-choice-cell">${esc(b.weak || '')}</td>
+                <td>${esc(b.tip || '')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderYk3SystemsSection(game, dossier) {
+    const sys = dossier.systems || {};
+    const styles = sys.styles || [];
+    const statuses = sys.statusEffects || [];
+    const modes = sys.sideModes || [];
+    const loadouts = sys.loadouts || [];
+    const recruits = sys.specialRecruits || [];
+    const errata = sys.errata || [];
+    const tacticalSheets = (dossier.twilightSheets || []).filter((s) => !String(s.file || '').includes('lockers') && !String(s.file || '').includes('high-keys'));
+    const bossGroups = [
+      { id: 'all', label: `全部 (${(sys.bosses || []).length})` },
+      { id: 'story', label: '本篇主线 Boss' },
+      { id: 'amon', label: '双亚门终战' },
+      { id: 'darkties', label: '外传 Dark Ties & 生存战' },
+    ];
+    return `
+      <div class="dos-anchor-strip">
+        <span class="stage-toc-label">专题速跳</span>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-yk-combat">双主角战斗风格与异常</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-yk-modes">四大核心玩法与苦瓜暴富</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-yk-loadouts">毕业手机配装与通关队友</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-yk-boss">全 13 场 Boss 与双亚门</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-yk-tactical">战术实机图解</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-yk-errata">UCG 勘误录</button>
+      </div>
+
+      <section id="dos-yk-combat" class="dos-card">
+        <div class="dos-card-head">
+          <h2>双主角战斗风格（堂岛之龙·极 / 琉球 8 武器 / 暗觉醒）& 9 种异常状态</h2>
+          <span class="dos-chip">琉球持盾可防刀枪弹反亚门</span>
+        </div>
+        <div class="dos-shop-grid">
+          ${styles.map((st) => `
+            <article class="dos-shop-card">
+              <div class="dos-shop-top">
+                <strong>${esc(st.name)}</strong>
+                <span class="dos-mini-pill">${esc(st.tag || '')}</span>
+              </div>
+              <p>${esc(st.desc || '')}</p>
+            </article>
+          `).join('')}
+        </div>
+        <h3 class="dos-subhead">全 9 种异常状态效果速查</h3>
+        <div class="dos-shop-grid">
+          ${statuses.map((ef) => `
+            <article class="dos-shop-card">
+              <div class="dos-shop-top"><strong>${esc(ef.name)}</strong></div>
+              <p>${esc(ef.effect)}</p>
+            </article>
+          `).join('')}
+        </div>
+      </section>
+
+      <section id="dos-yk-modes" class="dos-card">
+        <div class="dos-card-head">
+          <h2>不良之龙 · 牵牛花 3 阶段暴富 · 神田重塑 · 地狱生存战 800% 核心策略</h2>
+          <span class="dos-chip">0 错过 · 30–50 小时白金核心循环</span>
+        </div>
+        <div class="dos-split-2">
+          ${modes.map((m) => `
+            <article class="dos-boss-card">
+              <div class="dos-boss-top">
+                <h3>${esc(m.name)}</h3>
+                <span class="dos-boss-badge">${esc(m.badge || '')}</span>
+              </div>
+              <p>${esc(m.desc || '')}</p>
+            </article>
+          `).join('')}
+        </div>
+      </section>
+
+      <section id="dos-yk-loadouts" class="dos-card">
+        <div class="dos-card-head">
+          <h2>亚门 / 不良之龙毕业手机 5 件套 & 双线通关限定 9 名特殊队友</h2>
+          <span class="dos-chip">通外传立赠 4 名强援反哺本篇</span>
+        </div>
+        <div class="dos-split-2">
+          <div class="dos-subpanel">
+            <h3>两套实战推荐手机自定义配装</h3>
+            ${loadouts.map((ld) => `
+              <div class="dos-ngplus-box" style="margin-bottom:12px;">
+                <h3>${esc(ld.mode)}</h3>
+                <ul>${(ld.items || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+              </div>
+            `).join('')}
+          </div>
+          <div class="dos-subpanel">
+            <h3>不良之龙 · 9 名通关特殊角色加入条件</h3>
+            <div class="dos-table-wrap">
+              <table class="dos-table dos-table-tight">
+                <thead><tr><th>特殊队友名称</th><th>解锁加入条件</th></tr></thead>
+                <tbody>
+                  ${recruits.map((r) => `
+                    <tr class="${String(r.how).includes('外传') ? 'is-star' : ''}">
+                      <td><strong>${esc(r.name)}</strong></td>
+                      <td class="dos-choice-cell">${esc(r.how)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="dos-yk-boss" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全本篇主线 Boss、双亚门终战 & 外传 Dark Ties / 地狱生存战破法总表</h2>
+          <span class="dos-chip">含宾馆 502→507→606→601 与峰打断回血</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-yk-boss-search" type="search" class="lib-input" value="${esc(ui.ykBossSearch)}" placeholder="搜 Boss 名、招式或地点（如：真岛、神田、刘家龙、峰义孝、亚门、碇新平、800%）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${bossGroups.map((g) => `<button type="button" class="filter-pill${ui.ykBossGroup === g.id ? ' active' : ''}" data-yk-boss-group="${esc(g.id)}">${esc(g.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-yk-boss-results">${renderYk3BossesHtml(dossier)}</div>
+      </section>
+
+      ${tacticalSheets.length ? `
+        <section id="dos-yk-tactical" class="dos-card">
+          <div class="dos-card-head">
+            <h2>实机战术路线与生存战 HUD 图解（点击全屏放大）</h2>
+            <span class="dos-chip">共 ${tacticalSheets.length} 张</span>
+          </div>
+          <div class="dos-tf-sheets">
+            ${tacticalSheets.map((sh) => {
+              const sUrl = ctx.mediaUrl(game.id, sh.file, sh.hash);
+              return `
+                <article class="dos-tf-sheet-card">
+                  <div class="dos-tf-sheet-head">
+                    <strong>${esc(sh.title)}</strong>
+                    <span class="dos-muted" style="margin:0;">${esc(sh.caption || '')}</span>
+                  </div>
+                  <button type="button" class="dos-tf-sheet-btn" data-dos-zoom-src="${esc(sUrl)}" data-dos-zoom-cap="${esc(sh.title)}">
+                    <img src="${esc(sUrl)}" alt="${esc(sh.title)}" loading="lazy" decoding="async" />
+                  </button>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      ` : ''}
+
+      ${errata.length ? `
+        <section id="dos-yk-errata" class="dos-card">
+          <div class="dos-card-head">
+            <h2>UCG 2026 春季攻略专辑 · 实机交叉核验勘误录</h2>
+            <span class="dos-chip">已全部修正入站 · 共 ${errata.length} 项</span>
+          </div>
+          <div class="dos-table-wrap">
+            <table class="dos-table dos-table-tight">
+              <thead><tr><th>位置</th><th>纸媒原印问题</th><th>实机核验修正结论</th></tr></thead>
+              <tbody>
+                ${errata.map((e) => `
+                  <tr>
+                    <td><strong>${esc(e.where)}</strong></td>
+                    <td class="dos-muted-cell">${esc(e.issue)}</td>
+                    <td class="dos-choice-cell">${esc(e.fix)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ` : ''}
+    `;
+  }
+
+  function renderYk3SubstoriesHtml(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const q = ui.ykSubSearch.trim().toLowerCase();
+    const list = (dossier.substories || []).filter((s) => {
+      const done = !!(s.checkId && checked[s.checkId]);
+      if (ui.ykSubFilter === 'pending' && done) return false;
+      if (ui.ykSubFilter === 'recruit' && !s.recruit) return false;
+      if ((ui.ykSubFilter === '琉球街' || ui.ykSubFilter === '神室町') && s.area !== ui.ykSubFilter) return false;
+      if (q) {
+        const hay = `${s.no} ${s.name} ${s.unlock} ${s.area} ${s.loc} ${s.tip} ${s.recruit || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到支线剧情记录，试试输入关键词（如：冲绳面条、冲浪者、阿现、龙宫城、韩流、亚门）。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>编号</th><th>支线名称</th><th>最早触发 / 区域</th><th>触发地点</th><th>关键选项、奖励与不良之龙招募</th><th>进度</th></tr></thead>
+          <tbody>
+            ${list.map((s) => {
+              const done = !!(s.checkId && checked[s.checkId]);
+              return `
+                <tr class="${done || s.no === 31 || s.recruit ? 'is-star' : ''}">
+                  <td><strong>#${esc(String(s.no).padStart(2, '0'))}</strong></td>
+                  <td><strong>${esc(s.name)}</strong>${s.recruit ? `<div style="margin-top:4px;"><span class="dos-warn-tag">招募：${esc(s.recruit)}</span></div>` : ''}</td>
+                  <td><span class="dos-mini-pill">${esc(s.area)}</span><div class="dos-muted-cell" style="margin-top:3px;">${esc(s.unlock)}</div></td>
+                  <td>${esc(s.loc)}</td>
+                  <td>${esc(s.tip)}</td>
+                  <td>
+                    ${done ? '<span class="dos-status-pill is-max">✓ 已清</span> ' : ''}
+                    ${s.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(s.stage)}">阶段 ${esc(s.stage)} →</button>` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderSubstoriesSection(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const subs = dossier.substories || [];
+    const doneCnt = subs.filter((s) => s.checkId && checked[s.checkId]).length;
+    const trioDone = !!checked.yk3_amon_trio;
+    const filters = [
+      { id: 'all', label: `全部 (${subs.length})` },
+      { id: '琉球街', label: '琉球街' },
+      { id: '神室町', label: '神室町' },
+      { id: 'recruit', label: '招募不良之龙同伴' },
+      { id: 'pending', label: '仅看未完成' },
+    ];
+    return `
+      <section class="dos-card">
+        <div class="dos-card-head">
+          <h2>本篇全 31 个支线剧情 & 亚门双战总索引（含不良之龙招募）</h2>
+          <span class="dos-chip" id="dos-yk-sub-chip">支线 ${doneCnt}/${subs.length} · 暴走团亚门三兄弟 ${trioDone ? '✓ 已击破' : '待挑战'}</span>
+        </div>
+        <p class="dos-tip-line">所有 31 支线均无永久错过窗口，通关漫游模式均可补清；完成支线 #9、#12、#13、#14、#18、#26、#27、#28、#29、#30 可直接招募多名强力不良之龙队友。银杯《超越孽缘》需同时击败本篇支线 #31「亚门丈」与不良之龙终战「亚门三兄弟」。</p>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-yk-sub-search" type="search" class="lib-input" value="${esc(ui.ykSubSearch)}" placeholder="搜支线编号、名称、地点、选项或招募队友（如：冲浪者、阿现、韩流、一辉、亚门）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${filters.map((f) => `<button type="button" class="filter-pill${ui.ykSubFilter === f.id ? ' active' : ''}" data-yk-sub-filter="${esc(f.id)}">${esc(f.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-yk-sub-results">${renderYk3SubstoriesHtml(game, dossier)}</div>
+      </section>
+    `;
+  }
+
+  function renderYk3LockersHtml(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const q = ui.ykLkSearch.trim().toLowerCase();
+    const list = (dossier.lockers || []).filter((l) => {
+      const done = !!(l.checkId && checked[l.checkId]);
+      if (ui.ykLkCity !== 'all' && l.cityKey !== ui.ykLkCity) return false;
+      if (ui.ykLkFilter === 'high' && !l.isHigh) return false;
+      if (ui.ykLkFilter === 'indoor' && (!l.special || l.isHigh)) return false;
+      if (ui.ykLkFilter === 'pending' && done) return false;
+      if (q) {
+        const hay = `${l.code} ${l.city} ${l.loc} ${l.special || ''} ${l.reward}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到寄存箱钥匙记录，试试输入编号（如 F4、F5、B1）或奖励名（如 真岛像、雪月花）。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>编号</th><th>区域</th><th>实机详细坐标</th><th>特殊条件</th><th>箱内奖励</th><th>分组进度</th></tr></thead>
+          <tbody>
+            ${list.map((l) => {
+              const done = !!(l.checkId && checked[l.checkId]);
+              const isStar = l.code === 'F5' && l.cityKey === 'kamurocho' || (l.code === 'F4' && l.cityKey === 'ryukyu');
+              return `
+                <tr class="${done || isStar ? 'is-star' : ''}">
+                  <td><strong>${esc(l.code)}</strong></td>
+                  <td><span class="dos-mini-pill">${esc(l.city)}</span></td>
+                  <td>${esc(l.loc)}</td>
+                  <td>${l.special ? `<span class="${l.isHigh ? 'dos-warn-tag' : 'dos-elem-tag'}">${esc(l.special)}</span>` : '<span class="dos-muted-cell">地面直拾</span>'}</td>
+                  <td class="dos-choice-cell">${esc(l.reward)}</td>
+                  <td>
+                    ${done ? '<span class="dos-status-pill is-max">✓ 组已收</span> ' : ''}
+                    ${l.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(l.stage)}">阶段 ${esc(l.stage)} →</button>` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderLockersSection(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const all = (game && game.allChecklist) || [];
+    let lkDone = 0;
+    all.forEach((it) => {
+      if (it && it.id && checked[it.id] && it.metric === 'lockers') lkDone += Number(it.metricValue || 1);
+    });
+    const lockerSheets = (dossier.twilightSheets || []).filter((s) => String(s.file || '').includes('lockers') || String(s.file || '').includes('high-keys'));
+    const cityFilters = [
+      { id: 'all', label: '双城全部 (100 把)' },
+      { id: 'ryukyu', label: '琉球街 (50 把)' },
+      { id: 'kamurocho', label: '神室町 (50 把)' },
+    ];
+    const typeFilters = [
+      { id: 'all', label: '全部位置' },
+      { id: 'high', label: '20 处高空「x5」（L2+R2）' },
+      { id: 'indoor', label: '室内 / 屋顶' },
+      { id: 'pending', label: '仅看未勾选分组' },
+    ];
+    return `
+      <section class="dos-card">
+        <div class="dos-card-head">
+          <h2>琉球街 & 神室町全 100 把寄存箱钥匙大地图与 20 处高空瞄准合集</h2>
+          <span class="dos-chip" id="dos-yk-lk-chip">当前已勾选 ${lkDone}/100 把 · 点击全屏放大</span>
+        </div>
+        <p class="dos-tip-line">已直接修正原杂志 P140 琉球地图的 A4/E4 重复与漏标 F4 错印！规律：所有尾号为 5 的钥匙（A5–J5，每城 10 把共 20 把）均位于屋檐/招牌高处，必须长按 L2（Xbox LT）开启搜寻模式并用 R2（RT）通讯吸附；神室町 F5 产出亚门战毕业挂饰「真岛像」务必优先拿下！</p>
+        <div class="dos-tf-sheets">
+          ${lockerSheets.map((sh) => {
+            const sUrl = ctx.mediaUrl(game.id, sh.file, sh.hash);
+            return `
+              <article class="dos-tf-sheet-card">
+                <div class="dos-tf-sheet-head">
+                  <strong>${esc(sh.title)}</strong>
+                  <span class="dos-muted" style="margin:0;">${esc(sh.caption || '')}</span>
+                </div>
+                <button type="button" class="dos-tf-sheet-btn" data-dos-zoom-src="${esc(sUrl)}" data-dos-zoom-cap="${esc(sh.title)}">
+                  <img src="${esc(sUrl)}" alt="${esc(sh.title)}" loading="lazy" decoding="async" />
+                </button>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      </section>
+
+      <section class="dos-card">
+        <div class="dos-card-head">
+          <h2>全 100 把寄存箱钥匙文字坐标、特殊条件与箱内奖励速查表</h2>
+          <span class="dos-chip">已修正 B1《神室雪月花》错印</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-yk-lk-search" type="search" class="lib-input" value="${esc(ui.ykLkSearch)}" placeholder="搜钥匙编号、地标或奖励（如：F4、F5、真岛像、雪月花、美丽酒馆、击球中心）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${cityFilters.map((c) => `<button type="button" class="filter-pill${ui.ykLkCity === c.id ? ' active' : ''}" data-yk-lk-city="${esc(c.id)}">${esc(c.label)}</button>`).join('')}
+          </div>
+          <div class="dos-filter-row">
+            ${typeFilters.map((f) => `<button type="button" class="dos-seg-btn${ui.ykLkFilter === f.id ? ' active' : ''}" data-yk-lk-filter="${esc(f.id)}">${esc(f.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-yk-lk-results">${renderYk3LockersHtml(game, dossier)}</div>
+      </section>
+    `;
+  }
+
+  function renderSystemsSection(game, dossier) {
     const sys = dossier.systems || {};
     if (sys.kind === 'p3r') return renderP3RSystemsSection(dossier);
     if (sys.kind === 'astro-bot') return renderAstroSystemsSection(dossier);
     if (sys.kind === 'dq7r') return renderDq7rSystemsSection(dossier);
+    if (sys.kind === 'yk3') return renderYk3SystemsSection(game, dossier);
     const combos = sys.technicalCombos || [];
     const ranks = sys.technicalRanks || [];
     const outings = sys.specialOutings || [];
@@ -1956,7 +2387,7 @@
     ensureScope(game.id);
     const sec = normalizeSection(game, sectionId);
     let bodyHtml = '';
-    if (sec === 'systems') bodyHtml = renderSystemsSection(dossier);
+    if (sec === 'systems') bodyHtml = renderSystemsSection(game, dossier);
     else if (sec === 'coop') bodyHtml = renderCoopSection(game, dossier);
     else if (sec === 'calendar') bodyHtml = renderCalendarSection(dossier);
     else if (sec === 'characters') bodyHtml = renderCharactersSection(game, dossier);
@@ -1964,8 +2395,10 @@
     else if (sec === 'hub') bodyHtml = renderHubSection(game, dossier);
     else if (sec === 'collectibles') bodyHtml = renderCollectiblesSection(game, dossier);
     else if (sec === 'armory') bodyHtml = renderArmorySection(dossier);
+    else if (sec === 'substories') bodyHtml = renderSubstoriesSection(game, dossier);
+    else if (sec === 'lockers') bodyHtml = renderLockersSection(game, dossier);
     else if (sec === 'trophies') bodyHtml = renderTrophiesSection(dossier, game);
-    else bodyHtml = renderSystemsSection(dossier);
+    else bodyHtml = renderSystemsSection(game, dossier);
 
     container.dataset.dosActive = '1';
     container.dataset.dosGame = game.id;
@@ -2000,6 +2433,28 @@
         });
         if (rChip) rChip.textContent = `当前已勾选 ${medDone}/100 枚`;
         if (rBody) rBody.innerHTML = renderDq7rMedalRewardsRowsHtml(medDone, dossier);
+      }
+    } else if (norm === 'substories') {
+      const subEl = container.querySelector('#dos-yk-sub-results');
+      if (subEl) subEl.innerHTML = renderYk3SubstoriesHtml(game, dossier);
+      const chipEl = container.querySelector('#dos-yk-sub-chip');
+      if (chipEl) {
+        const checked = (game && game.checked) || {};
+        const subs = dossier.substories || [];
+        const doneCnt = subs.filter((s) => s.checkId && checked[s.checkId]).length;
+        chipEl.textContent = `支线 ${doneCnt}/${subs.length} · 暴走团亚门三兄弟 ${checked.yk3_amon_trio ? '✓ 已击破' : '待挑战'}`;
+      }
+    } else if (norm === 'lockers') {
+      const lkEl = container.querySelector('#dos-yk-lk-results');
+      if (lkEl) lkEl.innerHTML = renderYk3LockersHtml(game, dossier);
+      const chipEl = container.querySelector('#dos-yk-lk-chip');
+      if (chipEl) {
+        const checked = (game && game.checked) || {};
+        let lkDone = 0;
+        ((game && game.allChecklist) || []).forEach((it) => {
+          if (it && it.id && checked[it.id] && it.metric === 'lockers') lkDone += Number(it.metricValue || 1);
+        });
+        chipEl.textContent = `当前已勾选 ${lkDone}/100 把 · 点击全屏放大`;
       }
     } else if (norm === 'trophies') {
       const resEl = container.querySelector('#dos-trophy-results');
@@ -2196,6 +2651,81 @@
           container.querySelectorAll('[data-dq-boss-group]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-dq-boss-group') === ui.dqBossGroup));
           const resEl = container.querySelector('#dos-dq-boss-results');
           if (resEl) resEl.innerHTML = renderDq7rBossesHtml(dossier);
+        });
+      });
+      // YK3 Bosses search & group filter
+      const ykBossInp = container.querySelector('#dos-yk-boss-search');
+      if (ykBossInp) {
+        let comp = false;
+        const apply = () => {
+          ui.ykBossSearch = ykBossInp.value;
+          const resEl = container.querySelector('#dos-yk-boss-results');
+          if (resEl) resEl.innerHTML = renderYk3BossesHtml(dossier);
+        };
+        ykBossInp.addEventListener('compositionstart', () => { comp = true; });
+        ykBossInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        ykBossInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-yk-boss-group]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.ykBossGroup = btn.getAttribute('data-yk-boss-group') || 'all';
+          container.querySelectorAll('[data-yk-boss-group]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-yk-boss-group') === ui.ykBossGroup));
+          const resEl = container.querySelector('#dos-yk-boss-results');
+          if (resEl) resEl.innerHTML = renderYk3BossesHtml(dossier);
+        });
+      });
+    }
+
+    if (sec === 'substories') {
+      const subInp = container.querySelector('#dos-yk-sub-search');
+      if (subInp) {
+        let comp = false;
+        const apply = () => {
+          ui.ykSubSearch = subInp.value;
+          const resEl = container.querySelector('#dos-yk-sub-results');
+          if (resEl) resEl.innerHTML = renderYk3SubstoriesHtml(game, dossier);
+        };
+        subInp.addEventListener('compositionstart', () => { comp = true; });
+        subInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        subInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-yk-sub-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.ykSubFilter = btn.getAttribute('data-yk-sub-filter') || 'all';
+          container.querySelectorAll('[data-yk-sub-filter]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-yk-sub-filter') === ui.ykSubFilter));
+          const resEl = container.querySelector('#dos-yk-sub-results');
+          if (resEl) resEl.innerHTML = renderYk3SubstoriesHtml(game, dossier);
+        });
+      });
+    }
+
+    if (sec === 'lockers') {
+      const lkInp = container.querySelector('#dos-yk-lk-search');
+      if (lkInp) {
+        let comp = false;
+        const apply = () => {
+          ui.ykLkSearch = lkInp.value;
+          const resEl = container.querySelector('#dos-yk-lk-results');
+          if (resEl) resEl.innerHTML = renderYk3LockersHtml(game, dossier);
+        };
+        lkInp.addEventListener('compositionstart', () => { comp = true; });
+        lkInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        lkInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-yk-lk-city]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.ykLkCity = btn.getAttribute('data-yk-lk-city') || 'all';
+          container.querySelectorAll('[data-yk-lk-city]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-yk-lk-city') === ui.ykLkCity));
+          const resEl = container.querySelector('#dos-yk-lk-results');
+          if (resEl) resEl.innerHTML = renderYk3LockersHtml(game, dossier);
+        });
+      });
+      container.querySelectorAll('[data-yk-lk-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.ykLkFilter = btn.getAttribute('data-yk-lk-filter') || 'all';
+          container.querySelectorAll('[data-yk-lk-filter]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-yk-lk-filter') === ui.ykLkFilter));
+          const resEl = container.querySelector('#dos-yk-lk-results');
+          if (resEl) resEl.innerHTML = renderYk3LockersHtml(game, dossier);
         });
       });
     }

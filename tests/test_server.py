@@ -112,6 +112,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertIn("p3r", games_by_id)
         self.assertIn("astro-bot", games_by_id)
         self.assertIn("dq7r", games_by_id)
+        self.assertIn("yk3", games_by_id)
 
         game = games_by_id["oot-switch2"]
         self.assertEqual([s["id"] for s in game["publishedStages"]], [f"{i:02d}" for i in range(1, 18)])
@@ -225,6 +226,31 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(len(dq7r_comp.get("vocations", [])), 26)
         self.assertGreaterEqual(len(dq7r_comp.get("puzzles", [])), 9)
 
+        yk3 = games_by_id["yk3"]
+        self.assertEqual(yk3["meta"].get("theme"), "violet")
+        self.assertEqual(
+            [s["id"] for s in yk3["publishedStages"]],
+            ["01", "02", "03", "04", "05", "06"],
+        )
+        yk3_expected_counts = [27, 36, 29, 16, 16, 5]
+        self.assertEqual(len(yk3["allChecklist"]), sum(yk3_expected_counts))
+        for stage_meta in yk3["publishedStages"]:
+            self.assertEqual(len(stage_meta["maps"]), 1)
+            self.assertTrue(stage_meta["maps"][0].get("hash"))
+        self.assertEqual(yk3["cover"]["file"], "cover.webp")
+        self.assertTrue(yk3["cover"].get("hash"))
+        yk3_metrics = {m["key"]: m["total"] for m in yk3["meta"].get("metrics", [])}
+        self.assertEqual(
+            yk3_metrics,
+            {"chapters": 15, "substories": 32, "lockers": 100, "trophies": 62},
+        )
+        yk3_comp = yk3["meta"].get("companion") or {}
+        self.assertEqual(yk3_comp.get("type"), "yk3")
+        self.assertEqual(len(yk3_comp.get("substories", [])), 31)
+        self.assertEqual(len(yk3_comp.get("lockers", [])), 100)
+        self.assertEqual(len(yk3_comp.get("bosses", [])), 13)
+        self.assertEqual(len(yk3_comp.get("trophies", [])), 62)
+
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
         st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
         self.assertEqual(st, 200)
@@ -273,7 +299,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(raw, b"")
 
         # 5c. Game cover WebP & coverVideo MP4 assets get immutable cache, Range 206 & 304
-        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r), ("astro-bot", astro), ("dq7r", dq7r)):
+        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r), ("astro-bot", astro), ("dq7r", dq7r), ("yk3", yk3)):
             curl = f"/content/{gid}/assets/{gobj['cover']['file']}?v={gobj['cover']['hash']}"
             st, headers, raw = self.request("GET", curl, cookie=cookie_a)
             self.assertEqual(st, 200)
@@ -889,6 +915,87 @@ class TestGuideServer(unittest.TestCase):
         self.assertTrue(dq_prog["checked"].get("dq7r_tab_01"))
         self.assertTrue(dq_prog["checked"].get("dq7r_med_068"))
         self.assertTrue(dq_prog["checked"].get("dq7r_t_01"))
+
+        # 6f. Verify YK3 all 6 stages, 6 route maps, dossier (31 substories / 100 lockers / 62 trophies / 7 media sheets),
+        #     floorMaps, immutable private cache & traversal guard
+        for sid, expected_count in (
+            ("01", 27),
+            ("02", 36),
+            ("03", 29),
+            ("04", 16),
+            ("05", 16),
+            ("06", 5),
+        ):
+            st, _, raw = self.request("GET", f"/api/games/yk3/stages/{sid}", cookie=cookie_a)
+            self.assertEqual(st, 200)
+            yk_stage = json.loads(raw)["stage"]
+            self.assertEqual(len(yk_stage["checklist"]), expected_count)
+            self.assertEqual(len(yk_stage["maps"]), 1)
+            m = yk_stage["maps"][0]
+            self.assertEqual(m["file"], f"stage{sid}-map1.webp")
+            self.assertTrue(m.get("hash"))
+            vurl = f"/content/yk3/assets/{m['file']}?v={m['hash']}"
+            st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+            self.assertEqual(st, 200)
+            self.assertIn("image/webp", headers.get("Content-Type", ""))
+            self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+            st, _, raw304 = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+            self.assertEqual(st, 304)
+            self.assertEqual(raw304, b"")
+
+        st, _, _ = self.request("GET", "/api/games/yk3/dossier")
+        self.assertEqual(st, 401)
+        st, _, _ = self.request("GET", "/content/yk3/media/map-ryukyu-lockers.webp")
+        self.assertEqual(st, 303)
+        self.assertTrue(yk3.get("dossierInfo", {}).get("hash"))
+        self.assertEqual(len(yk3["dossierInfo"].get("media", [])), 7)
+        yk_s01_summary = next((s for s in yk3["publishedStages"] if s["id"] == "01"), None)
+        self.assertIsNotNone(yk_s01_summary)
+        self.assertEqual(len(yk_s01_summary.get("floorMaps", [])), 2)
+        st, headers, raw = self.request("GET", "/api/games/yk3/dossier", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        yk_dossier = json.loads(raw)["dossier"]
+        self.assertEqual(yk_dossier["systems"]["kind"], "yk3")
+        self.assertEqual(len(yk_dossier["substories"]), 31)
+        self.assertEqual(len(yk_dossier["lockers"]), 100)
+        self.assertEqual(len(yk_dossier["trophies"]), 62)
+        self.assertEqual(len(yk_dossier["twilightSheets"]), 7)
+        sh0 = yk_dossier["twilightSheets"][0]
+        yk_murl = f"/content/yk3/media/{sh0['file']}?v={sh0['hash']}"
+        st, headers, raw = self.request("GET", yk_murl, cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        st, _, _ = self.request("GET", yk_murl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        st, headers, _ = self.request("GET", f"/content/yk3/media/{sh0['file']}?v=badhash", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        st, _, _ = self.request("GET", "/content/yk3/media/..%2Fgame.json", cookie=cookie_a)
+        self.assertEqual(st, 404)
+        st, _, raw = self.request(
+            "POST",
+            "/api/progress/yk3",
+            {
+                "items": [
+                    {"id": "yk3_ch_01", "checked": True},
+                    {"id": "yk3_sub_01", "checked": True},
+                    {"id": "yk3_lk_r_a", "checked": True},
+                    {"id": "yk3_t_01", "checked": True},
+                ],
+                "lastStage": "01",
+            },
+            cookie=cookie_a,
+        )
+        self.assertEqual(st, 200)
+        st, _, raw = self.request("GET", "/api/progress/yk3?since=0", cookie=cookie_b)
+        self.assertEqual(st, 200)
+        yk_prog = json.loads(raw)
+        self.assertTrue(yk_prog["checked"].get("yk3_ch_01"))
+        self.assertTrue(yk_prog["checked"].get("yk3_sub_01"))
+        self.assertTrue(yk_prog["checked"].get("yk3_lk_r_a"))
+        self.assertTrue(yk_prog["checked"].get("yk3_t_01"))
 
         # Cross-device sync on infinity-nikki (isolated from oot-switch2)
         st, _, raw = self.request(
