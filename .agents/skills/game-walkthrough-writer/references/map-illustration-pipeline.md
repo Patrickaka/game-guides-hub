@@ -1,134 +1,92 @@
-# 风格化攻略插画图：定调、出图、中文精校与 WebP 导出操作手册
+# 风格化攻略插画图：定调、出图、中文精校与 WebP 导出手册
 
-本手册用于为「Patrick 的冒险手札」各款游戏定制并产出 16:9 高清风格化攻略路线图/概览图，遵循 **「一游一风，同游锁定」** 原则：不同游戏按自身美术气质匹配专属画风，同一游戏内各阶段/各版本保持高度一致的视觉品牌。
+本手册规范「Patrick 的冒险手札」16:9 风格化路线图、无字封面与动态视频的完整产线，遵循 **「一游一风，同游锁定」**。
 
 ---
 
-## 1. 一游一风：画风定制与题材参考库
+## 1. 一游一风：画风与首页 `theme` 参考库
 
-新游戏开启第 1 张配图（或既有游戏主动切换新画风）前，先根据游戏题材与美术调性拟定专属风格方案，经确认（或按既定方向定调）后记入对应档案（`references/<game>-progress.md` 或 `references/<game>-versions.md`）。
+新游戏出第 1 张图（或换新画风）前，按题材选定专属画风与卡片 `theme`（对应 `web/styles.css` 内置 6 套亮暗双适配色系）并记入 `references/<game>-progress.md` / `-versions.md`：
 
-### 常见题材画风参考库
-
-| 游戏题材 / 气质 | 推荐配图画风 | 色彩与边框特征 | 文字与精校墨色倾向 | 推荐卡片 `theme` |
+| 题材 / 气质 | 推荐配图画风 | 视觉与边框特征 | 精校墨色倾向 | `theme` |
 | --- | --- | --- | --- | --- |
-| **经典奇幻冒险 / 复古 RPG**<br>（如《塞尔达传说：时之笛》） | 复古羊皮纸手绘水彩冒险地图 | 暖米色复古羊皮纸、花纹卷轴边框、顶部米色丝带横幅、右上角复古指南针、暖红数字圆标与暗红虚线箭头 | 亮暖底配深棕墨色（约 `#342212`） | `emerald`（或沙漠/蒸汽风用 `amber`） |
-| **童话换装 / 欧式时尚 / 轻奇幻**<br>（如《无限暖暖》） | 欧式梦幻时尚手账 / 高定绘本明信片风 | 珍珠象牙白与浅樱粉/薰衣草紫/晴空蓝柔和渐变底纸、香槟玫瑰金 Art Nouveau 细花边与彩绘花窗角饰、奶油白微投影手账卡片、柔和粉金/紫金/蓝金宝石圆标与星光虚线箭头（不画粗犷航海罗盘） | 亮奶油底配深莓紫/深玫瑰棕（约 `#3D2442`） | `rose` |
-| **科幻 / 赛博朋克 / 都市潮酷 / 海洋探索**<br>（如《绝区零》《赛博朋克 2077》） | 暗色战术终端 / 霓虹 HUD / 机能杂志风 | 深炭灰/深海蓝细网格底图、锐利斜切角机能边框、高对比荧光青/电光黄/品红动线与编号标签、战术雷达或微标装饰 | 深色卡片底配高对比浅白/冰青文字（约 `#F2F6FF`） | `cobalt` |
-| **国风 / 武侠 / 仙侠 / 和风 / 动作**<br>（如《黑神话：悟空》《只狼》） | 宣纸水墨堪舆图 / 烫金古籍长卷 / 浮世绘风 | 温润宣纸或浅赭古卷底、工笔山水/墨韵留白、朱砂印章数字徽记、暗红或赤金推进路径、云纹/回纹细框 | 宣纸亮底配徽墨黑/深褐（约 `#231F1E`） | `crimson` |
-| **哥特暗黑 / 神秘学 / 异世界奇幻**<br>（如《空洞骑士》《血源诅咒》） | 铜版钢笔手记 / 彩绘教堂暗纹 / 精致像素地图 | 石刻暗纹、银紫或古铜细框、高对比光晕动线与徽章 | 按底板明暗自适应取色 | `violet` |
-| **JRPG / 经典奇幻史诗 / 暖色田园**<br>（如《八方旅人》《星露谷物语》） | 复古旅人手绘水粉 / 暖金绘本风 | 琥珀暖光、木牌/羊皮纸饰框、复古印章与手绘图标 | 亮暖底配深褐墨色（约 `#3B2816`） | `amber`（田园绿可用 `emerald`） |
+| **经典奇幻冒险 / 田园**<br>（如《时之笛》） | 复古羊皮纸手绘水彩冒险地图 | 暖米羊皮纸、花纹卷轴边框、顶部丝带横幅、指南针、暖红圆标与暗红虚线箭头 | 亮暖底配深棕 `#342212` | `emerald`（默认单机色） |
+| **童话换装 / 欧式时尚**<br>（如《无限暖暖》） | 欧式梦幻时尚手账 / 高定绘本风 | 珍珠白与粉/紫/晴空柔和渐变底、香槟金 Art Nouveau 细边、微投影手账卡、宝石圆标与星光箭头（禁航海罗盘） | 奶油底配深莓紫 `#3D2442` / 深玫瑰褐 `#4B2E39` | `rose`（默认版本色） |
+| **科幻 / 赛博 / 都市机能**<br>（如《绝区零》《2077》） | 暗色战术 HUD / 霓虹机能杂志风 | 深炭灰/深海蓝网格、斜切角机能边框、荧光青/电光黄/品红动线与战术雷达微标 | 深底配浅白/冰青 `#F2F6FF` | `cobalt` |
+| **国风 / 武侠 / 和风动作**<br>（如《黑神话》《仁王 3》） | 宣纸水墨堪舆图 / 烫金古籍长卷 | 温润宣纸或浅赭底、工笔墨韵留白、朱砂印章编号、赤金路径与云纹/回纹细框 | 宣纸底配徽墨黑 `#231F1E` | `crimson` |
+| **哥特暗黑 / 异世界 / 暗夜都市**<br>（如《空洞骑士》《如龙极 3》） | 铜版钢笔手记 / 彩绘教堂暗纹 / 霓虹暗卷 | 石刻/暗纹底、银紫或古铜细框、高对比光晕动线与徽章 | 按底板明暗采样对齐 | `violet` |
+| **JRPG / 古迹 / 蒸汽奇幻**<br>（如《八方旅人》《DQ7R》） | 复古旅人手绘水粉 / 暖金绘本风 | 琥珀暖光、木牌/羊皮纸饰框、复古印章与手绘图标 | 亮暖底配深褐 `#3B2816` | `amber` |
 
-### 「变与不变」核心准则
-
-- **按游戏可变**：背景纸张/界面材质、主辅色调、边框纹样、插画笔触、数字徽章与小装饰物、字体墨色。
-- **全站不变（保证攻略可读性与工程稳定）**：
-  1. **16:9 横图骨架**：顶部清晰主题横幅、按真实动线或优先级排列的编号区块与引导箭头、简洁简体中文标签（每条 4～12 字为宜）、角落核心要点清单框。
-  2. **同游戏严格锁风**：一款游戏的第 1 张定调图验收通过后，同游戏后续所有阶段/版本一律将其作为 `--ref` 风格参考图（`gflow image i2i`），只换内容与地形，绝不漂移画风。
-  3. **统一输出规格**：最终入库统一为 `1344×756` WebP（`quality=86, method=6`）。
+**全站不变骨架**：16:9 横图、顶部清晰横幅、按真实动线编号区块与箭头、4–12 字简中标签、角落要点框；同游戏第 1 张定调后，后续全阶段必须传入同游成品图作 `--ref` 锁风；入库规格统一 `1344×756` WebP（`quality=86, method=6`）。
 
 ---
 
-## 2. 出图渠道与构图参数
+## 2. 出图渠道、命令与排障
 
-1. **默认首选：本机 `gflow-cli` 自动调用 Google Flow（`nano3` `16:9` 原生 2K）**：
-   - **不消耗 Antigravity 生图配额，也不扣 Flow AI 抵用金**（使用用户个人 Google Flow 账号的每日图片配额；切勿传 `--provider gemini`）。
-   - **第 1 步（环境与会话预检）**：
-     - 将用户本地 bin 目录（Windows 为 `$env:USERPROFILE\.local\bin`，Linux/macOS 为 `~/.local/bin`）拼入当前会话 `PATH`，运行 `gflow credits user --json` 确认 `authenticated: true`（查询不扣费）。若本机未安装 `gflow` 或未登录，直接转入下方第 2 条降级协作模式。
-     - 优先复用同一款游戏的 Flow 项目：通过 `gflow project list --json` 查找该游戏已有项目 ID，或用 `gflow project create --title "<project-name>" --json` 新建专用项目（切勿传位置参数；PowerShell 中勿用只读保留变量 `$pid` 接收 ID，改用 `$projId`），后续生图统一带 `--project <project_id>`。
-   - **第 2 步（环境变量与防乱码规范）**：
-     - `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`：放行 Flow 新版 Agent-centric 编辑界面（`nano3` 16:9 走 UI 路径时必需，实测 0 抵用金消耗）。
-     - `GFLOW_CLI_OUTPUT_DIR=<临时工作目录>`：指向当前对话 Artifact 的 `scratch/` 目录，再将 `--out-file` 放在该目录下，避免越界触发 `exit 13`（`SecurityError`）。
-     - Windows PowerShell 5.1 传中文 Prompt 时，务必设置 `$env:PYTHONUTF8 = "1"` 与 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`，并将 Prompt 写入 UTF-8 临时 `.txt` 文件后用 `Get-Content -Raw -Encoding UTF8` 读入变量再传给 `gflow`，彻底防止中文编码乱码。
-     - **Windows PowerShell 5.1 传参防拆解**：当 Prompt 包含多行换行或双引号时，不要直接把 PowerShell 字符串位置参数传给 `gflow.exe`（易触发 Click CLI `Got unexpected extra arguments`），统一改由 Python `subprocess.run([gflow_exe, "image", "i2i", prompt, ...], env=...)` 调用，并设 `GFLOW_CLI_UPDATE_CHECK=0`；Prompt 描述画面时优先正面陈述，避免出现否定式敏感词（如 `NO bomb`）以减少 Flow 编排器异常报错（`rc=9`）。
-     - **局部修补 vs 局部 `i2i` 重绘决策**：
-       - **优先 2× Pillow 精校（0 额度、零画风漂移）**：插画主体准确，仅文字、数值、日期、答案或奖杯等级有误，且位于干净纯色/渐变卡片或横幅内。
-       - **走 `gflow image i2i` 局部重绘**：插画主体画错（如画错强化装备、地标或东西方位）；若其余卡片已完美，可直接把**原成品图本身作为 `--ref`**，指令明确锁定其余卡片与底图不变、仅替换出错卡片的微型场景与文案。
-   - **第 3 步（串行自动出图）**：
-     - **新游戏首张定调图 / 主动换新画风的第 1 张图（无旧风参考，避免污染新风格）**：
-       ```powershell
-       gflow image t2i $prompt --project "<project_id>" --model nano3 --aspect 16:9 --out-file "<scratch>\<name>.jpg" --json
-       ```
-     - **同游戏续图（带本游戏已定调的成品图做风格参考，实测可直接传 `.webp` 或 `.jpg`）**：
-       ```powershell
-       gflow image i2i $prompt --ref "<同游戏同画风定调图>" --project "<project_id>" --model nano3 --aspect 16:9 --out-file "<scratch>\<name>.jpg" --json
-       ```
-     - **严格按 JSON 读取路径**：从 `--json` 返回的 `images[0].local_path` 获取实际落盘文件路径（Flow 返回 JPEG 时 `gflow` 会自动按 `.jpg` 保存，不要硬编码 `.png`）。原生输出为 `2720×1530`（2K 16:9），下载后直接进入第 3 节规范化与验收。
-     - **串行与异常处理**：多张图必须**逐张串行生成**（避免并发多开 Chrome 窗口）。若遇 `exit 47`（`nano3` 2K 当日配额耗尽），可询问用户改用 `--model nano3 --resolution 1k` 或 `--model nano2`（`16:9` 支持无头直连，输出 `1376×768`）；若遇登录失效（`exit 3/8/12`）、WAF 拦截（`exit 10`）或人机验证，立即停止并通知用户，切入下方降级模式（绝不尝试绕过验证）。
-2. **降级渠道：Google Flow 网页端半自动协作**：
-   - 当当前环境无 `gflow`（如云端沙箱）、登录过期、配额受限或用户希望手动在网页端挑选抽卡时启用：
-   - **第 1 步（输出 Prompt）**：在交付阶段文字攻略与交互总检查的同时，为本阶段每张图提供可直接一键复制的 **Google Flow Prompt**（明确标注序号、比例 `16:9`、该游戏定制画风与风格参考图建议）。
-   - **第 2 步（Flow 出图并上传）**：用户在浏览器打开 `flow.google.com`，比例设为 `16:9`、可选挂载同游戏定调图作风格参考，生成后将原图拖入对话上传（支持 PNG/JPG/WebP 及 1K/2K/4K 原图）。
-   - **按需回退**：仅当用户明确要求「这次用内置模型直接生成」时，才改用 Antigravity 内置生图工具（并把同游戏定调图作为风格参考）。
-3. **画幅与拆图原则**：统一使用 `16:9`（最终入库像素 `1344×756`）。按本阶段实际独立区域、迷宫楼层与标注密度灵活拆图（**不限 2 张，通常 1～4 张**，如 `stage<NN>-map<K>.webp` 或 `v<ver>-<NN>-map<K>.webp`），以单图留白舒适、路线清晰、中文字不拥挤为原则，切勿强行把过多区域塞进同一张图。
-4. **风格锁定与文字约束**：
-   - **首张定调图 Prompt** 须写清该游戏专属的「画风基调、底图材质/渐变、边框与角饰、卡片质感、编号徽章样式、箭头风格与文字墨色」，同时显式排除不符气质的杂项元素（例如暖暖手账风中明确排除做旧发黄羊皮纸与航海罗盘）。
-   - **同游戏续图 Prompt** 须明确声明「严格继承参考图的 16:9 `<该游戏专属画风名>` 视觉体系、边框装饰、卡片材质、字色与版式；仅继承画风与版式，绝不复制参考图具体物件、地形与文字内容」。
-   - 每张图的标题、气泡标注、要点清单均在 Prompt 中用引号逐字给出准确简体中文，严格核对与 `stages/<NN>.json` 中专有名词、编号、截止时间完全一致。
-   - **隔离画面描述与文字标签**：避免在紧邻文字牌的位置堆砌形似标题的 4～6 字中文短语，并在 Prompt 末尾明确要求「仅绘制双引号内的文字，切勿将纯画面装饰描述词印成文字」，减少后续 Pillow 擦除成本。
+### 2.1 首选：本机 `gflow-cli` 自动调用 Google Flow（`nano3` `16:9` 2K）
+
+使用用户个人 Flow 每日图片配额，**不耗 Antigravity 配额、0 AI 抵用金**（切勿传 `--provider gemini`）。
+
+1. **环境与项目预检**：
+   - 将本地 bin（Windows `$env:USERPROFILE\.local\bin`，Linux/macOS `~/.local/bin`）拼入 `PATH`，执行 `gflow credits user --json` 确认 `authenticated: true`（不扣费）；未安装或未登录直接走 2.2 降级模式。
+   - 复用同游戏项目：`gflow project list --json` 查找，或 `gflow project create --title "<project-name>" --json` 新建（禁位置参数；PowerShell 禁覆写只读 `$pid`，改用 `$projId`），生图统一带 `--project <project_id>`。
+2. **环境变量与跨平台防坑**：
+   - 必设：`GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1`（走新版 UI 路径保 0 抵用金）、`GFLOW_CLI_OUTPUT_DIR=<当前对话 scratch/>`（`--out-file` 须落在此目录防 `exit 13` `SecurityError`）、`GFLOW_CLI_UPDATE_CHECK=0`。
+   - Windows PowerShell 5.1 传中文/多行/含引号 Prompt 时，设 `$env:PYTHONUTF8 = "1"` 与 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`，**统一改由 Python `subprocess.run([gflow_exe, "image", "i2i", prompt, ...], env=...)`**（或 UTF-8 `.txt` 读入），防止中文乱码与 Click `Got unexpected extra arguments`。
+   - **`rc=9` 分层恢复**：Prompt 优先正面陈述，避免否定敏感词（如 `NO bomb`）。单张偶发 `rc=9` 先按瞬态超时单次重试；若同阶段连撞 `rc=9`，多为中文游戏术语触发内容词面拦截（如幼称/身体部位/打击词组合，例「童子」+「打胸口」），须改写为中性正面战斗表述（如「罗城门迎战茨木」「攻其核心弱点」），必要时把 `--ref` 换为同游另一张无争议成品图再试。
+   - **局部修补 vs `i2i` 重绘**：插画主体正确仅文字/数字/日期/奖杯错 → 走 **2× Pillow 精校**（0 额度、零漂移）；插画主体/装备/方位画错 → 把**原成品图作 `--ref`** 走 `i2i` 局部重绘，声明锁定其余卡片与底图不变、仅重绘出错卡片。
+3. **串行生图命令（严禁并发多开浏览器）**：
+   - **新游戏首张定调图 / 换画风首图（不带旧风 `--ref`）**：
+     ```powershell
+     gflow image t2i $prompt --project "<project_id>" --model nano3 --aspect 16:9 --out-file "<scratch>\<name>.jpg" --json
+     ```
+   - **同游戏续图（带同游已定调成品 `.webp`/`.jpg` 作 `--ref`）**：
+     ```powershell
+     gflow image i2i $prompt --ref "<同游戏成品图>" --project "<project_id>" --model nano3 --aspect 16:9 --out-file "<scratch>\<name>.jpg" --json
+     ```
+   - 从输出 JSON 的 `images[0].local_path` 读实际路径（勿硬编码 `.png`），原生为 `2720×1530`。
+   - **异常边界**：`exit 47`（`nano3` 2K 配额用尽）询问改 `--resolution 1k` 或 `--model nano2`（`1376×768` 无头直连）；`exit 3/8/12`（登录失效）、`exit 10`（WAF）或人机验证立即停止并通知用户切 2.2 降级（绝不绕过）。
+
+### 2.2 降级渠道与构图约束
+
+- **降级（无 `gflow` / 鉴权或风控中断 / 手动挑图）**：输出带序号、`16:9`、画风与参考图建议的中文 Flow Prompt 卡片，由用户在 `flow.google.com` 生成后拖入对话完成规范化与压图。**仅用户明确指定时**才调用内置生图工具。
+- **拆图与 Prompt 铁律**：单阶段按独立区域/楼层灵活拆 `1–4` 张（`stage<NN>-map<K>.webp` / `v<ver>-<NN>-map<K>.webp`）。首图写清材质/边框/徽章/墨色并排除冲突元素；续图声明“仅继承参考图画风与版式，绝不复制地形、物件与文字”；全部中文标签用双引号逐字对齐 `stages/<NN>.json`，末尾附「仅绘制双引号内的文字，切勿将纯画面装饰描述词印成文字」。
 
 ---
 
 ## 3. 中文逐字核验与 Pillow 局部精校
 
-AI 图像生成的小号中文字（约 12–16px）常见笔画粘连或错字；实践证明为了改几个小字反复重抽整图既浪费额度又容易跑偏布局。推荐采用以下确定性精校流程：
-
-1. **规范化与局部 2x 放大巡检**：先将 `gflow` 落盘或用户上传的原始高分辨率源图（如 `nano3` 2K `2720×1530`）按 `16:9` 高质量 `Image.LANCZOS` 缩放（若长宽比轻微偏差则居中无变形微裁）至目标画幅 **`1344×756`**；随后使用 Python `Pillow`（若环境无全局 `python3`/Pillow，在已安装 `uv` 的机器上直接用 `uv run --python 3.13 --with pillow python ...` 执行）对所有标题横幅、卡片标注框、底部要点清单框裁切 2 倍放大并叠加像素坐标网格，保存至临时目录后逐字目视检查。若 2K 原图已零错字零粘连，直接跳过覆写进入第 4 节导出 WebP。
-2. **仅在存在错字/粘连时局部覆写（适配亮底与深底多种画风）**：
-   - **避免 WebP 代际劣化（二轮微调必先回滚基线图）**：始终基于原始未二次有损压缩源图（`gflow` 输出的 2K 原图、用户上传原图或 Git 历史中的原始 `.png`/`.jpg`）进行精修后一次性导出 WebP；若对已入库的 `.webp` 复检发现边距或文案需二轮微调，执行脚本前必须先 `git checkout HEAD -- <file>`（或从 `scratch/` 原始未压缩底图重载）恢复干净基线后再单次跑完导出，严禁对已重压过的 `.webp` 连续多代覆盖写入。
-   - **自适应底色修补**：
-     - **纯色/浅纹理卡片框内**（羊皮纸框、奶油手账卡、深色 HUD 面板）：采样框内干净背景像素的中位数 RGB（避免混入文字笔画与描边），按画风叠加微弱纸纹（纸质/手账风 `sigma ≈ 1.2–1.8`；干净扁平数字 HUD 风 `sigma ≈ 0`）并做 1px 软边贴回；覆写多行清单框时下边界 `y1` 须比旧文本末行字脚多留 **5–8px**，彻底盖净残影。
-     - **柔和渐变底上**：对文本框上下干净边缘做纵向线性插值；若文本紧贴上方圆角徽章/边框，顶边采样像素亮度明显偏离底边（RGB 三通道和差 `> 25`）时自动回退采用底边干净色，防止拖入阴影。
-     - **深色双向渐变横幅（防纯色补丁接缝）**：当深色顶栏/副标题条同时存在左右渐变与上下明暗变化时，严禁填充单一中位数纯色；须采样文本框上下各 5px 干净像素带的**逐列中位数**，先沿水平方向做约 21px 盒式平滑去噪，再逐列做纵向线性插值填满目标矩形，可完全隐形还原底色渐变。
-     - **斜切角卡片边框保护与精确测边**：对斜切边框卡片（如 P3R 卡片）批量精修文字前，先用脚本扫描目标行 `y` 处从白底向右遇到的首个边框像素 `x_border`，将擦除右界精确锁定为 `x_border - 4`、文字 `max_width` 与 `cx` 同步留足安全余量（约 6–14px）——既彻底盖净原长行末尾标点与旧字（避免右缘漏出残字），又绝不擦伤斜边描线。
-     - **倾斜便签/旋转文本框拟合**：遇到倾斜贴纸或旋转手账卡片时，先对原图该区域标题暗像素执行 `np.polyfit(xs, ys, 1)` 拟合斜率并反算精确倾角 `angle_deg = -degrees(atan(slope))`，在独立透明 RGBA 图层上统一渲染标题与正文后，以 `Image.Resampling.BICUBIC` 旋转贴回，确保新文字与卡片边框亚像素级平行。
-   - **自适应字色与抗锯齿**：
-     - 字体优先使用简体中文粗黑体——Windows 本机用 `C:\Windows\Fonts\SourceHanSansCN-Bold.otf`（回退 `NotoSansSC-VF.ttf` / `msyhbd.ttc`），Linux 沙箱用 `NotoSansCJK-Bold.ttc`（TTC `index=2` 为 `Noto Sans CJK SC`）。
-     - **字色按同卡片既有干净笔画采样对齐**（不再写死羊皮纸深棕）：如羊皮纸水彩取暖深棕 `#342212`、暖暖欧式手账取深莓紫 `#3D2442` 或深玫瑰褐 `#4B2E39`、深色赛博风取高对比浅白/冰蓝 `#F2F6FF`。
-     - 在 **2 倍分辨率 RGBA 图层**绘制后用 `Image.LANCZOS` 下采样合成，获得丝滑印刷级字形。
-3. **覆写后 2x 局部与整图双复检**：必须先查看覆写区域的 2 倍放大裁切图，再查看完整成品图，确认无文字贴边裁切、无底边旧字残影、无接缝色差。
+1. **规范化与 2× 放大巡检**：将 `2720×1530` 原图经 `Image.LANCZOS`（长宽比微偏则居中微裁）缩放至 **`1344×756`**；用 `uv run --python 3.13 --with pillow python` 对所有横幅、卡片、底部清单框做 **2× 放大 + 像素坐标网格**目视逐字核对；零错字零粘连则直接导出 WebP。
+2. **局部覆写规则（仅存在错字/粘连时执行）**：
+   - **防 WebP 代际劣化**：必须从原始未压缩源图（`gflow` 2K 原图 / 用户原图）修补后一次性导出；对已入库 `.webp` 做二轮微调前，必先 `git checkout HEAD -- <file>`（或重载 `scratch/` 原图）恢复基线，严禁多代叠加有损覆写。
+   - **5 类底色自适应修补**：
+     - **纯色/浅纹卡片框**：采样框内干净像素中位数 RGB，按画风叠微弱纸纹（纸质/手账 `sigma ≈ 1.2–1.8`；扁平 HUD `sigma = 0`）+ 1px 软边贴回；多行清单框下界 `y1` 须比末行字脚多留 **5–8px** 盖净残影。
+     - **柔和单向渐变底**：对文本框上下干净边做纵向线性插值；若顶边紧贴徽章/边框致 RGB 三通道和差 `> 25`，自动回退取底边干净色。
+     - **深色双向渐变横幅**：禁填纯色块；采样上下各 `5px` 干净带的**逐列中位数** → 水平 `21px` 盒式平滑去噪 → 逐列纵向线性插值，无痕还原双向渐变。
+     - **斜切角卡片边框保护**：先扫描目标行 `y` 从白底向右首个边框像素 `x_border`，将擦除右界锁定为 `x_border - 4`、文字 `max_width`/`cx` 留足 `6–14px` 余量，兼顾清净旧字与不伤斜边。
+     - **倾斜便签/旋转框**：对原图标题暗像素做 `np.polyfit(xs, ys, 1)` 反算倾角 `angle_deg = -degrees(atan(slope))`，在独立透明 RGBA 图层渲染后经 `Image.Resampling.BICUBIC` 旋转贴回。
+   - **字体与抗锯齿**：优先粗黑体——Windows `C:\Windows\Fonts\SourceHanSansCN-Bold.otf`（回退 `NotoSansSC-VF.ttf` / `msyhbd.ttc`），Linux `NotoSansCJK-Bold.ttc`（`index=2` 为 SC）；字色从同卡片干净笔画采样对齐；在 **2× RGBA 图层**绘制后 `Image.LANCZOS` 下采样合成。
+3. **双复检**：覆写后必须同时目视检查 **2× 局部裁切图 + 完整成品图**，确认无贴边裁切、残影或接缝色差。
 
 ---
 
-## 4. 导出 WebP 与上线前验收
+## 4. 导出 WebP 与测试联动
 
-1. **统一导出 WebP**：将验收通过的成品保存至 `content/games/<game-slug>/assets/`，参数固定为：
-   - `format="WEBP", quality=86, method=6`（1344×756 下通常约 180–260 KB，相对高画质 JPEG 节省 55%–73% 体积且 2x 放大文字边缘无肉眼劣化）。
-2. **清理与同步引用**：
-   - 删除被替换的旧 `.svg` / `.jpg` 文件。
-   - 同步更新 `content/games/<game-slug>/stages/<NN>.json` 中的 `mapsHeading` 与 `maps` 数组文案，使其与该游戏实际画风相符（如水彩路线图用「配套手绘水彩路线图」，暖暖手账风用「配套梦幻手账概览图」）。
-   - 若涉及 `tests/test_server.py` 中的资产文件名断言，同步更新。
-   - 无需手动拼 `?v=` 查询参数：后端 `server/app.py` 的 `FileFingerprintCache` 会自动计算内容哈希、下发 `private, max-age=31536000, immutable` 强缓存与 `ETag`/`304`。
+- 统一保存至 `content/games/<slug>/assets/`，参数固定 `format="WEBP", quality=86, method=6`（`1344×756` 约 180–260 KB）。
+- 删除被替换的旧 `.svg`/`.jpg`；同步 `stages/<NN>.json` 的 `mapsHeading`/`maps` 文案及 `tests/test_server.py` 资产断言。
+- 无需手拼 `?v=`：`server/app.py` 的 `FileFingerprintCache` 自动计算内容哈希并下发 `private, max-age=31536000, immutable` 与 `ETag`/`304`。
 
 ---
 
-## 5. 首页专属无字封面图（`assets/cover.webp`）与卡片主题色规范
+## 5. 首页无字封面（`cover.webp`）与动态视频
 
-首次在「Patrick 的冒险手札」新增一款游戏时，除首阶段/首专题的路线图外，默认**同步自动生成 1 张首页书架卡片专属封面图**，与站内攻略路线图同源画风但保持纯净无字，确保首页画册整体高级、无文字杂乱感：
-
-1. **何时触发**：首次创建 `content/games/<game-slug>/` 时自动触发，与该游戏首篇攻略的路线图在同一个 Flow 项目下**逐张串行**生成（同款游戏后续续写新阶段或小版本迭代时无需重画封面，除非大版本主动焕新）。
-2. **出图方式与防污染原则**：
-   - **一律使用 `gflow image t2i --model nano3 --aspect 16:9` 纯文生图**（或降级提供纯文生图 Prompt），**切勿把带标题横幅、编号圆标与边框的攻略路线图传给 `--ref`**，否则容易把地图边框、罗盘或乱码文字带进封面。
-   - **纯无字全出血构图**：Prompt 优先用简洁明确的英文美术指令，聚焦该游戏最具代表性的地标风光与标志性器物（不出现版权 Logo），并在末尾显式声明 `Pure full-bleed scenic painting with no borders, no frames, no UI elements, no watermarks, no text, no letters, and no numbers anywhere.`
-   - **四角留白意识**：首页卡片会在封面四角自动叠加磨砂角标（左上角版本/模式、右上角平台、左下角日期或路线图数、右下角百分比），因此核心视觉主体尽量落在画面中下部偏中或黄金分割位，四角保持柔和景深/天空/林影即可。
-3. **规格与入库配置**：
-   - 经目视确认零文字杂点后，与路线图保持完全一致的导出规格：居中无变形缩放至 **`1344×756` WebP（`quality=86, method=6`）**，保存为 `content/games/<game-slug>/assets/cover.webp`。
-   - 在 `content/games/<game-slug>/game.json` 中写入：
-     ```json
-     "cover": "cover.webp",
-     "theme": "emerald"
-     ```
-   - `theme` 直接从 `web/styles.css` 预置的 **6 套亮/暗双模式自适应卡片色系**中按题材择一填写（无需修改 CSS）：
-     | `theme` 值 | 色调 | 适用题材示例 |
-     | --- | --- | --- |
-     | `emerald` | 森林翡翠绿 | 经典奇幻冒险、自然探索、田园物语（默认单机流程色） |
-     | `rose` | 莓果玫瑰粉 | 童话换装、欧式梦幻、浪漫轻奇幻（默认长线版本色） |
-     | `cobalt` | 蔚蓝 / 冰青 | 科幻、赛博朋克、都市机能、海洋/星际探索 |
-     | `amber` | 琥珀暖金 | JRPG、沙漠古迹、蒸汽朋克、复古羊皮纸史诗 |
-     | `crimson` | 朱砂赤红 | 国风武侠、仙侠、和风、动作/魂系硬核 |
-     | `violet` | 暮紫幽兰 | 哥特暗黑、神秘学、奇幻地城、异世界幻想 |
-4. **自动兜底与测试联动**：
-   - 若某款草稿游戏暂未生成 `cover.webp`，首页前端会自动回退借用该游戏首篇已上线攻略的第 1 张路线图作为临时封面，无图时回退为对应 `theme` 渐变底色。
-   - 正式配置 `"cover": "cover.webp"` 后，`tests/check_content.py` 会自动校验文件存在，`server/app.py` 会自动注入内容哈希 `?v=<hash>` 并启用 `private, max-age=31536000, immutable` 缓存；同时须在 `tests/test_server.py` 补齐该游戏 `cover.webp` 的加载与 `304` 断言。
-   - **配套无缝循环动态封面（`assets/cover.mp4`）**：完成 `cover.webp` 后，默认运行 `uv run --python 3.13 --with pillow python tools/generate_cover_video.py <game-slug> --prompt "..."`（使用 `gflow video i2v --model veo-lite --aspect 16:9` 首尾同帧，约耗 `5` 点每日免费 Flow 额度），并在 `game.json` 写入 `"coverVideo": "cover.mp4"`（桌面端悬停播放、移动端省流量保持静态图）。
-   - **可选动态巡礼与毕业短片**：难点迷宫可在 `stages/<NN>.json` 的 `maps[]` 项内附 `"video": "stageXX-mapY.mp4"`（前端自动显示「▶ 动态巡礼」切换胶囊）；完结章可附 `"celebrationVideo": {"file": "...", "poster": "...", "title": "...", "badge": "...", "caption": "..."}`；站外攻略短视频分镜与 SRT 字幕可随时用 `tools/make_short_script.py <game-slug> <stage-id> --out-dir <dir>` 一键导出。
+1. **无字封面（首增游戏必做）**：
+   - 在同游戏 Flow 项目下**串行**执行纯文生图 `gflow image t2i --model nano3 --aspect 16:9`（**严禁传带字/带框的路线图作 `--ref`**）。
+   - Prompt 用简洁英文聚焦代表性地标/器物（无版权 Logo），四角保持景深/天空留白以承接首页四角磨砂角标，末尾附：
+     `Pure full-bleed scenic painting with no borders, no frames, no UI elements, no watermarks, no text, no letters, and no numbers anywhere.`
+   - 目视零杂字后导出 **`1344×756` WebP（`quality=86, method=6`）**至 `assets/cover.webp`，在 `game.json` 写入 `"cover": "cover.webp"` 与第 1 节对应 `"theme"`，并补 `tests/test_server.py` 的加载与 `304` 断言（草稿暂缺封面时前端回退首篇路线图，无图则用 `theme` 渐变兜底）。
+2. **无缝循环动态封面（默认标配）**：
+   - 运行 `uv run --python 3.13 --with pillow python tools/generate_cover_video.py <game-slug> --prompt "..."`（`gflow video i2v --model veo-lite --aspect 16:9` 首尾同帧，约耗 `5` 点每日免费 Flow 额度），在 `game.json` 写入 `"coverVideo": "cover.mp4"`（桌面悬停播放、移动端省流量保持静态）。
+3. **可选动态巡礼与站外短视频**：
+   - 难点迷宫可在 `stages/<NN>.json` 的 `maps[]` 加 `"video": "stageXX-mapY.mp4"`；完结章可配 `"celebrationVideo": {"file", "poster", "title", "badge", "caption"}`。
+   - 站外短视频分镜与 SRT 字幕可用 `tools/make_short_script.py <game-slug> <stage-id> --out-dir <dir>` 一键导出。
