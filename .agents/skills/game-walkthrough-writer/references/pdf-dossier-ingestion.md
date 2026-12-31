@@ -44,7 +44,7 @@
    - 在持久化共享容器（`#stage-article`）渲染不同视图时，委托事件句柄存入 `container._dosClickHandler` 并在重渲染前先移除、离开专题时显式 `unbind(container)`，避免监听器堆叠；
    - `openStage()` 与 `openDossier()` 在每次 `await` 后均须校验当前路由状态，防止慢请求覆盖已切换的目标视图；非法子专题 hash 统一归一化回退首专题；
    - 暗色多主题下 `--primary-fg` 为深色墨字，渐变印章须向浅色提亮（`color-mix(in srgb, var(--primary) 90%, #fff)`），选中胶囊内的次级角标在暗色下改用 `rgba(0, 0, 0, 0.16)` 保对比度；
-   - **多游戏泛化防串词与跨游戏隔离**：扩展 `dossier.js` 接入新游戏时，将奖杯分类、社群卡片类型标签、搜索 placeholder 与空态提示均改为由 `dossier.json` 驱动（或按 `systems.kind` 兜底），严禁残留前作专名（如把 P5R 的「殿堂/五维/东京」带进 P3R）；`render` 时写入 `container.dataset.dosGame = game.id`、`unbind` 删除并在 `syncProgress` 校验匹配防跨游戏串态；多主题亮色小号徽章须量化核验对比度达到 WCAG AA（`>= 4.5:1`），双栏与移动端长胶囊容器须允许 `flex-wrap: wrap` 与 `white-space: normal`。
+   - **多游戏泛化防串词、主题警告色与跨游戏隔离**：扩展 `dossier.js` 接入新游戏时，将奖杯分类、卡片标签、搜索 placeholder 与空态提示均改为由 `dossier.json` 驱动（或按 `systems.kind` 兜底），严禁残留前作专名；`render` 时写入 `container.dataset.dosGame = game.id`、`unbind` 删除并在 `syncProgress` 校验匹配防跨游戏串态；若新游戏使用 `cobalt` 等改写 `--gold` 为天蓝色的主题，新增警告类胶囊（如 `.dos-warn-tag`）严禁裸用 `var(--gold-soft)`/`var(--gold)`，须走 `var(--p3r-warn-soft, var(--gold-soft))` 配亮色压深墨字（如 `#85590c`）与暗色 `var(--p3r-warn, var(--gold))` 以同时保证警告语义与 WCAG AA（`>= 4.5:1`）；新增承载长 `.dos-mini-pill` 的容器（如 `.dos-level-meta`/`.dos-shop-top`）须显式覆盖 `white-space: normal` 防窄屏横向溢出；「仅看未完成」筛选若条目同时挂有主 `checkId` 与副 `warpCheckId` 等联动项，须全部勾选后才视为完成。
 
 ---
 
@@ -66,6 +66,7 @@
    - **跨文件口径统一**：核查阶段正文、阶段清单文案、配图 `caption`、尾章总结与 `dossier.json` 之间零自相矛盾。
 2. **双向判伪（严禁盲从纸媒反改）**：
    - 攻略书自身常夹带**原版遗留技能表、错印截止日、繁简混印或排版笔误**；凡杂志与站内冲突，必须结合目标版本实机资料（简中/日版权威 wiki、实机截图）二次裁定，明确列出「站内实锤错（必修）」与「纸媒误印（不跟改）」。
+   - **严防“无冲突单源细节”盲抄**：当站内旧文原本为空白、杂志独有细粒度「左N/右N」「顺/逆时针」等对称坐标（如震动手掌墙、机关砖序）时，不会触发双向冲突告警但纸媒极易印反左右。此类点位未经多源实机双证不得写死；若游戏内自带触觉震动、音效或无障碍视觉提示，须优先写明实机交互判定法并将单源纸媒坐标标为参考；一旦实机发现 1 处左右印反，须立即全局检索同作其余同类点位统一排雷。
 3. **顺手补齐详度**：
    - 若发现中后期阶段正文偏简略，直接将核验过的密码、机关步序、Boss 全波次弱点表、关键借书/网购/发榜领奖/暂封期提醒同步写入对应阶段，保证全作详度前后一致，同时严格保留全部既有 `checklist[].id` 不变。
 4. **既有配图必审与跨子代理分歧二次仲裁**：
@@ -77,7 +78,7 @@
 ## 五、交付前五项必跑校验
 
 1. `node --check web/app.js`、`web/ai.js`、`web/dossier.js`、`web/sw.js`；
-2. `uv run --python 3.13 python tests/check_content.py`（须覆盖 `floorMaps`、`socialLinks`、`linkedEpisodes[].stage`、`calendarMonths`、`quizzes`、`trophies`、`trophySummary` 计数一致与 `media/` 文件存在性）；
+2. `uv run --python 3.13 python tests/check_content.py`（须覆盖前端实际消费的全部 `dossier.json` 引用字段——包括 `floorMaps`、`hubMaps`、`levels[].checkId/warpCheckId/stage`、`systems.bosses[].stage`、`trophies[].checkId/stage`、`trophySummary` 计数一致与 `media/` 文件存在性，避免新增前端消费字段漏加校验）；
 3. `uv run --python 3.13 python tests/test_server.py`（补充未登录 `303`/`401`、非法 `?v=` 降级 `private, no-cache`、304、目录穿越 `404`、`/api/bootstrap` `dossierInfo` 以及新游戏阶段 `floorMaps` 哈希与 `media/` 实机图缓存断言）；
 4. Node 实跑 `web/app.js` 的 `renderMarkdown` 渲染全站全部阶段（零未替换 `[[check:...]]`、零转义 HTML、零畸形表格，表格内勿写原始 `<br>`），并实跑 `GuideDossier` 多游戏全专题渲染校验（包含零前作硬编码串词、零监听器泄漏、跨游戏 `syncProgress` 不串态断言）；
 5. 对照 `git show HEAD:...` 脚本证明全站 `checklist[].id`、`metric`、`metricValue` 与分组标题括号计数（`（N 项）`）100% 零漂移。
