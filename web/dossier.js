@@ -10,11 +10,13 @@
     trophies: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
     galaxies: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>',
     hub: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>',
+    collectibles: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+    armory: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
     book: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
   };
 
-  const VALID_SECTIONS = ['systems', 'coop', 'calendar', 'characters', 'trophies', 'galaxies', 'hub'];
+  const VALID_SECTIONS = ['systems', 'coop', 'calendar', 'characters', 'trophies', 'galaxies', 'hub', 'collectibles', 'armory'];
   const VALID_GRADES = new Set(['platinum', 'gold', 'silver', 'bronze']);
 
   function defaultEscapeHtml(s) {
@@ -68,6 +70,17 @@
     abGalaxy: 'all',
     abLevelFilter: 'all',
     abLevelSearch: '',
+    // DQ7R state
+    dqVocTier: 'all',
+    dqVocSearch: '',
+    dqBossGroup: 'all',
+    dqBossSearch: '',
+    dqTabEra: 'all',
+    dqTabSearch: '',
+    dqMedalFilter: 'all',
+    dqMedalSearch: '',
+    dqArmCat: 'all',
+    dqArmSearch: '',
   };
 
   function esc(s) {
@@ -99,6 +112,16 @@
       ui.abGalaxy = 'all';
       ui.abLevelFilter = 'all';
       ui.abLevelSearch = '';
+      ui.dqVocTier = 'all';
+      ui.dqVocSearch = '';
+      ui.dqBossGroup = 'all';
+      ui.dqBossSearch = '';
+      ui.dqTabEra = 'all';
+      ui.dqTabSearch = '';
+      ui.dqMedalFilter = 'all';
+      ui.dqMedalSearch = '';
+      ui.dqArmCat = 'all';
+      ui.dqArmSearch = '';
     }
   }
 
@@ -116,6 +139,26 @@
 
   function renderHeroPillsHtml(game, dossier) {
     const checked = (game && game.checked) || {};
+    if (dossier && dossier.systems && dossier.systems.kind === 'dq7r') {
+      const all = (game && game.allChecklist) || [];
+      let tabDone = 0;
+      let medDone = 0;
+      let heartDone = 0;
+      all.forEach((it) => {
+        if (!it || !it.id || !checked[it.id]) return;
+        const val = Number(it.metricValue || 1);
+        if (it.metric === 'tablets') tabDone += val;
+        else if (it.metric === 'medals') medDone += val;
+        else if (it.metric === 'hearts') heartDone += val;
+      });
+      const trophiesTotal = (dossier.trophies || []).length;
+      return `
+        <span class="dos-stat-pill is-accent"><strong>${tabDone}/71</strong><span>神秘石板</span></span>
+        <span class="dos-stat-pill"><strong>${medDone}/100</strong><span>小徽章</span></span>
+        <span class="dos-stat-pill"><strong>${heartDone}/41</strong><span>怪物之心</span></span>
+        <span class="dos-stat-pill"><strong>${trophiesTotal}</strong><span>全白金奖杯</span></span>
+      `;
+    }
     if (dossier && dossier.systems && dossier.systems.kind === 'astro-bot') {
       const all = (game && game.allChecklist) || [];
       let botsDone = 0;
@@ -749,10 +792,478 @@
     `;
   }
 
+  /* ==================== DQ7R SYSTEMS, COLLECTIBLES & ARMORY ==================== */
+  function renderDq7rVocationsHtml(dossier) {
+    const sys = dossier.systems || {};
+    const q = ui.dqVocSearch.trim().toLowerCase();
+    const list = (sys.vocations || []).filter((v) => {
+      if (ui.dqVocTier !== 'all' && v.tier !== ui.dqVocTier) return false;
+      if (q) {
+        const hay = `${v.name} ${v.tierLabel || ''} ${v.unlock || ''} ${v.burst || ''} ${v.effect || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到对应职业或潜能爆发，试试清空关键词或切换阶位。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>职业名称</th><th>阶位</th><th>转职解锁条件</th><th>潜能爆发</th><th>潜能效果</th></tr></thead>
+          <tbody>
+            ${list.map((v) => `
+              <tr class="${v.tier === 'ultimate' ? 'is-star' : ''}">
+                <td><strong>${esc(v.name)}</strong></td>
+                <td><span class="dos-mini-pill">${esc(v.tierLabel || v.tier)}</span></td>
+                <td class="dos-muted-cell">${esc(v.unlock || '初始解锁')}</td>
+                <td class="dos-choice-cell"><strong>${esc(v.burst)}</strong></td>
+                <td>${esc(v.effect)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderDq7rBossesHtml(dossier) {
+    const sys = dossier.systems || {};
+    const q = ui.dqBossSearch.trim().toLowerCase();
+    const list = (sys.bosses || []).filter((b) => {
+      if (ui.dqBossGroup !== 'all' && b.group !== ui.dqBossGroup) return false;
+      if (q) {
+        const hay = `${b.name} ${b.loc || ''} ${b.weak || ''} ${b.reward || ''} ${b.tip || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到 Boss 或强敌记录。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table">
+          <thead><tr><th>出场章节 / 地点</th><th>首领 / 强敌</th><th>弱点与推荐技能</th><th>核心威胁与机制对策</th></tr></thead>
+          <tbody>
+            ${list.map((b) => `
+              <tr class="${b.star ? 'is-star' : ''}">
+                <td>
+                  <strong>${esc(b.loc || '')}</strong>
+                  ${b.stage ? `<div style="margin-top:4px;"><button type="button" class="mini-btn" data-dos-jump-stage="${esc(b.stage)}">阶段 ${esc(b.stage)} →</button></div>` : ''}
+                </td>
+                <td><strong>${esc(b.name)}</strong>${b.reward ? `<div class="dos-muted-cell">${esc(b.reward)}</div>` : ''}</td>
+                <td class="dos-choice-cell">${esc(b.weak || '无明显单一弱点')}</td>
+                <td>${esc(b.tip || '')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderDq7rSystemsSection(dossier) {
+    const sys = dossier.systems || {};
+    const tiers = [
+      { id: 'all', label: `全部 (${(sys.vocations || []).length})` },
+      { id: 'starter', label: '6 初始职业' },
+      { id: 'basic', label: '10 基本职业' },
+      { id: 'advanced', label: '7 高阶职业' },
+      { id: 'ultimate', label: '3 终极职业' },
+    ];
+    const bossGroups = [
+      { id: 'all', label: `全部 (${(sys.bosses || []).length})` },
+      { id: 'story', label: '主线关键 Boss' },
+      { id: 'field', label: '强力怪物（怪物之心）' },
+      { id: 'postgame', label: '通关后神/四精灵/修罗之道' },
+    ];
+    const builds = sys.partyBuilds || [];
+    const lucky = sys.luckyPanel || {};
+    const errata = sys.errata || [];
+    const grind = sys.grindTips || [];
+    return `
+      <div class="dos-anchor-strip">
+        <span class="stage-toc-label">专题速跳</span>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-dq-voc">26 职业与潜能爆发</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-dq-builds">5 主力毕业兼职与刷级</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-dq-lucky">好运对对碰 14 限定</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-dq-boss">全核心 Boss 与修罗之道</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-dq-errata">UCG 纸媒勘误清单</button>
+      </div>
+
+      <section id="dos-dq-voc" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全 26 职业潜能爆发 & 7 高阶 / 3 终极职业转职解锁总表</h2>
+          <span class="dos-chip">双职兼职 · 删除怪物职业</span>
+        </div>
+        <p class="dos-tip-line">${esc(sys.vocationsNote || '')}</p>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-dq-voc-search" type="search" class="lib-input" value="${esc(ui.dqVocSearch)}" placeholder="搜职业名、潜能爆发名或效果（如：分身、魔力暴走、神之手、勇者）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${tiers.map((t) => `<button type="button" class="filter-pill${ui.dqVocTier === t.id ? ' active' : ''}" data-dq-voc-tier="${esc(t.id)}">${esc(t.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-dq-voc-results">${renderDq7rVocationsHtml(dossier)}</div>
+      </section>
+
+      <section id="dos-dq-builds" class="dos-card">
+        <div class="dos-card-head">
+          <h2>5 位主力队友终盘双职兼职推荐 & 高效刷级/刷熟练指南</h2>
+          <span class="dos-chip">基法离队种子全额返还</span>
+        </div>
+        <div class="dos-shop-grid">
+          ${builds.map((b) => `
+            <article class="dos-shop-card">
+              <div class="dos-shop-top">
+                <strong>${esc(b.name)}</strong>
+                <span class="dos-mini-pill">${esc(b.combo)}</span>
+              </div>
+              ${b.alt ? `<div class="dos-level-en" style="margin-bottom:4px;">次选：${esc(b.alt)}</div>` : ''}
+              <p>${esc(b.desc)}</p>
+            </article>
+          `).join('')}
+        </div>
+        ${grind.length ? `
+          <div class="dos-ngplus-box" style="margin-top:16px;">
+            <h3>难度自定义、刷级圣地与载具探索机制</h3>
+            <ul>${grind.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+      </section>
+
+      <section id="dos-dq-lucky" class="dos-card">
+        <div class="dos-card-head">
+          <h2>驿站井底「好运对对碰」14 件限定装备 & 升星止损策略</h2>
+          <span class="dos-chip">每日 3 轮 · 睡宿刷新</span>
+        </div>
+        <p class="dos-tip-line">${esc(lucky.summary || '')}</p>
+        <div class="dos-table-wrap">
+          <table class="dos-table dos-table-tight">
+            <thead><tr><th>装备类型</th><th>普通（2星等）</th><th>4 星直出限定</th><th>第 4 轮宝箱限定</th></tr></thead>
+            <tbody>
+              ${(lucky.rows || []).map((r) => `
+                <tr>
+                  <td><strong>${esc(r.slot)}</strong></td>
+                  <td>${esc(r.star2 || '—')}</td>
+                  <td class="dos-choice-cell">${esc(r.star4 || '—')}</td>
+                  <td><strong>${esc(r.chest || '—')}</strong></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        ${(lucky.tips || []).length ? `
+          <div class="dos-ngplus-box" style="margin-top:14px;">
+            <h3>升星策略与金属史莱姆牌法则</h3>
+            <ul>${lucky.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+      </section>
+
+      <section id="dos-dq-boss" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全作核心 Boss、野外强敌 & 斗技场「修罗之道」破法总表</h2>
+          <span class="dos-chip">含四形态魔王 · 神 · 四精灵 · 修罗四关</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-dq-boss-search" type="search" class="lib-input" value="${esc(ui.dqBossSearch)}" placeholder="搜 Boss/强敌名、地点或弱点（如：火焰巨人、塞特、欧尔格、修罗、尼福拉姆）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${bossGroups.map((g) => `<button type="button" class="filter-pill${ui.dqBossGroup === g.id ? ' active' : ''}" data-dq-boss-group="${esc(g.id)}">${esc(g.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-dq-boss-results">${renderDq7rBossesHtml(dossier)}</div>
+      </section>
+
+      ${errata.length ? `
+        <section id="dos-dq-errata" class="dos-card">
+          <div class="dos-card-head">
+            <h2>UCG 2026 春季攻略专辑 · 实机交叉核验勘误录</h2>
+            <span class="dos-chip">已全部修正入站 · 共 ${errata.length} 项</span>
+          </div>
+          <div class="dos-table-wrap">
+            <table class="dos-table dos-table-tight">
+              <thead><tr><th>位置</th><th>纸媒原印问题</th><th>实机核验修正结论</th></tr></thead>
+              <tbody>
+                ${errata.map((e) => `
+                  <tr>
+                    <td><strong>${esc(e.where)}</strong></td>
+                    <td class="dos-muted-cell">${esc(e.issue)}</td>
+                    <td class="dos-choice-cell">${esc(e.fix)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ` : ''}
+    `;
+  }
+
+  function renderDq7rTabletsHtml(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const q = ui.dqTabSearch.trim().toLowerCase();
+    const list = (dossier.tablets || []).filter((t) => {
+      const done = !!(t.checkId && checked[t.checkId]);
+      if (ui.dqTabEra === 'pending' && done) return false;
+      if ((ui.dqTabEra === '过去' || ui.dqTabEra === '现代') && t.era !== ui.dqTabEra) return false;
+      if (['黄', '红', '绿', '蓝', '灰', '深蓝', '黑', '银', '金'].includes(ui.dqTabEra) && t.color !== ui.dqTabEra) return false;
+      if (q) {
+        const hay = `${t.no} ${t.era} ${t.color || ''} ${t.loc} ${t.how} ${t.stage || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到神奇石板记录。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>战历序号</th><th>时代</th><th>色系</th><th>地点与获取方法</th><th>进度与跳转</th></tr></thead>
+          <tbody>
+            ${list.map((t) => {
+              const done = !!(t.checkId && checked[t.checkId]);
+              return `
+                <tr class="${done ? 'is-star' : ''}">
+                  <td><strong>#${esc(t.no)}</strong></td>
+                  <td><span class="dos-mini-pill">${esc(t.era)}</span></td>
+                  <td><span class="dos-elem-tag">${esc(t.color || '石板')}</span></td>
+                  <td><strong>${esc(t.loc)}</strong> — ${esc(t.how)}</td>
+                  <td>
+                    ${done ? '<span class="dos-status-pill is-max">✓ 已收</span> ' : ''}
+                    ${t.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(t.stage)}">阶段 ${esc(t.stage)} →</button>` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderDq7rMedalsHtml(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const q = ui.dqMedalSearch.trim().toLowerCase();
+    const list = (dossier.medals || []).filter((m) => {
+      const done = !!(m.checkId && checked[m.checkId]);
+      if (ui.dqMedalFilter === 'pending' && done) return false;
+      if (ui.dqMedalFilter === 'key' && !m.keyReq) return false;
+      if ((ui.dqMedalFilter === '过去' || ui.dqMedalFilter === '现代') && m.era !== ui.dqMedalFilter) return false;
+      if (q) {
+        const hay = `${m.no} ${m.flowNo || ''} ${m.era} ${m.loc} ${m.how} ${m.keyReq || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到小徽章记录。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>笔记序号</th><th>流程序</th><th>时代</th><th>地点与精确拿法</th><th>进度与跳转</th></tr></thead>
+          <tbody>
+            ${list.map((m) => {
+              const done = !!(m.checkId && checked[m.checkId]);
+              return `
+                <tr class="${done ? 'is-star' : ''}">
+                  <td><strong>#${esc(m.no)}</strong></td>
+                  <td class="dos-muted-cell">${esc(m.flowNo || '')}</td>
+                  <td><span class="dos-mini-pill">${esc(m.era)}</span></td>
+                  <td><strong>${esc(m.loc)}</strong> — ${esc(m.how)}${m.keyReq ? ` <span class="dos-warn-tag">需${esc(m.keyReq)}</span>` : ''}</td>
+                  <td>
+                    ${done ? '<span class="dos-status-pill is-max">✓ 已收</span> ' : ''}
+                    ${m.stage ? `<button type="button" class="mini-btn" data-dos-jump-stage="${esc(m.stage)}">阶段 ${esc(m.stage)} →</button>` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderDq7rMedalRewardsRowsHtml(medDone, dossier) {
+    const rewards = dossier.medalRewards || [];
+    return rewards.map((r) => {
+      const reached = medDone >= Number(r.count || 0);
+      return `
+        <tr class="${reached || r.star ? 'is-star' : ''}">
+          <td><strong>${esc(r.count)} 枚</strong></td>
+          <td class="dos-choice-cell"><strong>${esc(r.reward)}</strong>${r.note ? ` <span class="dos-muted-cell">(${esc(r.note)})</span>` : ''}</td>
+          <td class="dos-muted-cell">${Number(r.count) <= 50 ? '古兰艾斯塔德城 1F 右侧 / 徽章王城堡' : '徽章王的城堡（魔法地毯解锁）'}</td>
+          <td>${reached ? '<span class="dos-status-pill is-max">✓ 可兑换</span>' : '<span class="dos-mini-pill">待累计</span>'}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function renderCollectiblesSection(game, dossier) {
+    const checked = (game && game.checked) || {};
+    const all = (game && game.allChecklist) || [];
+    let medDone = 0;
+    all.forEach((it) => {
+      if (it && it.id && checked[it.id] && it.metric === 'medals') medDone += Number(it.metricValue || 1);
+    });
+    const tabFilters = [
+      { id: 'all', label: `全部 (${(dossier.tablets || []).length})` },
+      { id: '过去', label: '过去时空' },
+      { id: '现代', label: '现代时空' },
+      { id: '黄', label: '黄' },
+      { id: '红', label: '红' },
+      { id: '绿', label: '绿' },
+      { id: '蓝', label: '蓝' },
+      { id: '灰', label: '灰' },
+      { id: '深蓝', label: '深蓝' },
+      { id: '黑', label: '黑' },
+      { id: '银', label: '银' },
+      { id: '金', label: '金' },
+      { id: 'pending', label: '仅看未收' },
+    ];
+    const medFilters = [
+      { id: 'all', label: '全部 (100枚)' },
+      { id: '过去', label: '过去时空' },
+      { id: '现代', label: '现代时空' },
+      { id: 'key', label: '需各类钥匙' },
+      { id: 'pending', label: '仅看未收' },
+    ];
+    const rewards = dossier.medalRewards || [];
+    return `
+      <div class="dos-anchor-strip">
+        <span class="stage-toc-label">专题速跳</span>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-dq-tablets">全 71 块神奇石板</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-dq-medals">全 100 枚小徽章</button>
+        <button type="button" class="stage-toc-pill" data-dos-scroll="#dos-dq-rewards">19 档小徽章兑换奖励</button>
+      </div>
+
+      <section id="dos-dq-tablets" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全 71 块神奇石板碎片总表（按战历石板清单排序）</h2>
+          <span class="dos-chip">与各阶段总检查实时同步</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-dq-tab-search" type="search" class="lib-input" value="${esc(ui.dqTabSearch)}" placeholder="搜战历序号、地点或获取方式（如：东方塔、井底、斗技场、50枚）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${tabFilters.map((f) => `<button type="button" class="filter-pill${ui.dqTabEra === f.id ? ' active' : ''}" data-dq-tab-era="${esc(f.id)}">${esc(f.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-dq-tab-results">${renderDq7rTabletsHtml(game, dossier)}</div>
+      </section>
+
+      <section id="dos-dq-medals" class="dos-card">
+        <div class="dos-card-head">
+          <h2>全 100 枚小徽章定位总表（按战历小徽章笔记 1–100 排序）</h2>
+          <span class="dos-chip">已修正流程序 #38 与 #85 错印</span>
+        </div>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-dq-med-search" type="search" class="lib-input" value="${esc(ui.dqMedalSearch)}" placeholder="搜笔记序号、流程序、地点或钥匙要求（如：墓碑、死地、最后的钥匙、#94）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${medFilters.map((f) => `<button type="button" class="filter-pill${ui.dqMedalFilter === f.id ? ' active' : ''}" data-dq-med-filter="${esc(f.id)}">${esc(f.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-dq-med-results">${renderDq7rMedalsHtml(game, dossier)}</div>
+      </section>
+
+      <section id="dos-dq-rewards" class="dos-card">
+        <div class="dos-card-head">
+          <h2>小徽章全 19 档兑换奖励一览（5–50 枚城堡前台 / 55–100 枚徽章王城堡）</h2>
+          <span class="dos-chip" id="dos-dq-medal-tier-chip">当前已勾选 ${medDone}/100 枚</span>
+        </div>
+        <div class="dos-table-wrap">
+          <table class="dos-table dos-table-tight">
+            <thead><tr><th>累计枚数</th><th>兑换奖励</th><th>兑换地点</th><th>达成状态</th></tr></thead>
+            <tbody id="dos-dq-rewards-body">${renderDq7rMedalRewardsRowsHtml(medDone, dossier)}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderDq7rArmoryHtml(dossier) {
+    const q = ui.dqArmSearch.trim().toLowerCase();
+    const list = (dossier.armory || []).filter((it) => {
+      if (ui.dqArmCat === 'lucky') {
+        if (!String(it.loc || '').includes('驿站')) return false;
+      } else if (ui.dqArmCat === 'arena') {
+        if (!String(it.loc || '').includes('斗技场')) return false;
+      } else if (ui.dqArmCat === 'medal') {
+        if (!String(it.loc || '').includes('徽章王')) return false;
+      } else if (ui.dqArmCat !== 'all' && it.cat !== ui.dqArmCat) {
+        return false;
+      }
+      if (q) {
+        const hay = `${it.no} ${it.name} ${it.catLabel || ''} ${it.loc || ''} ${it.drop || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!list.length) return '<div class="dos-empty">没有匹配到装备或怪物之心，试试切换部位或换个关键词。</div>';
+    return `
+      <div class="dos-table-wrap">
+        <table class="dos-table dos-table-tight">
+          <thead><tr><th>部位 / 序</th><th>装备 / 饰品名称</th><th>主要获取场所（驿站多出自好运对对碰）</th><th>会掉落的怪物</th></tr></thead>
+          <tbody>
+            ${list.map((it) => `
+              <tr class="${it.cat === 'heart' || String(it.loc || '').includes('斗技场') ? 'is-star' : ''}">
+                <td><span class="dos-mini-pill">${esc(it.catLabel)} #${esc(it.no)}</span></td>
+                <td><strong>${esc(it.name)}</strong></td>
+                <td>${esc(it.loc || '—')}</td>
+                <td class="dos-muted-cell">${esc(it.drop || '—')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderArmorySection(dossier) {
+    const items = dossier.armory || [];
+    const cats = [
+      { id: 'all', label: `全部 (${items.length})` },
+      { id: 'weapon', label: '武器 (111)' },
+      { id: 'shield', label: '盾牌 (24)' },
+      { id: 'helmet', label: '头盔 (33)' },
+      { id: 'armor', label: '防具 (69)' },
+      { id: 'accessory', label: '饰品 (33)' },
+      { id: 'heart', label: '怪物之心 (41)' },
+      { id: 'lucky', label: '驿站对对碰' },
+      { id: 'arena', label: '斗技场限定' },
+      { id: 'medal', label: '小徽章兑换' },
+    ];
+    return `
+      <section class="dos-card">
+        <div class="dos-card-head">
+          <h2>全 ${items.length} 件装备、饰品与 41 枚怪物之心完整图鉴（道具收藏家白金必备）</h2>
+          <span class="dos-chip">按游戏内战历顺序 · 已修正奇迹之剑等错印</span>
+        </div>
+        <p class="dos-tip-line">白金奖杯「道具收藏家」要求集齐武器、盾牌、头盔、防具、饰品与重要道具。建议通关后优先在驿站刷齐「好运对对碰」限定件（避免重复刷普通装备），再补齐斗技场与怪物专属掉落。</p>
+        <div class="dos-toolbar">
+          <div class="dos-search-box">
+            ${ICON_SVG.search}
+            <input id="dos-dq-arm-search" type="search" class="lib-input" value="${esc(ui.dqArmSearch)}" placeholder="搜装备名、怪物之心、获取地点或掉落怪（如：流浪金属、风之帽子、伊兹莱尔、神之心）..." />
+          </div>
+          <div class="dos-filter-row">
+            ${cats.map((c) => `<button type="button" class="filter-pill${ui.dqArmCat === c.id ? ' active' : ''}" data-dq-arm-cat="${esc(c.id)}">${esc(c.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div id="dos-dq-arm-results">${renderDq7rArmoryHtml(dossier)}</div>
+      </section>
+    `;
+  }
+
   function renderSystemsSection(dossier) {
     const sys = dossier.systems || {};
     if (sys.kind === 'p3r') return renderP3RSystemsSection(dossier);
     if (sys.kind === 'astro-bot') return renderAstroSystemsSection(dossier);
+    if (sys.kind === 'dq7r') return renderDq7rSystemsSection(dossier);
     const combos = sys.technicalCombos || [];
     const ranks = sys.technicalRanks || [];
     const outings = sys.specialOutings || [];
@@ -1232,17 +1743,21 @@
     `;
   }
 
-  /* ==================== 4. CHARACTER GALLERY (+ OPTIONAL TWILIGHT FRAGMENT SHEETS) ==================== */
+  /* ==================== 4. CHARACTER GALLERY (+ OPTIONAL VISUAL SHEETS) ==================== */
   function renderCharactersSection(game, dossier) {
     const chars = dossier.characters || [];
     const sheets = dossier.twilightSheets || [];
     const checked = (game && game.checked) || {};
     const tfList = (game && game.meta && game.meta.companion && game.meta.companion.twilightFragments) || [];
     const tfDone = tfList.filter((tf) => tf.checkId && checked[tf.checkId]).length;
+    const charsTitle = dossier.charactersTitle || `全 ${chars.length} 角色设定与专属人格面具画廊`;
+    const subBoxLabel = dossier.characterSubLabel || '专属人格面具';
+    const sheetsTitle = dossier.sheetsTitle || '现实世界 17 枚黄昏碎片实机红圈定位图鉴';
+    const sheetsChip = dossier.sheetsBadge || (tfList.length ? `已收 ${tfDone}/${tfList.length} 枚 · 点击放大` : '点击图片全屏放大');
     return `
       <section class="dos-card">
         <div class="dos-card-head">
-          <h2>全 ${chars.length} 角色设定与专属人格面具画廊</h2>
+          <h2>${esc(charsTitle)}</h2>
           <span class="dos-chip">点击立绘可全屏欣赏</span>
         </div>
         <div class="dos-char-grid">
@@ -1258,13 +1773,13 @@
                   <div class="dos-char-title-row">
                     <h3>${esc(c.name)}</h3>
                     <span class="dos-mini-pill">${esc(c.arcana)}</span>
-                    <span class="dos-char-cv">CV：${esc(c.cv)}</span>
+                    ${c.cv ? `<span class="dos-char-cv">CV：${esc(c.cv)}</span>` : ''}
                   </div>
                   <div class="dos-char-role">${esc(c.role)}</div>
                   <p class="dos-char-bio">${esc(c.bio)}</p>
                   <div class="dos-persona-box">
                     <div class="dos-persona-head">
-                      <span>专属人格面具</span>
+                      <span>${esc(c.subLabel || subBoxLabel)}</span>
                       <strong>${esc(c.persona)}</strong>
                     </div>
                     <p>${esc(c.personaLore)}</p>
@@ -1278,8 +1793,8 @@
       ${sheets.length ? `
         <section class="dos-card">
           <div class="dos-card-head">
-            <h2>现实世界 17 枚黄昏碎片实机红圈定位图鉴</h2>
-            <span class="dos-chip" id="dos-tf-progress">${tfList.length ? `已收 ${tfDone}/${tfList.length} 枚 · 点击放大` : '点击图片全屏放大'}</span>
+            <h2>${esc(sheetsTitle)}</h2>
+            <span class="dos-chip" id="dos-tf-progress">${esc(sheetsChip)}</span>
           </div>
           <div class="dos-tf-sheets">
             ${sheets.map((sh) => {
@@ -1401,25 +1916,27 @@
         <div id="dos-trophy-results">${renderTrophyListHtml(dossier, game)}</div>
       </section>
 
-      <section class="dos-card">
-        <div class="dos-card-head">
-          <h2>${esc(dossier.spinoffsTitle || '《女神异闻录 5》全系列衍生作品编年史（2016–2023）')}</h2>
-          <span class="dos-chip">${spinoffs.length} 部作品</span>
-        </div>
-        <div class="dos-spinoff-grid">
-          ${spinoffs.map((sp) => `
-            <article class="dos-spinoff-card">
-              <div class="dos-spinoff-top">
-                <span class="dos-spinoff-date">${esc(sp.date)}</span>
-                <span class="dos-mini-pill">${esc(sp.tag || '')}</span>
-              </div>
-              <h3>${esc(sp.title)}</h3>
-              <div class="dos-spinoff-plat">${esc(sp.platform)}</div>
-              <p>${esc(sp.summary)}</p>
-            </article>
-          `).join('')}
-        </div>
-      </section>
+      ${spinoffs.length ? `
+        <section class="dos-card">
+          <div class="dos-card-head">
+            <h2>${esc(dossier.spinoffsTitle || '《女神异闻录 5》全系列衍生作品编年史（2016–2023）')}</h2>
+            <span class="dos-chip">${spinoffs.length} 部作品</span>
+          </div>
+          <div class="dos-spinoff-grid">
+            ${spinoffs.map((sp) => `
+              <article class="dos-spinoff-card">
+                <div class="dos-spinoff-top">
+                  <span class="dos-spinoff-date">${esc(sp.date)}</span>
+                  <span class="dos-mini-pill">${esc(sp.tag || '')}</span>
+                </div>
+                <h3>${esc(sp.title)}</h3>
+                <div class="dos-spinoff-plat">${esc(sp.platform)}</div>
+                <p>${esc(sp.summary)}</p>
+              </article>
+            `).join('')}
+          </div>
+        </section>
+      ` : ''}
     `;
   }
 
@@ -1445,6 +1962,8 @@
     else if (sec === 'characters') bodyHtml = renderCharactersSection(game, dossier);
     else if (sec === 'galaxies') bodyHtml = renderGalaxiesSection(game, dossier);
     else if (sec === 'hub') bodyHtml = renderHubSection(game, dossier);
+    else if (sec === 'collectibles') bodyHtml = renderCollectiblesSection(game, dossier);
+    else if (sec === 'armory') bodyHtml = renderArmorySection(dossier);
     else if (sec === 'trophies') bodyHtml = renderTrophiesSection(dossier, game);
     else bodyHtml = renderSystemsSection(dossier);
 
@@ -1466,6 +1985,22 @@
     } else if (norm === 'galaxies') {
       const resEl = container.querySelector('#dos-ab-level-results');
       if (resEl) resEl.innerHTML = renderAstroLevelsHtml(game, dossier);
+    } else if (norm === 'collectibles') {
+      const tEl = container.querySelector('#dos-dq-tab-results');
+      if (tEl) tEl.innerHTML = renderDq7rTabletsHtml(game, dossier);
+      const mEl = container.querySelector('#dos-dq-med-results');
+      if (mEl) mEl.innerHTML = renderDq7rMedalsHtml(game, dossier);
+      const rChip = container.querySelector('#dos-dq-medal-tier-chip');
+      const rBody = container.querySelector('#dos-dq-rewards-body');
+      if (rChip || rBody) {
+        const checked = (game && game.checked) || {};
+        let medDone = 0;
+        ((game && game.allChecklist) || []).forEach((it) => {
+          if (it && it.id && checked[it.id] && it.metric === 'medals') medDone += Number(it.metricValue || 1);
+        });
+        if (rChip) rChip.textContent = `当前已勾选 ${medDone}/100 枚`;
+        if (rBody) rBody.innerHTML = renderDq7rMedalRewardsRowsHtml(medDone, dossier);
+      }
     } else if (norm === 'trophies') {
       const resEl = container.querySelector('#dos-trophy-results');
       if (resEl) resEl.innerHTML = renderTrophyListHtml(dossier, game);
@@ -1620,6 +2155,113 @@
           container.querySelectorAll('[data-ab-power-cat]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-ab-power-cat') === ui.abPowerCat));
           const resEl = container.querySelector('#dos-ab-power-results');
           if (resEl) resEl.innerHTML = renderAstroPowerupsHtml(dossier);
+        });
+      });
+      // DQ7R Vocations & Bosses search / filters
+      const dqVocInp = container.querySelector('#dos-dq-voc-search');
+      if (dqVocInp) {
+        let comp = false;
+        const apply = () => {
+          ui.dqVocSearch = dqVocInp.value;
+          const resEl = container.querySelector('#dos-dq-voc-results');
+          if (resEl) resEl.innerHTML = renderDq7rVocationsHtml(dossier);
+        };
+        dqVocInp.addEventListener('compositionstart', () => { comp = true; });
+        dqVocInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        dqVocInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-dq-voc-tier]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.dqVocTier = btn.getAttribute('data-dq-voc-tier') || 'all';
+          container.querySelectorAll('[data-dq-voc-tier]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-dq-voc-tier') === ui.dqVocTier));
+          const resEl = container.querySelector('#dos-dq-voc-results');
+          if (resEl) resEl.innerHTML = renderDq7rVocationsHtml(dossier);
+        });
+      });
+      const dqBossInp = container.querySelector('#dos-dq-boss-search');
+      if (dqBossInp) {
+        let comp = false;
+        const apply = () => {
+          ui.dqBossSearch = dqBossInp.value;
+          const resEl = container.querySelector('#dos-dq-boss-results');
+          if (resEl) resEl.innerHTML = renderDq7rBossesHtml(dossier);
+        };
+        dqBossInp.addEventListener('compositionstart', () => { comp = true; });
+        dqBossInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        dqBossInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-dq-boss-group]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.dqBossGroup = btn.getAttribute('data-dq-boss-group') || 'all';
+          container.querySelectorAll('[data-dq-boss-group]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-dq-boss-group') === ui.dqBossGroup));
+          const resEl = container.querySelector('#dos-dq-boss-results');
+          if (resEl) resEl.innerHTML = renderDq7rBossesHtml(dossier);
+        });
+      });
+    }
+
+    if (sec === 'collectibles') {
+      const tabInp = container.querySelector('#dos-dq-tab-search');
+      if (tabInp) {
+        let comp = false;
+        const apply = () => {
+          ui.dqTabSearch = tabInp.value;
+          const resEl = container.querySelector('#dos-dq-tab-results');
+          if (resEl) resEl.innerHTML = renderDq7rTabletsHtml(game, dossier);
+        };
+        tabInp.addEventListener('compositionstart', () => { comp = true; });
+        tabInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        tabInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-dq-tab-era]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.dqTabEra = btn.getAttribute('data-dq-tab-era') || 'all';
+          container.querySelectorAll('[data-dq-tab-era]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-dq-tab-era') === ui.dqTabEra));
+          const resEl = container.querySelector('#dos-dq-tab-results');
+          if (resEl) resEl.innerHTML = renderDq7rTabletsHtml(game, dossier);
+        });
+      });
+      const medInp = container.querySelector('#dos-dq-med-search');
+      if (medInp) {
+        let comp = false;
+        const apply = () => {
+          ui.dqMedalSearch = medInp.value;
+          const resEl = container.querySelector('#dos-dq-med-results');
+          if (resEl) resEl.innerHTML = renderDq7rMedalsHtml(game, dossier);
+        };
+        medInp.addEventListener('compositionstart', () => { comp = true; });
+        medInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        medInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-dq-med-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.dqMedalFilter = btn.getAttribute('data-dq-med-filter') || 'all';
+          container.querySelectorAll('[data-dq-med-filter]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-dq-med-filter') === ui.dqMedalFilter));
+          const resEl = container.querySelector('#dos-dq-med-results');
+          if (resEl) resEl.innerHTML = renderDq7rMedalsHtml(game, dossier);
+        });
+      });
+    }
+
+    if (sec === 'armory') {
+      const armInp = container.querySelector('#dos-dq-arm-search');
+      if (armInp) {
+        let comp = false;
+        const apply = () => {
+          ui.dqArmSearch = armInp.value;
+          const resEl = container.querySelector('#dos-dq-arm-results');
+          if (resEl) resEl.innerHTML = renderDq7rArmoryHtml(dossier);
+        };
+        armInp.addEventListener('compositionstart', () => { comp = true; });
+        armInp.addEventListener('compositionend', () => { comp = false; apply(); });
+        armInp.addEventListener('input', () => { if (!comp) apply(); });
+      }
+      container.querySelectorAll('[data-dq-arm-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.dqArmCat = btn.getAttribute('data-dq-arm-cat') || 'all';
+          container.querySelectorAll('[data-dq-arm-cat]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-dq-arm-cat') === ui.dqArmCat));
+          const resEl = container.querySelector('#dos-dq-arm-results');
+          if (resEl) resEl.innerHTML = renderDq7rArmoryHtml(dossier);
         });
       });
     }

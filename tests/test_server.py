@@ -111,6 +111,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertIn("p5r", games_by_id)
         self.assertIn("p3r", games_by_id)
         self.assertIn("astro-bot", games_by_id)
+        self.assertIn("dq7r", games_by_id)
 
         game = games_by_id["oot-switch2"]
         self.assertEqual([s["id"] for s in game["publishedStages"]], [f"{i:02d}" for i in range(1, 18)])
@@ -197,6 +198,33 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(len(astro_comp.get("trophies", [])), 47)
         self.assertEqual(len(astro_comp.get("challenges", [])), 10)
 
+        dq7r = games_by_id["dq7r"]
+        self.assertEqual(dq7r["meta"].get("theme"), "amber")
+        self.assertEqual(
+            [s["id"] for s in dq7r["publishedStages"]],
+            ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"],
+        )
+        dq7r_expected_counts = [17, 20, 20, 22, 14, 23, 19, 30, 63, 41]
+        dq7r_expected_maps = [2, 1, 1, 1, 1, 1, 1, 1, 2, 1]
+        self.assertEqual(len(dq7r["allChecklist"]), sum(dq7r_expected_counts))
+        for idx, stage_meta in enumerate(dq7r["publishedStages"]):
+            self.assertEqual(len(stage_meta["maps"]), dq7r_expected_maps[idx])
+            for map_meta in stage_meta["maps"]:
+                self.assertTrue(map_meta.get("hash"))
+        self.assertEqual(dq7r["cover"]["file"], "cover.webp")
+        self.assertTrue(dq7r["cover"].get("hash"))
+        dq7r_metrics = {m["key"]: m["total"] for m in dq7r["meta"].get("metrics", [])}
+        self.assertEqual(
+            dq7r_metrics,
+            {"tablets": 71, "medals": 100, "hearts": 41, "trophies": 61},
+        )
+        dq7r_comp = dq7r["meta"].get("companion") or {}
+        self.assertEqual(dq7r_comp.get("type"), "dq7r")
+        self.assertEqual(len(dq7r_comp.get("tablets", [])), 71)
+        self.assertEqual(len(dq7r_comp.get("medals", [])), 96)
+        self.assertEqual(len(dq7r_comp.get("vocations", [])), 26)
+        self.assertGreaterEqual(len(dq7r_comp.get("puzzles", [])), 9)
+
         # 5b. Authenticated index.html injects versioned hashes on static CSS/JS/hero/icon & supports 304
         st, idx_headers, raw = self.request("GET", "/", cookie=cookie_a)
         self.assertEqual(st, 200)
@@ -245,7 +273,7 @@ class TestGuideServer(unittest.TestCase):
         self.assertEqual(raw, b"")
 
         # 5c. Game cover WebP & coverVideo MP4 assets get immutable cache, Range 206 & 304
-        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r), ("astro-bot", astro)):
+        for gid, gobj in (("oot-switch2", game), ("infinity-nikki", nikki), ("p5r", p5r), ("p3r", p3r), ("astro-bot", astro), ("dq7r", dq7r)):
             curl = f"/content/{gid}/assets/{gobj['cover']['file']}?v={gobj['cover']['hash']}"
             st, headers, raw = self.request("GET", curl, cookie=cookie_a)
             self.assertEqual(st, 200)
@@ -774,6 +802,93 @@ class TestGuideServer(unittest.TestCase):
         self.assertTrue(ab_prog["checked"].get("ab_s1_t_gorilla_all"))
         self.assertTrue(ab_prog["checked"].get("ab_s9_t_platinum"))
         self.assertEqual(ab_prog["lastStage"], "01")
+
+        # 6e. Verify DQ7R all 10 stages, 12 watercolor maps, dossier (71 tablets / 100 medals / 311 armory / 61 trophies),
+        #     6 portraits + 7 puzzle floorMaps & immutable private cache / traversal guard
+        for sid, expected_count, map_cnt in (
+            ("01", 17, 2),
+            ("02", 20, 1),
+            ("03", 20, 1),
+            ("04", 22, 1),
+            ("05", 14, 1),
+            ("06", 23, 1),
+            ("07", 19, 1),
+            ("08", 30, 1),
+            ("09", 63, 2),
+            ("10", 41, 1),
+        ):
+            st, _, raw = self.request("GET", f"/api/games/dq7r/stages/{sid}", cookie=cookie_a)
+            self.assertEqual(st, 200)
+            dq_stage = json.loads(raw)["stage"]
+            self.assertEqual(len(dq_stage["checklist"]), expected_count)
+            self.assertEqual(len(dq_stage["maps"]), map_cnt)
+            for idx in range(map_cnt):
+                m = dq_stage["maps"][idx]
+                self.assertEqual(m["file"], f"stage{sid}-map{idx + 1}.webp")
+                self.assertTrue(m.get("hash"))
+                vurl = f"/content/dq7r/assets/{m['file']}?v={m['hash']}"
+                st, headers, raw = self.request("GET", vurl, cookie=cookie_a)
+                self.assertEqual(st, 200)
+                self.assertIn("image/webp", headers.get("Content-Type", ""))
+                self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+                st, _, raw304 = self.request("GET", vurl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+                self.assertEqual(st, 304)
+                self.assertEqual(raw304, b"")
+
+        st, _, _ = self.request("GET", "/api/games/dq7r/dossier")
+        self.assertEqual(st, 401)
+        st, _, _ = self.request("GET", "/content/dq7r/media/char-hero.webp")
+        self.assertEqual(st, 303)
+        self.assertTrue(dq7r.get("dossierInfo", {}).get("hash"))
+        self.assertEqual(len(dq7r["dossierInfo"].get("media", [])), 13)  # 6 portraits + 7 puzzle floor maps
+        dq_s01_summary = next((s for s in dq7r["publishedStages"] if s["id"] == "01"), None)
+        self.assertIsNotNone(dq_s01_summary)
+        self.assertEqual(len(dq_s01_summary.get("floorMaps", [])), 3)
+        st, headers, raw = self.request("GET", "/api/games/dq7r/dossier", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        dq_dossier = json.loads(raw)["dossier"]
+        self.assertEqual(dq_dossier["systems"]["kind"], "dq7r")
+        self.assertEqual(len(dq_dossier["tablets"]), 71)
+        self.assertEqual(len(dq_dossier["medals"]), 96)
+        self.assertEqual(sum(m["count"] for m in dq_dossier["medals"]), 100)
+        self.assertEqual(len(dq_dossier["armory"]), 311)
+        self.assertEqual(len(dq_dossier["characters"]), 6)
+        self.assertEqual(len(dq_dossier["twilightSheets"]), 7)
+        self.assertEqual(len(dq_dossier["trophies"]), 61)
+        ch0 = dq_dossier["characters"][0]
+        dq_murl = f"/content/dq7r/media/{ch0['portrait']}?v={ch0['portraitHash']}"
+        st, headers, raw = self.request("GET", dq_murl, cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        st, _, _ = self.request("GET", dq_murl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        st, headers, _ = self.request("GET", f"/content/dq7r/media/{ch0['portrait']}?v=badhash", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        st, _, _ = self.request("GET", "/content/dq7r/media/..%2Fgame.json", cookie=cookie_a)
+        self.assertEqual(st, 404)
+        st, _, raw = self.request(
+            "POST",
+            "/api/progress/dq7r",
+            {
+                "items": [
+                    {"id": "dq7r_tab_01", "checked": True},
+                    {"id": "dq7r_med_068", "checked": True},
+                    {"id": "dq7r_t_01", "checked": True},
+                ],
+                "lastStage": "01",
+            },
+            cookie=cookie_a,
+        )
+        self.assertEqual(st, 200)
+        st, _, raw = self.request("GET", "/api/progress/dq7r?since=0", cookie=cookie_b)
+        self.assertEqual(st, 200)
+        dq_prog = json.loads(raw)
+        self.assertTrue(dq_prog["checked"].get("dq7r_tab_01"))
+        self.assertTrue(dq_prog["checked"].get("dq7r_med_068"))
+        self.assertTrue(dq_prog["checked"].get("dq7r_t_01"))
 
         # Cross-device sync on infinity-nikki (isolated from oot-switch2)
         st, _, raw = self.request(

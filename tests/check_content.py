@@ -142,6 +142,24 @@ def main() -> None:
                 sid = ch.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/game.json: broken companion challenges.stage={sid}")
+            for tb in comp.get("tablets", []):
+                cid = tb.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion tablets.checkId={cid}")
+                sid = tb.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion tablets.stage={sid}")
+            for md in comp.get("medals", []):
+                cid = md.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion medals.checkId={cid}")
+                sid = md.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion medals.stage={sid}")
+            for pz in comp.get("puzzles", []):
+                sid = pz.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/game.json: broken companion puzzles.stage={sid}")
 
         dossier_meta = meta.get("dossier")
         if isinstance(dossier_meta, dict):
@@ -208,6 +226,20 @@ def main() -> None:
                 sid = tr.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/dossier.json: broken trophies.stage={sid}")
+            for tb in ddata.get("tablets", []):
+                cid = tb.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken tablets.checkId={cid}")
+                sid = tb.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken tablets.stage={sid}")
+            for md in ddata.get("medals", []):
+                cid = md.get("checkId")
+                if cid and cid not in seen_ids:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken medals.checkId={cid}")
+                sid = md.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken medals.stage={sid}")
             tsum = ddata.get("trophySummary")
             if isinstance(tsum, dict) and ddata.get("trophies"):
                 counts = {"platinum": 0, "gold": 0, "silver": 0, "bronze": 0}

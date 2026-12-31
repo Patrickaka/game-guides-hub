@@ -25,6 +25,8 @@
       slFilter: 'all',
       abTrophyFilter: 'all',
       abTrophySearch: '',
+      dqFilter: 'all',
+      dqSearch: '',
     },
     isOffline: typeof navigator !== 'undefined' && navigator.onLine === false,
     offlineBusy: false,
@@ -1528,6 +1530,8 @@
       state.companion.slFilter = 'all';
       state.companion.abTrophyFilter = 'all';
       state.companion.abTrophySearch = '';
+      state.companion.dqFilter = 'all';
+      state.companion.dqSearch = '';
     }
   }
 
@@ -1535,6 +1539,25 @@
     const comp = game && game.meta && game.meta.companion;
     if (!comp) return null;
     const checked = game.checked || {};
+    if (comp.type === 'dq7r') {
+      const tablets = Array.isArray(comp.tablets) ? comp.tablets : [];
+      const medals = Array.isArray(comp.medals) ? comp.medals : [];
+      const vocations = Array.isArray(comp.vocations) ? comp.vocations : [];
+      const puzzles = Array.isArray(comp.puzzles) ? comp.puzzles : [];
+      let medalsDone = 0;
+      medals.forEach((m) => {
+        if (m.checkId && checked[m.checkId]) medalsDone += Number(m.count || 1);
+      });
+      return {
+        type: 'dq7r',
+        tabletsDone: tablets.filter((t) => t.checkId && checked[t.checkId]).length,
+        tabletsTotal: tablets.length,
+        medalsDone,
+        medalsTotal: 100,
+        vocationsTotal: vocations.length,
+        puzzlesTotal: puzzles.length,
+      };
+    }
     if (comp.type === 'astro-bot') {
       const warps = Array.isArray(comp.warps) ? comp.warps : [];
       const galaxies = Array.isArray(comp.galaxies) ? comp.galaxies : [];
@@ -1922,12 +1945,211 @@
     return '';
   }
 
+  function renderDq7rCompanionResultsHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const tab = state.companion.tab;
+    const checked = game.checked || {};
+    const term = String(state.companion.dqSearch || '').trim().toLowerCase();
+    const flt = state.companion.dqFilter || 'all';
+
+    if (tab === 'tablets') {
+      const list = (comp.tablets || []).filter((t) => {
+        const done = !!(t.checkId && checked[t.checkId]);
+        if (flt === 'pending' && done) return false;
+        if ((flt === '过去' || flt === '现代') && t.era !== flt) return false;
+        if (term && !`${t.no} ${t.era} ${t.color || ''} ${t.loc} ${t.how}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到神奇石板。</div>';
+      return `
+        <div class="sees-frag-grid">
+          ${list.map((t) => {
+            const isC = !!(t.checkId && checked[t.checkId]);
+            return `
+              <div class="sees-frag-row${isC ? ' checked' : ''}" data-sync-id="${escapeHtml(t.checkId || '')}">
+                <label class="check-inline" style="min-width:0;flex:1;gap:7px;cursor:pointer;">
+                  ${t.checkId ? `<input type="checkbox" data-sees-frag-id="${escapeHtml(t.checkId)}"${isC ? ' checked' : ''} />` : ''}
+                  <span class="sees-frag-loc"><span class="sees-frag-area">#${escapeHtml(String(t.no))} · ${escapeHtml(t.era)} · ${escapeHtml(t.color || '石板')}</span>${escapeHtml(t.loc)}：${escapeHtml(t.how)}</span>
+                </label>
+                ${t.stage ? `<button type="button" class="sees-jump-btn" style="flex:0 0 auto;margin-left:6px;" data-sees-jump-stage="${escapeHtml(t.stage)}">阶段${escapeHtml(t.stage)}</button>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'medals') {
+      const list = (comp.medals || []).filter((m) => {
+        const done = !!(m.checkId && checked[m.checkId]);
+        if (flt === 'pending' && done) return false;
+        if (flt === 'key' && !m.keyReq) return false;
+        if ((flt === '过去' || flt === '现代') && m.era !== flt) return false;
+        if (term && !`${m.no} ${m.flowNo || ''} ${m.era} ${m.loc} ${m.how} ${m.keyReq || ''}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到小徽章。</div>';
+      return `
+        <div class="sees-frag-grid">
+          ${list.map((m) => {
+            const isC = !!(m.checkId && checked[m.checkId]);
+            return `
+              <div class="sees-frag-row${isC ? ' checked' : ''}" data-sync-id="${escapeHtml(m.checkId || '')}">
+                <label class="check-inline" style="min-width:0;flex:1;gap:7px;cursor:pointer;">
+                  ${m.checkId ? `<input type="checkbox" data-sees-frag-id="${escapeHtml(m.checkId)}"${isC ? ' checked' : ''} />` : ''}
+                  <span class="sees-frag-loc"><span class="sees-frag-area">#${escapeHtml(String(m.no))} · ${escapeHtml(m.era)}${m.keyReq ? ` · 需${escapeHtml(m.keyReq)}` : ''}</span>${escapeHtml(m.loc)}：${escapeHtml(m.how)}</span>
+                </label>
+                ${m.stage ? `<button type="button" class="sees-jump-btn" style="flex:0 0 auto;margin-left:6px;" data-sees-jump-stage="${escapeHtml(m.stage)}">阶段${escapeHtml(m.stage)}</button>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'vocations') {
+      const list = (comp.vocations || []).filter((v) => {
+        if (flt !== 'all' && v.tier !== flt) return false;
+        if (term && !`${v.name} ${v.unlock || ''} ${v.burst} ${v.effect}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到职业或潜能爆发。</div>';
+      return `
+        <div class="sees-sl-grid">
+          ${list.map((v) => `
+            <div class="sees-sl-card${v.tier === 'ultimate' ? ' is-max' : ''}">
+              <div class="sees-sl-head">
+                <span class="sees-sl-name">${escapeHtml(v.name)}</span>
+                <span class="sees-status-badge${v.tier === 'ultimate' ? ' is-max' : ''}">${escapeHtml(v.tierLabel || v.tier)}</span>
+              </div>
+              <div class="sees-block-floors">潜能爆发：${escapeHtml(v.burst)}</div>
+              <div class="sees-sl-meta">${escapeHtml(v.effect)}</div>
+              ${v.unlock ? `<div class="sees-sl-foot"><span style="color:var(--muted);">解锁：${escapeHtml(v.unlock)}</span></div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    if (tab === 'puzzles') {
+      const list = (comp.puzzles || []).filter((p) => {
+        if (term && !`${p.name} ${p.group} ${p.target} ${p.tip}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="sees-empty">没有匹配到解谜或 Boss 口诀。</div>';
+      return `
+        <div class="sees-sl-grid">
+          ${list.map((p) => `
+            <div class="sees-sl-card">
+              <div class="sees-sl-head">
+                <span class="sees-sl-name">${escapeHtml(p.name)}</span>
+                <span class="sees-status-badge is-unlocked">${escapeHtml(p.group)}</span>
+              </div>
+              <div class="sees-block-floors">${escapeHtml(p.target)}</div>
+              <div class="sees-sl-meta">${escapeHtml(p.tip)}</div>
+              ${p.stage ? `<div class="sees-sl-foot"><span style="color:var(--muted);">实机核验速查</span><button type="button" class="sees-jump-btn" data-sees-jump-stage="${escapeHtml(p.stage)}">第 ${escapeHtml(p.stage)} 阶段 →</button></div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    return '';
+  }
+
+  function renderDq7rCompanionBodyHtml(game) {
+    const comp = game && game.meta && game.meta.companion;
+    const tab = state.companion.tab;
+    if (!comp || !tab) return '';
+    const filterMap = {
+      tablets: [
+        { k: 'all', label: `全部 (${(comp.tablets || []).length})` },
+        { k: '过去', label: '过去时空' },
+        { k: '现代', label: '现代时空' },
+        { k: 'pending', label: '仅看未收' },
+      ],
+      medals: [
+        { k: 'all', label: '全部 (100枚)' },
+        { k: '过去', label: '过去时空' },
+        { k: '现代', label: '现代时空' },
+        { k: 'key', label: '需钥匙' },
+        { k: 'pending', label: '仅看未收' },
+      ],
+      vocations: [
+        { k: 'all', label: `全部 (${(comp.vocations || []).length})` },
+        { k: 'starter', label: '初始' },
+        { k: 'basic', label: '基本' },
+        { k: 'advanced', label: '高阶' },
+        { k: 'ultimate', label: '终极' },
+      ],
+      puzzles: [],
+    };
+    const placeholderMap = {
+      tablets: '搜石板编号、地点或颜色（如：东方塔、井底、斗技场、银、金）...',
+      medals: '搜小徽章序号、地点或钥匙（如：墓碑、死地、最后的钥匙、#94）...',
+      vocations: '搜职业、潜能爆发或转职条件（如：神之手、分身、勇者、魔力暴走）...',
+      puzzles: '搜机关解谜、猜人答案或 Boss 弱点（如：狮龟鹰蛇、左牛马犬、金字塔、修罗）...',
+    };
+    const filters = filterMap[tab] || [];
+    return `
+      <div class="sees-body">
+        <div class="sees-toolbar">
+          <div class="sees-search-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="dq-comp-search" class="sees-search-input" type="search" value="${escapeHtml(state.companion.dqSearch)}" placeholder="${escapeHtml(placeholderMap[tab] || '输入关键词检索...')}" />
+          </div>
+        </div>
+        ${filters.length ? `
+          <div class="sees-filter-row" style="margin-bottom:10px;">
+            ${filters.map((f) => `<button type="button" class="sees-pill${state.companion.dqFilter === f.k ? ' active' : ''}" data-dq-comp-filter="${escapeHtml(f.k)}">${escapeHtml(f.label)}</button>`).join('')}
+          </div>
+        ` : ''}
+        <div id="dq-comp-results">${renderDq7rCompanionResultsHtml(game)}</div>
+      </div>
+    `;
+  }
+
   function renderCompanionHubHtml(game) {
     const comp = game && game.meta && game.meta.companion;
     if (!comp) return '';
     ensureCompanionGameScope(game);
     const stats = getCompanionStats(game);
     const activeTab = state.companion.tab;
+    if (comp.type === 'dq7r') {
+      const dqTabs = [
+        { id: 'tablets', label: '71 石板速查', count: `${stats.tabletsDone}/${stats.tabletsTotal}` },
+        { id: 'medals', label: '100 小徽章', count: `${stats.medalsDone}/${stats.medalsTotal}` },
+        { id: 'vocations', label: '26 职业潜能', count: `${stats.vocationsTotal}职` },
+        { id: 'puzzles', label: '解谜与Boss口诀', count: `${stats.puzzlesTotal}条` },
+      ];
+      return `
+        <section id="sees-companion-root" class="sees-hub" aria-label="${escapeHtml(comp.title || '神秘神殿石板罗盘')}">
+          <div class="sees-head">
+            <div class="sees-brand">
+              <div class="sees-emblem" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </div>
+              <div class="sees-title-wrap">
+                <div class="sees-title-row">
+                  <h2 class="sees-title">${escapeHtml(comp.title || '神秘神殿石板罗盘')}</h2>
+                  <span class="sees-live-chip">石板 ${stats.tabletsDone}/${stats.tabletsTotal} · 小徽章 ${stats.medalsDone}/${stats.medalsTotal}</span>
+                </div>
+                <p class="sees-sub">${escapeHtml(comp.subtitle || '随时速查全 71 神奇石板、100 小徽章（实时同步勾选）、26 职业潜能爆发与全机关 Boss 破法')}</p>
+              </div>
+            </div>
+            <div class="sees-tabs" role="tablist">
+              ${dqTabs.map((t) => `
+                <button type="button" role="tab" aria-selected="${activeTab === t.id ? 'true' : 'false'}" class="sees-tab-btn${activeTab === t.id ? ' active' : ''}" data-sees-tab="${t.id}">
+                  <span>${escapeHtml(t.label)}</span>
+                  <span class="sees-tab-count">${escapeHtml(t.count)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          ${renderDq7rCompanionBodyHtml(game)}
+        </section>
+      `;
+    }
     if (comp.type === 'astro-bot') {
       const abTabs = [
         { id: 'warps', label: '10 失落旋涡', count: `${stats.warpsDone}/${stats.warpsTotal}` },
@@ -2004,6 +2226,8 @@
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-sees-tab') || '';
         state.companion.tab = state.companion.tab === next ? '' : next;
+        state.companion.dqFilter = 'all';
+        state.companion.dqSearch = '';
         refreshCompanionHub(game);
       });
     });
@@ -2051,7 +2275,8 @@
       });
     });
     root.querySelectorAll('[data-sees-jump-stage]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
         const sid = btn.getAttribute('data-sees-jump-stage');
         if (!sid) return;
         if (sid === state.currentStageId) {
@@ -2102,6 +2327,49 @@
         refreshCompanionHub(game);
       });
     });
+    const dqSearch = root.querySelector('#dq-comp-search');
+    if (dqSearch) {
+      let dqComp = false;
+      const bindDqResults = (resEl) => {
+        resEl.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
+          inp.addEventListener('change', () => {
+            const id = inp.getAttribute('data-sees-frag-id');
+            if (id) applyLocalToggle(game, [{ id, checked: inp.checked }]);
+          });
+        });
+        resEl.querySelectorAll('[data-sees-jump-stage]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            const sid = btn.getAttribute('data-sees-jump-stage');
+            if (!sid) return;
+            if (sid === state.currentStageId) {
+              const el = $('master-checklist');
+              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              return;
+            }
+            openStage(game.id, sid);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+        });
+      };
+      const applyDq = () => {
+        state.companion.dqSearch = dqSearch.value;
+        const resEl = root.querySelector('#dq-comp-results');
+        if (resEl) {
+          resEl.innerHTML = renderDq7rCompanionResultsHtml(game);
+          bindDqResults(resEl);
+        }
+      };
+      dqSearch.addEventListener('compositionstart', () => { dqComp = true; });
+      dqSearch.addEventListener('compositionend', () => { dqComp = false; applyDq(); });
+      dqSearch.addEventListener('input', () => { if (!dqComp) applyDq(); });
+    }
+    root.querySelectorAll('[data-dq-comp-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.companion.dqFilter = btn.getAttribute('data-dq-comp-filter') || 'all';
+        refreshCompanionHub(game);
+      });
+    });
     root.querySelectorAll('input[data-sees-frag-id]').forEach((inp) => {
       inp.addEventListener('change', () => {
         const id = inp.getAttribute('data-sees-frag-id');
@@ -2114,6 +2382,20 @@
     const stats = getCompanionStats(game);
     if (!root || !stats) return;
     const chip = root.querySelector('.sees-title-row .sees-live-chip');
+    if (stats.type === 'dq7r') {
+      if (chip) chip.textContent = `石板 ${stats.tabletsDone}/${stats.tabletsTotal} · 小徽章 ${stats.medalsDone}/${stats.medalsTotal}`;
+      const dqMap = {
+        tablets: `${stats.tabletsDone}/${stats.tabletsTotal}`,
+        medals: `${stats.medalsDone}/${stats.medalsTotal}`,
+        vocations: `${stats.vocationsTotal}职`,
+        puzzles: `${stats.puzzlesTotal}条`,
+      };
+      Object.entries(dqMap).forEach(([tabId, txt]) => {
+        const cnt = root.querySelector(`[data-sees-tab="${tabId}"] .sees-tab-count`);
+        if (cnt) cnt.textContent = txt;
+      });
+      return;
+    }
     if (stats.type === 'astro-bot') {
       if (chip) chip.textContent = `旋涡 ${stats.warpsDone}/${stats.warpsTotal} · 本篇奖杯 ${stats.baseTrophiesDone}/${stats.baseTrophiesTotal}`;
       const abMap = {
@@ -2146,8 +2428,22 @@
   function refreshCompanionHub(game, opts = {}) {
     const existing = $('sees-companion-root');
     if (!existing || !game || !game.meta || !game.meta.companion) return;
-    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz' || state.companion.tab === 'challenges')) {
+    if (opts.liveSyncOnly && (state.companion.tab === '' || state.companion.tab === 'quiz' || state.companion.tab === 'challenges' || state.companion.tab === 'vocations' || state.companion.tab === 'puzzles')) {
       updateCompanionLiveCounts(existing, game);
+      return;
+    }
+    const dqSearchEl = existing.querySelector('#dq-comp-search');
+    if (opts.liveSyncOnly && dqSearchEl && dqSearchEl === document.activeElement) {
+      updateCompanionLiveCounts(existing, game);
+      const checkedMap = game.checked || {};
+      existing.querySelectorAll('#dq-comp-results [data-sync-id]').forEach((row) => {
+        const cid = row.getAttribute('data-sync-id');
+        if (!cid) return;
+        const done = !!checkedMap[cid];
+        row.classList.toggle('checked', done);
+        const inp = row.querySelector('input[data-sees-frag-id]');
+        if (inp) inp.checked = done;
+      });
       return;
     }
     if (opts.liveSyncOnly && state.companion.tab === 'trophies' && existing.querySelector('#ab-trophy-search') === document.activeElement) {
