@@ -4,6 +4,9 @@
     currentGameId: null,
     currentStageId: null,
     currentStageData: null,
+    currentDossierSection: null,
+    dossierCache: {},
+    activeFloorMapIdx: 0,
     homeFilter: 'all',
     ambientResetTimer: null,
     ambientToken: 0,
@@ -287,9 +290,14 @@
     const coverH = (game.cover && game.cover.hash) || '';
     const stageParts = (game.publishedStages || []).map((st) => {
       const mHashes = (st.maps || []).map((m) => `${m.file || ''}:${m.hash || ''}`).join(',');
-      return `${st.id}:${(st.itemIds || []).length}:${mHashes}`;
+      const fmHashes = (st.floorMaps || []).map((fm) => `${fm.file || ''}:${fm.hash || ''}`).join(',');
+      return `${st.id}:${(st.itemIds || []).length}:${mHashes}${fmHashes ? `;fm:${fmHashes}` : ''}`;
     });
-    return `c:${coverH}|${stageParts.join('|')}`;
+    const dInfo = game.dossierInfo;
+    const dPart = dInfo
+      ? `|d:${dInfo.hash || ''}:${(dInfo.media || []).map((m) => `${m.file || ''}:${m.hash || ''}`).join(',')}`
+      : '';
+    return `c:${coverH}|${stageParts.join('|')}${dPart}`;
   }
 
   function getGameOfflineStatus(game) {
@@ -400,6 +408,12 @@
   function mapAssetUrl(gameId, mapObj) {
     const base = `/content/${encodeURIComponent(gameId)}/assets/${encodeURIComponent(mapObj.file)}`;
     return mapObj.hash ? `${base}?v=${encodeURIComponent(mapObj.hash)}` : base;
+  }
+
+  function mediaAssetUrl(gameId, item) {
+    if (!item || !item.file) return '';
+    const base = `/content/${encodeURIComponent(gameId)}/media/${encodeURIComponent(item.file)}`;
+    return item.hash ? `${base}?v=${encodeURIComponent(item.hash)}` : base;
   }
 
   function mapVideoUrl(gameId, mapObj) {
@@ -1260,7 +1274,9 @@
   function renderHome() {
     state.currentGameId = null;
     state.currentStageId = null;
+    state.currentDossierSection = null;
     state.library.detailGameId = null;
+    if (window.GuideDossier && window.GuideDossier.unbind) window.GuideDossier.unbind($('stage-article'));
     stopPolling();
     stopPsLanguagePolls();
     setGlobalBackdropVisible(true);
@@ -1334,6 +1350,41 @@
       sectionLabelEl.textContent = versioned ? '版本专题目录' : '阶段目录';
     }
 
+    const dossierBox = $('sidebar-dossier');
+    const dossierMeta = game.meta && game.meta.dossier;
+    if (dossierBox) {
+      if (dossierMeta && Array.isArray(dossierMeta.sections) && dossierMeta.sections.length) {
+        dossierBox.classList.remove('hidden');
+        dossierBox.innerHTML = `
+          <div class="sidebar-section-label sidebar-dossier-label">${escapeHtml(dossierMeta.title || '终极档案')}</div>
+          <nav class="dossier-nav-list" aria-label="${escapeHtml(dossierMeta.title || '终极档案专题')}">
+            ${dossierMeta.sections.map((sec) => {
+              const isAct = state.currentDossierSection === sec.id;
+              const ico = (window.GuideDossier && window.GuideDossier.getIcon) ? window.GuideDossier.getIcon(sec.id) : '';
+              return `
+                <button type="button" class="dossier-nav-item${isAct ? ' active' : ''}" data-sidebar-dossier="${escapeHtml(sec.id)}">
+                  <span class="dossier-nav-ico">${ico}</span>
+                  <span class="dossier-nav-title">${escapeHtml(sec.label)}</span>
+                  ${sec.badge ? `<span class="dossier-nav-pill">${escapeHtml(sec.badge)}</span>` : ''}
+                </button>
+              `;
+            }).join('')}
+          </nav>
+        `;
+        dossierBox.querySelectorAll('[data-sidebar-dossier]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const secId = btn.getAttribute('data-sidebar-dossier');
+            if (!secId) return;
+            closeDrawer();
+            openDossier(game.id, secId);
+          });
+        });
+      } else {
+        dossierBox.classList.add('hidden');
+        dossierBox.innerHTML = '';
+      }
+    }
+
     const publishedMap = {};
     game.publishedStages.forEach((s) => { publishedMap[s.id] = s; });
     const checked = game.checked || {};
@@ -1346,7 +1397,7 @@
       const pub = publishedMap[entry.id];
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'stage-item' + (entry.id === state.currentStageId ? ' active' : '') + (!pub ? ' planned' : '');
+      btn.className = 'stage-item' + (!state.currentDossierSection && entry.id === state.currentStageId ? ' active' : '') + (!pub ? ' planned' : '');
       const titlePrefix = versioned
         ? (entry.badge ? `<span class="stage-badge">${escapeHtml(entry.badge)}</span>` : '')
         : `${escapeHtml(entry.id)} · `;
@@ -2201,6 +2252,50 @@
     const activeMap = maps[state.activeMapIdx];
 
     const activeMapVideo = mapVideoUrl(game.id, activeMap);
+
+    const floorMaps = Array.isArray(stage.floorMaps) ? stage.floorMaps : [];
+    if (state.activeFloorMapIdx >= floorMaps.length) state.activeFloorMapIdx = 0;
+    const activeFloorMap = floorMaps[state.activeFloorMapIdx];
+    const floorMapsHtml = floorMaps.length ? `
+      <section class="maps-block floor-maps-block">
+        <div class="maps-head">
+          <div class="floor-maps-title-wrap">
+            <strong>实机迷宫走法图解</strong>
+            <span class="floor-maps-tag">带编号步序 · 实机对照</span>
+          </div>
+          <div class="maps-tabs">
+            ${floorMaps.map((fm, idx) => `
+              <button type="button" class="tab-btn${idx === state.activeFloorMapIdx ? ' active' : ''}" data-floor-map-idx="${idx}">
+                ${escapeHtml(fm.title)}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div id="floor-map-frame" class="map-frame floor-map-frame">
+          <img id="active-floor-map-img" src="${escapeHtml(mediaAssetUrl(game.id, activeFloorMap))}" alt="${escapeHtml(activeFloorMap.title)}" loading="lazy" decoding="async" />
+        </div>
+        <div class="map-caption">
+          <span id="floor-map-caption-text">${escapeHtml(activeFloorMap.caption || '')}</span>
+          <span>点击走法图可全屏放大对照</span>
+        </div>
+      </section>
+    ` : '';
+
+    const dossierMeta = game.meta && game.meta.dossier;
+    const dossierStripHtml = (dossierMeta && Array.isArray(dossierMeta.sections) && dossierMeta.sections.length) ? `
+      <section class="dos-quick-strip" aria-label="${escapeHtml(dossierMeta.title || '终极档案快捷入口')}">
+        <div class="dos-quick-head">
+          <span class="dos-quick-badge">${escapeHtml(dossierMeta.title || '终极档案')}</span>
+          <span class="dos-quick-sub">${escapeHtml(dossierMeta.subtitle || '')}</span>
+        </div>
+        <div class="dos-quick-pills">
+          ${dossierMeta.sections.map((sec) => {
+            const ico = (window.GuideDossier && window.GuideDossier.getIcon) ? window.GuideDossier.getIcon(sec.id) : '';
+            return `<button type="button" class="dos-quick-btn" data-quick-dossier="${escapeHtml(sec.id)}">${ico}<span>${escapeHtml(sec.label)}</span></button>`;
+          }).join('')}
+        </div>
+      </section>
+    ` : '';
     const mapsHtml = maps.length ? `
       <section class="maps-block">
         <div class="maps-head">
@@ -2293,9 +2388,13 @@
 
       ${companionHtml}
 
+      ${dossierStripHtml}
+
       ${celebrationHtml}
 
       ${mapsHtml}
+
+      ${floorMapsHtml}
 
       <section class="prose">
         ${renderMarkdown(stage.markdown, checklistMap, checked)}
@@ -2416,6 +2515,41 @@
         if (!m) return;
         $('lightbox-img').src = mapAssetUrl(game.id, m);
         $('lightbox-caption').textContent = `${m.title}${m.caption ? ' — ' + m.caption : ''}`;
+        $('lightbox').classList.remove('hidden');
+      });
+    }
+
+    // Bind quick dossier strip & stage floorMaps (real numbered palace floor diagrams)
+    article.querySelectorAll('[data-quick-dossier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const secId = btn.getAttribute('data-quick-dossier');
+        if (secId) openDossier(game.id, secId);
+      });
+    });
+    const floorTabBtns = article.querySelectorAll('[data-floor-map-idx]');
+    floorTabBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-floor-map-idx'));
+        if (idx === state.activeFloorMapIdx || !floorMaps[idx]) return;
+        state.activeFloorMapIdx = idx;
+        const fm = floorMaps[idx];
+        floorTabBtns.forEach((b) => b.classList.toggle('active', Number(b.getAttribute('data-floor-map-idx')) === idx));
+        const imgEl = $('active-floor-map-img');
+        if (imgEl) {
+          imgEl.src = mediaAssetUrl(game.id, fm);
+          imgEl.alt = fm.title || '';
+        }
+        const capEl = $('floor-map-caption-text');
+        if (capEl) capEl.textContent = fm.caption || '';
+      });
+    });
+    const floorMapFrame = $('floor-map-frame');
+    if (floorMapFrame && floorMaps.length) {
+      floorMapFrame.addEventListener('click', () => {
+        const fm = floorMaps[state.activeFloorMapIdx];
+        if (!fm) return;
+        $('lightbox-img').src = mediaAssetUrl(game.id, fm);
+        $('lightbox-caption').textContent = `${fm.title}${fm.caption ? ' — ' + fm.caption : ''}`;
         $('lightbox').classList.remove('hidden');
       });
     }
@@ -2692,6 +2826,9 @@
         saveBootstrapSnapshotLocal();
         syncDomCheckboxes(game);
         renderSidebar();
+        if (state.currentDossierSection && state.dossierCache[game.id] && window.GuideDossier && window.GuideDossier.syncProgress) {
+          window.GuideDossier.syncProgress($('stage-article'), game, state.dossierCache[game.id], state.currentDossierSection);
+        }
       }
       refreshSyncPill();
     } catch (_) {
@@ -2711,8 +2848,9 @@
     }
   }
 
-  async function openGame(gameId, stageId) {
+  async function openGame(gameId, stageId, dossierSection = null) {
     state.currentGameId = gameId;
+    state.currentDossierSection = dossierSection || null;
     state.library.detailGameId = null;
     stopPsLanguagePolls();
     setGlobalBackdropVisible(true);
@@ -2741,6 +2879,11 @@
       $('view-game').removeAttribute('data-game-id');
       setHomeAmbient('default', '', { mode: 'detail' });
     }
+    if (dossierSection && game && game.meta && game.meta.dossier) {
+      await openDossier(gameId, dossierSection);
+      startPolling();
+      return;
+    }
     const sid = stageId || (game && game.publishedStages[0] ? game.publishedStages[0].id : null);
     if (sid) {
       await openStage(gameId, sid);
@@ -2751,9 +2894,83 @@
     startPolling();
   }
 
+  async function openDossier(gameId, sectionId = 'systems') {
+    const game = getGame(gameId);
+    if (!game || !game.meta || !game.meta.dossier) return;
+    const normalizedSec = (window.GuideDossier && window.GuideDossier.normalizeSection)
+      ? window.GuideDossier.normalizeSection(game, sectionId)
+      : (sectionId || 'systems');
+    state.currentGameId = gameId;
+    state.currentDossierSection = normalizedSec;
+    const targetHash = `#/${gameId}/dossier/${normalizedSec}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+    renderSidebar();
+    let ddata = state.dossierCache[gameId];
+    if (!ddata) {
+      $('stage-article').innerHTML = '<div class="prose"><p style="color:var(--muted)">正在加载终极档案内容...</p></div>';
+      let res;
+      try {
+        res = await apiFetch(`/api/games/${encodeURIComponent(gameId)}/dossier`);
+      } catch (err) {
+        if (err && err.message === 'unauthorized') return;
+        if (state.currentGameId !== gameId || state.currentDossierSection !== normalizedSec) return;
+        state.isOffline = true;
+        refreshSyncPill();
+        $('stage-article').innerHTML = `
+          <div class="offline-stage-empty">
+            <h3>当前处于离线模式</h3>
+            <p>终极档案数据尚未缓存到本机离线包。恢复网络后点击「离线手札包」更新缓存，即可离线查阅全套资料与立绘。</p>
+            <button id="btn-stage-open-offline" type="button" class="primary-btn">查看离线手札包状态</button>
+          </div>
+        `;
+        if ($('btn-stage-open-offline')) {
+          $('btn-stage-open-offline').addEventListener('click', () => openOfflineModal(gameId));
+        }
+        return;
+      }
+      if (state.currentGameId !== gameId || state.currentDossierSection !== normalizedSec) return;
+      if (!res.ok) {
+        const isOffMiss = res.status === 503 || res.headers.get('X-Offline-Cache') === 'miss';
+        if (isOffMiss) {
+          state.isOffline = true;
+          refreshSyncPill();
+          $('stage-article').innerHTML = `
+            <div class="offline-stage-empty">
+              <h3>终极档案尚未缓存离线包</h3>
+              <p>当前处于断网离线状态，请联网后点击「离线手札包」一键更新缓存，即可离线查阅终极档案与迷宫实机走法图。</p>
+              <button id="btn-stage-open-offline" type="button" class="primary-btn">查看离线手札包</button>
+            </div>
+          `;
+          if ($('btn-stage-open-offline')) {
+            $('btn-stage-open-offline').addEventListener('click', () => openOfflineModal(gameId));
+          }
+        } else {
+          $('stage-article').innerHTML = '<div class="prose"><p>终极档案加载失败，请刷新重试。</p></div>';
+        }
+        return;
+      }
+      const fromOfflineCache = res.headers.get('X-Offline-Cache') === '1';
+      state.isOffline = fromOfflineCache || (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const payload = await res.json();
+      ddata = payload && payload.dossier;
+      if (ddata) state.dossierCache[gameId] = ddata;
+      refreshSyncPill();
+    }
+    if (!ddata || state.currentGameId !== gameId || state.currentDossierSection !== normalizedSec) return;
+    if (window.GuideDossier && window.GuideDossier.render) {
+      window.GuideDossier.render($('stage-article'), game, ddata, normalizedSec);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   async function openStage(gameId, stageId) {
+    state.currentDossierSection = null;
     state.currentStageId = stageId;
     state.activeMapIdx = 0;
+    state.activeFloorMapIdx = 0;
+    if (window.GuideDossier && window.GuideDossier.unbind) window.GuideDossier.unbind($('stage-article'));
     window.location.hash = `#/${gameId}/${stageId}`;
     const game = getGame(gameId);
     if (game) game.lastStage = stageId;
@@ -2764,6 +2981,7 @@
       res = await apiFetch(`/api/games/${encodeURIComponent(gameId)}/stages/${encodeURIComponent(stageId)}`);
     } catch (err) {
       if (err && err.message === 'unauthorized') return;
+      if (state.currentGameId !== gameId || state.currentStageId !== stageId || state.currentDossierSection) return;
       state.isOffline = true;
       refreshSyncPill();
       $('stage-article').innerHTML = `
@@ -2778,6 +2996,7 @@
       }
       return;
     }
+    if (state.currentGameId !== gameId || state.currentStageId !== stageId || state.currentDossierSection) return;
     if (!res.ok) {
       const isOffMiss = res.status === 503 || res.headers.get('X-Offline-Cache') === 'miss';
       if (isOffMiss) {
@@ -2801,6 +3020,7 @@
     const fromOfflineCache = res.headers.get('X-Offline-Cache') === '1';
     state.isOffline = fromOfflineCache || (typeof navigator !== 'undefined' && navigator.onLine === false);
     const data = await res.json();
+    if (state.currentGameId !== gameId || state.currentStageId !== stageId || state.currentDossierSection) return;
     state.currentStageData = data.stage;
     if (game) {
       game.checked = data.checked || {};
@@ -2982,7 +3202,9 @@
   async function openLibrary() {
     state.currentGameId = null;
     state.currentStageId = null;
+    state.currentDossierSection = null;
     state.library.detailGameId = null;
+    if (window.GuideDossier && window.GuideDossier.unbind) window.GuideDossier.unbind($('stage-article'));
     stopPolling();
     closeDrawer();
     setGlobalBackdropVisible(true);
@@ -6184,6 +6406,8 @@
     if (!itemId) return;
     state.currentGameId = null;
     state.currentStageId = null;
+    state.currentDossierSection = null;
+    if (window.GuideDossier && window.GuideDossier.unbind) window.GuideDossier.unbind($('stage-article'));
     stopPolling();
     closeDrawer();
 
@@ -7452,6 +7676,8 @@
     document.querySelectorAll('link[rel="stylesheet"]').forEach((lnk) => add(lnk.getAttribute('href')));
     const aiScript = document.querySelector('script[src*="/static/ai.js"]');
     if (aiScript) add(aiScript.getAttribute('src'));
+    const dosScript = document.querySelector('script[src*="/static/dossier.js"]');
+    if (dosScript) add(dosScript.getAttribute('src'));
     const jsScript = document.querySelector('script[src*="/static/app.js"]');
     if (jsScript) add(jsScript.getAttribute('src'));
     const heroImg = document.querySelector('.hero-art-img');
@@ -7477,13 +7703,28 @@
     };
     const coverUrl = getGameCoverUrl(game);
     if (coverUrl) add(coverUrl);
+    if (game.meta && game.meta.dossier) {
+      const dosPath = `/api/games/${encodeURIComponent(game.id)}/dossier`;
+      add(dosPath, dosPath);
+    }
     let mapCount = 0;
+    if (game.dossierInfo && Array.isArray(game.dossierInfo.media)) {
+      game.dossierInfo.media.forEach((m) => {
+        if (m && m.file) add(mediaAssetUrl(game.id, m));
+      });
+    }
     (game.publishedStages || []).forEach((st) => {
       const stagePath = `/api/games/${encodeURIComponent(game.id)}/stages/${encodeURIComponent(st.id)}`;
       add(stagePath, stagePath);
       (st.maps || []).forEach((m) => {
         if (m && m.file) {
           add(mapAssetUrl(game.id, m));
+          mapCount++;
+        }
+      });
+      (st.floorMaps || []).forEach((fm) => {
+        if (fm && fm.file) {
+          add(mediaAssetUrl(game.id, fm));
           mapCount++;
         }
       });
@@ -7795,6 +8036,11 @@
       await openLibraryDetail(decodeURIComponent(libDetailMatch[1]));
       return;
     }
+    const dossierHash = window.location.hash.match(/^#\/([a-z0-9_-]+)\/dossier(?:\/([a-z0-9_-]+))?$/);
+    if (dossierHash && getGame(dossierHash[1])) {
+      await openGame(dossierHash[1], null, dossierHash[2] || 'systems');
+      return;
+    }
     const hashMatch = window.location.hash.match(/^#\/([a-z0-9_-]+)\/([a-zA-Z0-9_-]+)$/);
     if (hashMatch && getGame(hashMatch[1])) {
       await openGame(hashMatch[1], hashMatch[2]);
@@ -7944,9 +8190,17 @@
       }
       return;
     }
+    const dh = h.match(/^#\/([a-z0-9_-]+)\/dossier(?:\/([a-z0-9_-]+))?$/);
+    if (dh && getGame(dh[1])) {
+      const targetSec = dh[2] || 'systems';
+      if (state.currentGameId !== dh[1] || state.currentDossierSection !== targetSec) {
+        openGame(dh[1], null, targetSec);
+      }
+      return;
+    }
     const hm = h.match(/^#\/([a-z0-9_-]+)\/([a-zA-Z0-9_-]+)$/);
     if (hm && getGame(hm[1])) {
-      if (state.currentGameId !== hm[1] || state.currentStageId !== hm[2]) {
+      if (state.currentGameId !== hm[1] || state.currentStageId !== hm[2] || state.currentDossierSection) {
         openGame(hm[1], hm[2]);
       }
       return;
@@ -7976,6 +8230,23 @@
       $('backup-modal').classList.add('hidden');
     }
   });
+
+  if (window.GuideDossier && window.GuideDossier.init) {
+    window.GuideDossier.init({
+      escapeHtml,
+      mediaUrl: (gid, file, hash) => {
+        const base = `/content/${encodeURIComponent(gid)}/media/${encodeURIComponent(file)}`;
+        return hash ? `${base}?v=${encodeURIComponent(hash)}` : base;
+      },
+      openStage: (gid, sid) => openStage(gid, sid),
+      openSection: (gid, sec) => openDossier(gid, sec),
+      openLightbox: (src, cap) => {
+        $('lightbox-img').src = src;
+        $('lightbox-caption').textContent = cap || '';
+        $('lightbox').classList.remove('hidden');
+      },
+    });
+  }
 
   if (window.GuideAI && window.GuideAI.init) {
     window.GuideAI.init({

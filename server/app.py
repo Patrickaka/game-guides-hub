@@ -536,6 +536,25 @@ class ContentRepository:
         digest, _ = self.fingerprints.get(asset_path)
         return digest
 
+    def media_hash(self, game_id: str, rel_name: str) -> str | None:
+        media_path = self.resolve_media(game_id, rel_name)
+        if not media_path:
+            return None
+        digest, _ = self.fingerprints.get(media_path)
+        return digest
+
+    def _enrich_floor_maps(self, game_id: str, maps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        enriched: list[dict[str, Any]] = []
+        for m in maps:
+            item = dict(m)
+            fname = item.get("file")
+            if isinstance(fname, str):
+                h = self.media_hash(game_id, fname)
+                if h:
+                    item["hash"] = h
+            enriched.append(item)
+        return enriched
+
     def _enrich_maps(self, game_id: str, maps: list[dict[str, Any]]) -> list[dict[str, Any]]:
         enriched: list[dict[str, Any]] = []
         for m in maps:
@@ -554,6 +573,28 @@ class ContentRepository:
                     item.pop("video", None)
             enriched.append(item)
         return enriched
+
+    def _resolve_dossier_path(self, game_id: str, meta: dict[str, Any] | None = None) -> Path | None:
+        if not SAFE_SLUG_RE.match(game_id):
+            return None
+        game_dir = (self.content_dir / "games" / game_id).resolve()
+        if not game_dir.is_dir():
+            return None
+        if meta is None:
+            meta_file = game_dir / "game.json"
+            if not meta_file.is_file():
+                return None
+            meta = self._read_json(meta_file)
+        dossier_meta = meta.get("dossier")
+        if not isinstance(dossier_meta, dict):
+            return None
+        rel_name = dossier_meta.get("file") or "dossier.json"
+        if not isinstance(rel_name, str) or "/" in rel_name or "\\" in rel_name or ".." in rel_name or not rel_name:
+            return None
+        candidate = (game_dir / rel_name).resolve()
+        if candidate.parent != game_dir or not candidate.is_file():
+            return None
+        return candidate
 
     def list_games(self) -> list[dict[str, Any]]:
         games_root = self.content_dir / "games"
@@ -581,21 +622,28 @@ class ContentRepository:
                         if isinstance(fname, str):
                             h = self.asset_hash(entry.name, fname)
                             stage_maps.append({"file": fname, **({"hash": h} if h else {})})
-                    published_stages.append(
-                        {
-                            "id": sdata["id"],
-                            "number": sdata.get("number", sdata["id"]),
-                            "version": sdata.get("version", ""),
-                            "badge": sdata.get("badge", ""),
-                            "title": sdata["title"],
-                            "subtitle": sdata.get("subtitle", ""),
-                            "estimatedTime": sdata.get("estimatedTime", ""),
-                            "checklistCount": len(items),
-                            "itemIds": [it["id"] for it in items],
-                            "updatedAt": sdata.get("updatedAt", ""),
-                            "maps": stage_maps,
-                        }
-                    )
+                    stage_floor_maps = []
+                    for fm in sdata.get("floorMaps", []):
+                        fname = fm.get("file")
+                        if isinstance(fname, str):
+                            h = self.media_hash(entry.name, fname)
+                            stage_floor_maps.append({"file": fname, **({"hash": h} if h else {})})
+                    stage_summary = {
+                        "id": sdata["id"],
+                        "number": sdata.get("number", sdata["id"]),
+                        "version": sdata.get("version", ""),
+                        "badge": sdata.get("badge", ""),
+                        "title": sdata["title"],
+                        "subtitle": sdata.get("subtitle", ""),
+                        "estimatedTime": sdata.get("estimatedTime", ""),
+                        "checklistCount": len(items),
+                        "itemIds": [it["id"] for it in items],
+                        "updatedAt": sdata.get("updatedAt", ""),
+                        "maps": stage_maps,
+                    }
+                    if stage_floor_maps:
+                        stage_summary["floorMaps"] = stage_floor_maps
+                    published_stages.append(stage_summary)
             cover_info = None
             cover_file = meta.get("cover")
             if isinstance(cover_file, str) and cover_file:
@@ -609,23 +657,39 @@ class ContentRepository:
             cvh = self.asset_hash(entry.name, cv_file)
             if cvh:
                 cover_video_info = {"file": cv_file, "hash": cvh}
-            result.append(
-                {
-                    "id": entry.name,
-                    "meta": meta,
-                    "cover": cover_info,
-                    "coverVideo": cover_video_info,
-                    "publishedStages": published_stages,
-                    "allChecklist": [
-                        {
-                            "id": it["id"],
-                            "metric": it.get("metric"),
-                            "metricValue": it.get("metricValue", 1),
-                        }
-                        for it in all_checklist_items
-                    ],
-                }
-            )
+            dossier_info = None
+            dpath = self._resolve_dossier_path(entry.name, meta)
+            if dpath:
+                d_hash, _ = self.fingerprints.get(dpath)
+                d_raw = self._read_json(dpath)
+                d_media = []
+                seen_media: set[str] = set()
+                for ch in d_raw.get("characters", []):
+                    pf = ch.get("portrait")
+                    if isinstance(pf, str) and pf and pf not in seen_media:
+                        seen_media.add(pf)
+                        mh = self.media_hash(entry.name, pf)
+                        if mh:
+                            d_media.append({"file": pf, "hash": mh})
+                dossier_info = {"hash": d_hash, "media": d_media}
+            game_entry = {
+                "id": entry.name,
+                "meta": meta,
+                "cover": cover_info,
+                "coverVideo": cover_video_info,
+                "publishedStages": published_stages,
+                "allChecklist": [
+                    {
+                        "id": it["id"],
+                        "metric": it.get("metric"),
+                        "metricValue": it.get("metricValue", 1),
+                    }
+                    for it in all_checklist_items
+                ],
+            }
+            if dossier_info:
+                game_entry["dossierInfo"] = dossier_info
+            result.append(game_entry)
         return result
 
     def get_game(self, game_id: str) -> dict[str, Any] | None:
@@ -646,6 +710,8 @@ class ContentRepository:
         out = dict(raw)
         if isinstance(raw.get("maps"), list):
             out["maps"] = self._enrich_maps(game_id, raw["maps"])
+        if isinstance(raw.get("floorMaps"), list):
+            out["floorMaps"] = self._enrich_floor_maps(game_id, raw["floorMaps"])
         cel_vid = raw.get("celebrationVideo")
         if isinstance(cel_vid, dict) and isinstance(cel_vid.get("file"), str):
             vh = self.asset_hash(game_id, cel_vid["file"])
@@ -662,12 +728,42 @@ class ContentRepository:
                 out.pop("celebrationVideo", None)
         return out
 
+    def get_dossier(self, game_id: str) -> dict[str, Any] | None:
+        dossier_file = self._resolve_dossier_path(game_id)
+        if not dossier_file:
+            return None
+        raw = self._read_json(dossier_file)
+        out = dict(raw)
+        if isinstance(raw.get("characters"), list):
+            chars = []
+            for ch in raw["characters"]:
+                item = dict(ch)
+                pf = item.get("portrait")
+                if isinstance(pf, str) and pf:
+                    ph = self.media_hash(game_id, pf)
+                    if ph:
+                        item["portraitHash"] = ph
+                chars.append(item)
+            out["characters"] = chars
+        return out
+
     def resolve_asset(self, game_id: str, rel_name: str) -> Path | None:
         if not SAFE_SLUG_RE.match(game_id):
             return None
         if "/" in rel_name or "\\" in rel_name or ".." in rel_name or not rel_name:
             return None
         base = (self.content_dir / "games" / game_id / "assets").resolve()
+        candidate = (base / rel_name).resolve()
+        if candidate.parent != base or not candidate.is_file():
+            return None
+        return candidate
+
+    def resolve_media(self, game_id: str, rel_name: str) -> Path | None:
+        if not SAFE_SLUG_RE.match(game_id):
+            return None
+        if "/" in rel_name or "\\" in rel_name or ".." in rel_name or not rel_name:
+            return None
+        base = (self.content_dir / "games" / game_id / "media").resolve()
         candidate = (base / rel_name).resolve()
         if candidate.parent != base or not candidate.is_file():
             return None
@@ -936,7 +1032,7 @@ def make_handler(app: GuideApp):
 
         def _send_index_html(self) -> None:
             html = (app.web_dir / "index.html").read_text(encoding="utf-8")
-            for asset in ("styles.css", "ai.css", "app.js", "ai.js", "home-hero.webp", "home-hero.mp4", "icon-180.png"):
+            for asset in ("styles.css", "ai.css", "app.js", "ai.js", "dossier.js", "home-hero.webp", "home-hero.mp4", "icon-180.png"):
                 p = app.web_dir / asset
                 if p.is_file():
                     h, _ = app.fingerprints.get(p)
@@ -1046,6 +1142,16 @@ def make_handler(app: GuideApp):
                 self._send_cached_file(asset_path, req_v)
                 return
 
+            m_gmedia = re.match(r"^/content/([a-z0-9_-]+)/media/([^/]+)$", path)
+            if m_gmedia:
+                media_path = app.content.resolve_media(m_gmedia.group(1), m_gmedia.group(2))
+                if not media_path:
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                req_v = qs.get("v", [None])[0]
+                self._send_cached_file(media_path, req_v)
+                return
+
             m_cover = re.match(r"^/library-covers/([^/]+)$", path)
             if m_cover:
                 item_id = m_cover.group(1)
@@ -1129,6 +1235,7 @@ def make_handler(app: GuideApp):
                             "meta": g["meta"],
                             "cover": g.get("cover"),
                             "coverVideo": g.get("coverVideo"),
+                            **({"dossierInfo": g["dossierInfo"]} if g.get("dossierInfo") else {}),
                             "publishedStages": g["publishedStages"],
                             "allChecklist": g["allChecklist"],
                             "checked": p.get("checked", {}),
@@ -1271,6 +1378,7 @@ def make_handler(app: GuideApp):
                         "meta": g["meta"],
                         "cover": g.get("cover"),
                         "coverVideo": g.get("coverVideo"),
+                        **({"dossierInfo": g["dossierInfo"]} if g.get("dossierInfo") else {}),
                         "publishedStages": g["publishedStages"],
                         "allChecklist": g["allChecklist"],
                         "checked": checked,
@@ -1296,6 +1404,16 @@ def make_handler(app: GuideApp):
                         "lastUpdated": last_ts,
                     },
                 )
+                return
+
+            m_dossier = re.match(r"^/api/games/([a-z0-9_-]+)/dossier$", path)
+            if m_dossier:
+                gid = m_dossier.group(1)
+                ddata = app.content.get_dossier(gid)
+                if not ddata:
+                    self._send_json(404, {"error": "dossier_not_found"})
+                    return
+                self._send_json(200, {"dossier": ddata})
                 return
 
             m_prog = re.match(r"^/api/progress/([a-z0-9_-]+)$", path)

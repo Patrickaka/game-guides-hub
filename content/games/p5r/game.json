@@ -101,5 +101,37 @@
       "id": "12",
       "title": "真结局尾声与全 53 奖杯收官"
     }
-  ]
+  ],
+  "dossier": {
+    "file": "dossier.json",
+    "title": "怪盗终极档案",
+    "subtitle": "系统百科 · 23社群选项 · 全年日历问答 · 角色图鉴 · 53奖杯与衍生作",
+    "sections": [
+      {
+        "id": "systems",
+        "label": "系统与战斗百科",
+        "badge": "核心机制"
+      },
+      {
+        "id": "coop",
+        "label": "23 社群最佳选项",
+        "badge": "逐级表"
+      },
+      {
+        "id": "calendar",
+        "label": "全年日历与问答",
+        "badge": "38填字"
+      },
+      {
+        "id": "characters",
+        "label": "怪盗团角色画廊",
+        "badge": "11档案"
+      },
+      {
+        "id": "trophies",
+        "label": "53 奖杯与衍生作",
+        "badge": "白金"
+      }
+    ]
+  }
 }

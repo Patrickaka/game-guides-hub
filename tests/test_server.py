@@ -522,6 +522,49 @@ class TestGuideServer(unittest.TestCase):
                 self.assertEqual(st, 304)
                 self.assertEqual(raw, b"")
 
+        # 6c-bis. Verify P5R Dossier endpoint, stage floorMaps, and /content/p5r/media/ caching & traversal guard
+        st, _, _ = self.request("GET", "/api/games/p5r/dossier")
+        self.assertEqual(st, 401)
+        st, _, _ = self.request("GET", "/content/p5r/media/c_joker.webp")
+        self.assertEqual(st, 303)
+        st, _, _ = self.request("GET", "/api/games/p3r/dossier", cookie=cookie_a)
+        self.assertEqual(st, 404)
+        self.assertTrue(p5r.get("dossierInfo", {}).get("hash"))
+        self.assertEqual(len(p5r["dossierInfo"].get("media", [])), 11)
+        p5r_s09_summary = next((s for s in p5r["publishedStages"] if s["id"] == "09"), None)
+        self.assertIsNotNone(p5r_s09_summary)
+        self.assertEqual(len(p5r_s09_summary.get("floorMaps", [])), 4)
+        st, headers, raw = self.request("GET", "/api/games/p5r/dossier", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        p5r_dossier = json.loads(raw)["dossier"]
+        self.assertEqual(len(p5r_dossier["socialLinks"]), 23)
+        self.assertEqual(len(p5r_dossier["trophies"]), 53)
+        self.assertEqual(len(p5r_dossier["characters"]), 11)
+        self.assertGreaterEqual(len(p5r_dossier["quizzes"]), 100)
+        joker_ch = p5r_dossier["characters"][0]
+        self.assertEqual(joker_ch["portrait"], "c_joker.webp")
+        self.assertTrue(joker_ch.get("portraitHash"))
+        murl = f"/content/p5r/media/c_joker.webp?v={joker_ch['portraitHash']}"
+        st, headers, raw = self.request("GET", murl, cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertIn("image/webp", headers.get("Content-Type", ""))
+        self.assertEqual(headers.get("Cache-Control"), "private, max-age=31536000, immutable")
+        st, _, raw = self.request("GET", murl, cookie=cookie_a, extra_headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual(st, 304)
+        st, headers, _ = self.request("GET", "/content/p5r/media/c_joker.webp", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        st, headers, _ = self.request("GET", "/content/p5r/media/c_joker.webp?v=wronghash", cookie=cookie_a)
+        self.assertEqual(st, 200)
+        self.assertEqual(headers.get("Cache-Control"), "private, no-cache")
+        st, _, _ = self.request("GET", "/content/p5r/media/..%2Fgame.json", cookie=cookie_a)
+        self.assertEqual(st, 404)
+        st, _, raw = self.request("GET", "/api/games/p5r/stages/09", cookie=cookie_a)
+        s09 = json.loads(raw)["stage"]
+        self.assertEqual(len(s09.get("floorMaps", [])), 4)
+        self.assertTrue(all(fm.get("hash") for fm in s09["floorMaps"]))
+
         # 6d. Verify all 12 P3R stages & 25 WebP map assets, calendar metadata, immutable cache & ETag/304
         for sid, expected_count, map_count in (
             ("01", 30, 3),

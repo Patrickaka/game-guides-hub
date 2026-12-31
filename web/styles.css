@@ -6148,3 +6148,1221 @@ html, body {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ==================== Game Dossier Hub & Stage Floor Maps ==================== */
+.sidebar-dossier {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--border);
+}
+.sidebar-dossier-label {
+  margin-top: 2px;
+  color: var(--primary);
+}
+.dossier-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dossier-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border));
+  background: color-mix(in srgb, var(--surface-elevated) 86%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  text-align: left;
+  transition: transform .14s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease;
+}
+.dossier-nav-item:hover {
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+  background: var(--primary-soft);
+  transform: translateX(2px);
+}
+.dossier-nav-item.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.dossier-nav-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--primary);
+}
+.dossier-nav-item.active .dossier-nav-ico {
+  color: var(--primary-fg);
+}
+.dossier-nav-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dossier-nav-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.dossier-nav-item.active .dossier-nav-pill {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--primary-fg);
+}
+[data-theme="dark"] .dossier-nav-item.active .dossier-nav-pill,
+[data-theme="dark"] .dos-nav-btn.active .dos-nav-badge {
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--primary-fg);
+}
+
+/* Stage Page Quick Dossier Strip */
+.dos-quick-strip {
+  margin: 0 0 18px;
+  padding: 12px 15px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 8%, var(--surface)) 0%, var(--surface-elevated) 100%);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dos-quick-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.dos-quick-badge {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+.dos-quick-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.dos-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dos-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform .14s ease, border-color .16s ease, background .16s ease, color .16s ease;
+}
+.dos-quick-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  transform: translateY(-1px);
+}
+
+/* Stage Real In-Game Floor Maps Block */
+.floor-maps-block {
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+}
+.floor-maps-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.floor-maps-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.floor-map-frame {
+  aspect-ratio: auto;
+  background: #121215;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+}
+.floor-map-frame img {
+  width: auto !important;
+  max-width: 100%;
+  max-height: 580px;
+  height: auto !important;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+/* Dossier Main Hero & Nav */
+.dos-hero {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, var(--surface)) 0%, var(--surface-elevated) 72%);
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+  border-radius: 18px;
+  padding: 22px 24px 18px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow);
+  position: relative;
+  overflow: hidden;
+}
+.dos-hero::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--primary) 0%, var(--gold) 65%, transparent 100%);
+}
+.dos-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.dos-hero h1 {
+  margin: 4px 0 6px;
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.dos-hero-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.dos-hero-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dos-stat-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 78px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.dos-stat-pill.is-accent {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  background: var(--primary-soft);
+}
+.dos-stat-pill strong {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+.dos-stat-pill span {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.dos-nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.dos-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all .16s ease;
+}
+.dos-nav-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.dos-nav-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--primary) 26%, transparent);
+}
+.dos-nav-badge {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.dos-nav-btn.active .dos-nav-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--primary-fg);
+}
+
+/* Shared Dossier Cards & Controls */
+.dos-anchor-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.dos-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow);
+}
+.dos-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.dos-card-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.dos-subhead {
+  margin: 20px 0 10px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+.dos-chip {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, transparent);
+}
+.dos-mini-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.dos-muted {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+.dos-tip-line {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.dos-empty {
+  text-align: center;
+  padding: 32px 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Split Panels & Baton Pass Calculator */
+.dos-split-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.dos-subpanel {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 15px 16px;
+}
+.dos-subpanel h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.dos-bp-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.dos-bp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dos-pill-group {
+  display: inline-flex;
+  gap: 6px;
+}
+.dos-seg-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all .14s ease;
+}
+.dos-seg-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.dos-seg-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+}
+.dos-bp-result {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--primary-soft) 0%, var(--gold-soft) 100%);
+  border: 1px solid color-mix(in srgb, var(--primary) 32%, var(--border));
+}
+.dos-bp-mult {
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.dos-bp-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+.dos-bp-meta code {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Technical Ranks & Grid */
+.dos-rank-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.dos-rank-tile {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+.dos-rank-tile.is-peak {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: var(--primary-soft);
+}
+.dos-rank-tile strong {
+  color: var(--primary);
+  font-size: 13px;
+}
+.dos-tech-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.dos-tech-card {
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  cursor: pointer;
+  transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+.dos-tech-card:hover, .dos-tech-card.active {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.dos-tech-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.dos-tech-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+.dos-tech-triggers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dos-elem-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.dos-elem-tag.is-book {
+  background: var(--gold-soft);
+  color: #85590c;
+}
+[data-theme="dark"] .dos-elem-tag.is-book {
+  color: var(--gold);
+}
+.dos-tech-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* Tables & Compact Lists */
+.dos-table-wrap {
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.dos-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.dos-table th {
+  text-align: left;
+  padding: 9px 11px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 800;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.dos-table td {
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  line-height: 1.5;
+}
+.dos-table tr:last-child td { border-bottom: none; }
+.dos-table tr.is-star td {
+  background: color-mix(in srgb, var(--gold-soft) 72%, transparent);
+}
+.dos-table-tight th, .dos-table-tight td {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.dos-choice-cell {
+  font-weight: 700;
+  color: var(--primary);
+  min-width: 150px;
+}
+.dos-muted-cell { color: var(--muted); font-size: 12px; }
+
+.dos-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.dos-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.dos-compact-row.is-stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.dos-day-badge {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  min-width: 42px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.dos-shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+.dos-shop-card {
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.dos-shop-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 13.5px;
+}
+.dos-shop-card p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+.dos-outing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.dos-outing-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.dos-outing-card.is-star {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  background: linear-gradient(135deg, var(--primary-soft) 0%, var(--surface-elevated) 100%);
+}
+.dos-outing-no {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.dos-outing-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12.5px;
+}
+.dos-reward-tag {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: #85590c;
+  margin-top: 2px;
+}
+[data-theme="dark"] .dos-reward-tag {
+  color: var(--gold);
+}
+
+.dos-boss-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.dos-boss-card {
+  padding: 15px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dos-boss-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dos-boss-top h3 { margin: 0; font-size: 15px; line-height: 1.3; }
+.dos-boss-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-fg);
+  white-space: nowrap;
+}
+.dos-boss-unlock {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.dos-boss-card p { margin: 0; font-size: 12.5px; line-height: 1.6; }
+.dos-ngplus-box {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.dos-ngplus-box h3 { margin: 0 0 8px; font-size: 14.5px; }
+.dos-ngplus-box ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.dos-ngplus-box li { margin-bottom: 4px; }
+
+/* Toolbar & Filter Controls */
+.dos-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.dos-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.dos-search-box svg {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.dos-search-box input {
+  width: 100%;
+  padding-left: 34px !important;
+}
+.dos-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.dos-toggle-all-btn {
+  margin-left: auto;
+  padding: 5px 12px !important;
+  font-size: 12px !important;
+}
+
+/* 23 Confidants Cards */
+.dos-coop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.dos-coop-card {
+  padding: 15px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.dos-coop-card.is-open {
+  grid-column: 1 / -1;
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  box-shadow: var(--shadow);
+}
+.dos-coop-card.is-max {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+}
+.dos-coop-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.dos-arcana-seal {
+  width: 54px;
+  min-height: 54px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 72%, #111) 100%);
+  color: var(--primary-fg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+[data-theme="dark"] .dos-arcana-seal {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--primary) 90%, #fff) 0%, var(--primary) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.dos-arcana-roman {
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.dos-arcana-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  opacity: 0.92;
+  margin-top: 2px;
+}
+.dos-coop-title { flex: 1; min-width: 0; }
+.dos-coop-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.dos-coop-name-row h3 { margin: 0; font-size: 16px; }
+.dos-coop-unlock { margin: 4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.dos-status-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.dos-status-pill.is-unlocked {
+  background: var(--gold-soft);
+  color: #85590c;
+}
+[data-theme="dark"] .dos-status-pill.is-unlocked {
+  color: var(--gold);
+}
+.dos-status-pill.is-max {
+  background: rgba(36, 122, 72, 0.14);
+  color: var(--success);
+}
+.dos-coop-perk {
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border-left: 3px solid var(--primary);
+}
+.dos-coop-warn {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(184, 50, 39, 0.11);
+  color: var(--accent);
+  border: 1px solid rgba(184, 50, 39, 0.25);
+}
+.dos-coop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.dos-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 34%, var(--border));
+  background: var(--primary-soft);
+  color: var(--primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.dos-expand-btn:hover {
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+.dos-jump-group {
+  display: inline-flex;
+  gap: 6px;
+}
+.dos-coop-table-wrap {
+  margin-top: 4px;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+/* Calendar & Quizzes */
+.dos-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.dos-cal-card {
+  padding: 13px 15px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.dos-cal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border);
+}
+.dos-cal-month {
+  font-size: 13px;
+  font-weight: 900;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+.dos-cal-palace {
+  flex: 1;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.dos-cal-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.dos-cal-list li { margin-bottom: 3px; }
+
+.dos-quiz-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dos-quiz-card {
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dos-quiz-card.is-exam {
+  border-left: 3px solid var(--primary);
+}
+.dos-quiz-card.is-crossword {
+  border-left: 3px solid var(--gold);
+}
+.dos-quiz-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.dos-quiz-date {
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.dos-quiz-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.dos-quiz-kind.is-exam { background: var(--primary-soft); color: var(--primary); }
+.dos-quiz-kind.is-crossword { background: var(--gold-soft); color: #85590c; }
+[data-theme="dark"] .dos-quiz-kind.is-crossword { color: var(--gold); }
+.dos-quiz-jump { margin-left: auto; }
+.dos-quiz-q { font-size: 12px; color: var(--muted); }
+.dos-quiz-a { font-size: 13.5px; font-weight: 800; color: var(--text); }
+
+/* Character Gallery */
+.dos-char-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.dos-char-card {
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.dos-char-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--primary) 46%, var(--border));
+  box-shadow: var(--shadow-hover);
+}
+.dos-char-art-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: none;
+  background: #0b0b0e;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.dos-char-art-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform .32s ease;
+}
+.dos-char-card:hover .dos-char-art-btn img {
+  transform: scale(1.03);
+}
+.dos-codename-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: rgba(14, 14, 18, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  backdrop-filter: blur(6px);
+}
+.dos-char-body {
+  padding: 15px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+.dos-char-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dos-char-title-row h3 { margin: 0; font-size: 17px; }
+.dos-char-cv { margin-left: auto; font-size: 12px; color: var(--muted); }
+.dos-char-role {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+}
+.dos-char-bio {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+.dos-persona-box {
+  margin-top: auto;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.dos-persona-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.dos-persona-head span { color: var(--muted); font-weight: 700; }
+.dos-persona-head strong { color: var(--primary); }
+.dos-persona-box p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+/* 53 Trophies & Spinoffs */
+.dos-trophy-summary {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.dos-ts-tile {
+  padding: 11px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  text-align: center;
+}
+.dos-ts-tile strong { font-size: 17px; font-weight: 900; line-height: 1.15; }
+.dos-ts-tile span { font-size: 11px; color: var(--muted); }
+
+.dos-trophy-svg.is-platinum { color: #2563eb; }
+.dos-trophy-svg.is-gold { color: #d97706; }
+.dos-trophy-svg.is-silver { color: #64748b; }
+.dos-trophy-svg.is-bronze { color: #b45309; }
+[data-theme="dark"] .dos-trophy-svg.is-platinum { color: #60a5fa; }
+[data-theme="dark"] .dos-trophy-svg.is-gold { color: #fbbf24; }
+[data-theme="dark"] .dos-trophy-svg.is-silver { color: #cbd5e1; }
+[data-theme="dark"] .dos-trophy-svg.is-bronze { color: #fb923c; }
+
+.dos-trophy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dos-trophy-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.dos-trophy-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.dos-trophy-body { flex: 1; min-width: 0; }
+.dos-trophy-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.dos-grade-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.dos-grade-pill.is-platinum { background: rgba(37, 99, 235, 0.14); color: #1d4ed8; }
+.dos-grade-pill.is-gold { background: rgba(217, 119, 6, 0.16); color: #b45309; }
+.dos-grade-pill.is-silver { background: rgba(100, 116, 139, 0.16); color: #475569; }
+.dos-grade-pill.is-bronze { background: rgba(180, 83, 9, 0.14); color: #9a3412; }
+[data-theme="dark"] .dos-grade-pill.is-platinum { background: rgba(96, 165, 250, 0.18); color: #93c5fd; }
+[data-theme="dark"] .dos-grade-pill.is-gold { background: rgba(251, 191, 36, 0.18); color: #fcd34d; }
+[data-theme="dark"] .dos-grade-pill.is-silver { background: rgba(203, 213, 225, 0.16); color: #e2e8f0; }
+[data-theme="dark"] .dos-grade-pill.is-bronze { background: rgba(251, 146, 60, 0.18); color: #fdba74; }
+.dos-trophy-desc { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.dos-trophy-tip {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--primary);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.dos-spinoff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.dos-spinoff-card {
+  padding: 14px 15px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dos-spinoff-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dos-spinoff-date {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+.dos-spinoff-card h3 { margin: 0; font-size: 15px; }
+.dos-spinoff-plat { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.dos-spinoff-card p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+
+/* Responsive Dossier Breakpoints */
+@media (max-width: 960px) {
+  .dos-split-2, .dos-boss-grid, .dos-tech-grid, .dos-coop-grid, .dos-cal-grid, .dos-quiz-grid, .dos-char-grid, .dos-trophy-grid {
+    grid-template-columns: 1fr;
+  }
+  .dos-trophy-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dos-hero { padding: 16px 15px 14px; }
+  .dos-card { padding: 15px 14px; }
+  .dos-nav-btn { font-size: 12px; padding: 7px 10px; }
+  .dos-toggle-all-btn { margin-left: 0; }
+}

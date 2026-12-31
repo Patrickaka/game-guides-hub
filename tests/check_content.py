@@ -72,6 +72,10 @@ def main() -> None:
                     vasset = gdir / "assets" / m["video"]
                     if not vasset.is_file():
                         raise SystemExit(f"{gdir.name}/{sf.name}: missing map video asset {m['video']}")
+            for fm in stage.get("floorMaps", []):
+                fasset = gdir / "media" / fm["file"]
+                if not fasset.is_file():
+                    raise SystemExit(f"{gdir.name}/{sf.name}: missing floorMap media {fm['file']}")
             cel = stage.get("celebrationVideo")
             if isinstance(cel, dict) and cel.get("file"):
                 casset = gdir / "assets" / cel["file"]
@@ -138,6 +142,38 @@ def main() -> None:
                 sid = ch.get("stage")
                 if sid and str(sid) not in seen_stages:
                     raise SystemExit(f"{gdir.name}/game.json: broken companion challenges.stage={sid}")
+
+        dossier_meta = meta.get("dossier")
+        if isinstance(dossier_meta, dict):
+            dfile = gdir / str(dossier_meta.get("file") or "dossier.json")
+            if not dfile.is_file():
+                raise SystemExit(f"{gdir.name}/game.json: missing dossier file {dfile.name}")
+            ddata = json.loads(dfile.read_text(encoding="utf-8"))
+            for sl in ddata.get("socialLinks", []):
+                for k in ("unlockCheckId", "maxCheckId"):
+                    cid = sl.get(k)
+                    if cid and cid not in seen_ids:
+                        raise SystemExit(f"{gdir.name}/dossier.json: broken socialLinks.{k}={cid}")
+                for sk in ("unlockStage", "maxStage"):
+                    sid = sl.get(sk)
+                    if sid and str(sid) not in seen_stages:
+                        raise SystemExit(f"{gdir.name}/dossier.json: broken socialLinks.{sk}={sid}")
+            for ch in ddata.get("characters", []):
+                pf = ch.get("portrait")
+                if pf and not (gdir / "media" / pf).is_file():
+                    raise SystemExit(f"{gdir.name}/dossier.json: missing character portrait {pf}")
+            for m in ddata.get("calendarMonths", []):
+                sid = m.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken calendarMonths.stage={sid}")
+            for q in ddata.get("quizzes", []):
+                sid = q.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken quizzes.stage={sid}")
+            for tr in ddata.get("trophies", []):
+                sid = tr.get("stage")
+                if sid and str(sid) not in seen_stages:
+                    raise SystemExit(f"{gdir.name}/dossier.json: broken trophies.stage={sid}")
 
     print(f"Content validation passed: {len(game_dirs)} game(s), {total_stages} stage(s), {total_items} checklist item(s).")
 

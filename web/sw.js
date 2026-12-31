@@ -32,13 +32,13 @@ self.addEventListener('message', (event) => {
 
 function isWalkthroughApi(pathname) {
   if (pathname === '/api/bootstrap') return true;
-  return /^\/api\/games\/[a-z0-9_-]+(?:\/stages\/[a-zA-Z0-9_-]+)?$/.test(pathname);
+  return /^\/api\/games\/[a-z0-9_-]+(?:\/(?:stages\/[a-zA-Z0-9_-]+|dossier))?$/.test(pathname);
 }
 
 function isWalkthroughAsset(pathname) {
   if (pathname === '/manifest.webmanifest') return true;
   if (pathname.startsWith('/static/')) return true;
-  return /^\/content\/[a-z0-9_-]+\/assets\/[^/]+$/.test(pathname);
+  return /^\/content\/[a-z0-9_-]+\/(?:assets|media)\/[^/]+$/.test(pathname);
 }
 
 async function fetchWithTimeout(request, timeoutMs = 3500) {
