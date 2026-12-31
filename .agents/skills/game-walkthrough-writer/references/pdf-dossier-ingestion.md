@@ -1,0 +1,74 @@
+# 攻略书 / 杂志 PDF 原生入站与全流程双向核验手册
+
+本手册用于将用户提供的外部攻略杂志、官方公式书或设定集 PDF（含纯扫描图像型 PDF）高质量融入 `game-guides-hub`，避免「整页扫描图倾倒」与「只建新专题却未复查既有流程」两类常见失误。
+
+---
+
+## 一、先索引定范围，禁止直接倾倒整页扫描图
+
+1. **提取目录与拼版联系表（落盘于对话 `scratch/`，不入业务仓）**：
+   - 使用 `uv run --python 3.13 --with pymupdf --with pillow python` 检测 PDF 是否存在文本层；对纯扫描书先将目标章节渲染至 `scratch/<slug>_mag_thumbs/`（如宽 `1200px` WebP）并拼出 12–16 格联系表 `sheet_*.jpg`，通过 `read_file` 快速建立全章节页码地图（系统 / 社群 / 日常日历 / 迷宫 Boss / 补充表 / 奖杯 / 角色设定）。
+2. **与用户确认范围与形态**：
+   - 多作合刊先确认收录哪一款游戏章节；
+   - 默认推荐**全原生结构化交互专题（`dossier.json`）+ 仅精裁不可文字替代的实机编号迷宫图解与纯净立绘**，严禁把数十上百页整页扫描图直接塞进仓库当翻图册。
+
+---
+
+## 二、精裁媒体资产管线（`content/games/<gid>/media/`）
+
+1. **目录职责隔离**：
+   - `content/games/<gid>/assets/` 仅保留 `1344×756` 路线图、封面与视频；
+   - 攻略书精裁出的人物立绘（如 `560×420`）与非 16:9 的实机编号迷宫走法图统一存入 `content/games/<gid>/media/`，统一压为高质量 WebP（`quality=86, method=6`），单作总体积通常可控制在 `1–2 MB`。
+2. **精裁与逐张目视验收**：
+   - **角色立绘**：优先裁干净背景，角落若残留半截杂志排版压字须以同色背景无痕覆盖，确保无文字断边；
+   - **实机迷宫走法图**：务必保留全部编号、起终点箭头与底部/侧边图例说明（严防底部最后一行序号被裁掉），多张小谜题可拼成清晰网格图；
+   - **每张成品必须用 `read_file` 逐张目视复核**，确认无串页杂字、无裁断、无模糊。
+3. **非 16:9 展示与挂接**：
+   - 在对应 `stages/<NN>.json` 中写入 `floorMaps: [{ title, file, caption }]`；
+   - 前端 `.floor-map-frame` 须显式设 `aspect-ratio: auto`，禁止继承 `.map-frame` 的 `16 / 9` 导致竖版走法图上下被裁切。
+
+---
+
+## 三、结构化档案建模与前后端/离线包接入检查表
+
+1. **数据建模（`content/games/<gid>/dossier.json` + `game.json` 轻量指针）**：
+   - 在 `game.json` 添加轻量 `dossier: { file, title, subtitle, sections }`，正文与大数据独立存于 `dossier.json` 避免撑大 `/api/bootstrap`；
+   - 社群/收集进度条目的 `unlockCheckId` / `maxCheckId` 直接复用既有 `stages/*.json` 的 `checklist[].id`，实现跨页进度双向实时同步。
+2. **后端路由与离线手札包闭环（`server/app.py` + `web/sw.js` + `web/app.js`）**：
+   - 档案文件经 `_resolve_dossier_path()` 做单文件名安全解析（防路径穿越），媒体文件经 `resolve_media()` 走私有鉴权 + `?v=<hash>` 匹配返回 `private, max-age=31536000, immutable`（缺参/错参返回 `private, no-cache`）+ ETag/304；
+   - **易漏点**：`list_games()` 产出的 `dossierInfo`（`{ hash, media }`）与 `publishedStages[].floorMaps` 必须**同步在 `/api/bootstrap` 与 `/api/games/<gid>` 两个响应构造处显式透传**，否则前端 `computeGameOfflineFingerprint()` 与 `collectGameOfflineItems()` 拿不到指纹与图片列表，导致已有离线用户收不到更新提示或飞行模式缺图；
+   - `web/sw.js` 放行 `/api/games/<gid>/dossier` 与 `/content/<gid>/media/<name>` 纳入离线缓存，且 `openDossier()` 的 `X-Offline-Cache: 1/miss` 与 `503` 降级提示须与 `openStage()` 对齐。
+3. **前端共享容器与多主题防坑（`web/dossier.js` + `web/app.js` + `web/styles.css`）**：
+   - 在持久化共享容器（`#stage-article`）渲染不同视图时，委托事件句柄存入 `container._dosClickHandler` 并在重渲染前先移除、离开专题时显式 `unbind(container)`，避免监听器堆叠；
+   - `openStage()` 与 `openDossier()` 在每次 `await` 后均须校验当前路由状态，防止慢请求覆盖已切换的目标视图；非法子专题 hash 统一归一化回退首专题；
+   - 暗色多主题下 `--primary-fg` 为深色墨字，渐变印章须向浅色提亮（`color-mix(in srgb, var(--primary) 90%, #fff)`），选中胶囊内的次级角标在暗色下改用 `rgba(0, 0, 0, 0.16)` 保对比度。
+
+---
+
+## 四、强制全流程双向交叉核验（防旧攻略残留 + 防纸媒错印）
+
+将攻略书做成新专题只是前半步；**交付前必须以攻略书为基准，对站内全部既有 `stages/*.json` 与 `dossier.json` 做双向全量交叉核验**（建议拆两组并行：`迷宫/机关/欲石/Boss 组` + `日程/问答/填字/社群死线组`）：
+
+1. **8 类高频必核项**：
+   - **强制分日潜入与认知阻断**：核对是否存在中途强制撤退（如斑目画室屏障、新岛检察厅屏障、丸喜触手屏障），严禁把 2 天迷宫写成“1 天一次确保”造成死档陷阱；
+   - **发预告信是否当日直战**：区分“次日决战”与“发信当日直接进宫殿打 Boss”（如双叶、狮童），核准最后确保路线日、最后发信日与 X-Day；
+   - **连续剧情锁定期与行动限制**：核查考试前后、修学旅行、校园封锁期与昼夜限定（`×` / `△`），防止把自由社群或周日商店排进锁死日；
+   - **欲石/宝箱/机关罗盘方位与精确解法**：核对带小地图实机截图，补齐密码锁数字、二进制灯板码、认证问答与走法图步序；
+   - **强敌与多阶段 Boss 弱点/反吸禁忌**：严查物理无效、多臂双反射、阶段换形态机制，杜绝推荐反弹/吸收属性；
+   - **队友入队/离队时间窗**：核对限定技能学习日（如爵士周日）与剧情战阵容，避免推荐尚未入队或已离队的角色；
+   - **简中 vs 繁中 / 原版题库隔离**：核对课堂问答、考试、电视问答与填字，防止把原版旧答案或英文/繁中改题混入简中库；
+   - **跨文件口径统一**：核查阶段正文、阶段清单文案、配图 `caption`、尾章总结与 `dossier.json` 之间零自相矛盾。
+2. **双向判伪（严禁盲从纸媒反改）**：
+   - 攻略书自身常夹带**原版遗留技能表、错印截止日、繁简混印或排版笔误**；凡杂志与站内冲突，必须结合目标版本实机资料（简中/日版权威 wiki、实机截图）二次裁定，明确列出「站内实锤错（必修）」与「纸媒误印（不跟改）」。
+3. **顺手补齐详度**：
+   - 若发现中后期阶段正文偏简略，直接将核验过的密码、机关步序、Boss 全波次弱点表、关键借书/网购/发榜领奖/暂封期提醒同步写入对应阶段，保证全作详度前后一致，同时严格保留全部既有 `checklist[].id` 不变。
+
+---
+
+## 五、交付前五项必跑校验
+
+1. `node --check web/app.js`、`web/ai.js`、`web/dossier.js`、`web/sw.js`；
+2. `uv run --python 3.13 python tests/check_content.py`（须覆盖 `floorMaps`、`socialLinks`、`calendarMonths`、`quizzes`、`trophies` 与 `media/` 文件存在性）；
+3. `uv run --python 3.13 python tests/test_server.py`（补充未登录 `303`/`401`、非法 `?v=` 降级 `private, no-cache`、304、目录穿越 `404` 及 `/api/bootstrap` `dossierInfo` 断言）；
+4. Node 实跑 `web/app.js` 的 `renderMarkdown` 渲染全站全部阶段，确认零未替换 `[[check:...]]`、零转义 HTML（注意 Markdown 表格内勿写原始 `<br>`）、零畸形表格；
+5. 对照 `git show HEAD:...` 脚本证明全站 `checklist[].id`、`metric`、`metricValue` 与分组标题括号计数（`（N 项）`）100% 零漂移。
