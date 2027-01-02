@@ -688,7 +688,13 @@ class MCPOAuthManager:
         if len(clean_uris) != len(raw_uris):
             return None
         auth_method = str(doc.get("token_endpoint_auth_method") or "none").strip()
-        if auth_method != "none":
+        raw_supported = doc.get("token_endpoint_auth_methods_supported")
+        supported_methods = (
+            [str(m).strip() for m in raw_supported if isinstance(m, str)]
+            if isinstance(raw_supported, list)
+            else []
+        )
+        if auth_method != "none" and "none" not in supported_methods:
             return None
         parsed_cid = urllib.parse.urlsplit(client_id_url)
         fallback_name = parsed_cid.hostname or "MCP Client"

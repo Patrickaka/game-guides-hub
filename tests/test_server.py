@@ -4970,7 +4970,8 @@ class TestMCPAndOAuth(unittest.TestCase):
                     "client_id": cimd_id,
                     "client_name": "ChatGPT Official",
                     "redirect_uris": [cb_uri],
-                    "token_endpoint_auth_method": "none",
+                    "token_endpoint_auth_method": "private_key_jwt",
+                    "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
                 }
             ).encode("utf-8"),
         )
