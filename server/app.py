@@ -29,16 +29,20 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, parse_qsl, unquote, urlparse
 
 try:
     from ai_assistant import AIAssistantService
     from gemini_client import GeminiClient
     from library_sync import LibrarySyncManager, PLATFORMS as LIBRARY_PLATFORMS, SyncError, default_http_request
+    from mcp_oauth import MCPOAuthManager, OAUTH_CSRF_TTL_SECONDS, SlidingWindowLimiter, resolve_public_origin
+    from mcp_server import GuideMCPServer, InsufficientScopeError
 except ImportError:
     from server.ai_assistant import AIAssistantService
     from server.gemini_client import GeminiClient
     from server.library_sync import LibrarySyncManager, PLATFORMS as LIBRARY_PLATFORMS, SyncError, default_http_request
+    from server.mcp_oauth import MCPOAuthManager, OAUTH_CSRF_TTL_SECONDS, SlidingWindowLimiter, resolve_public_origin
+    from server.mcp_server import GuideMCPServer, InsufficientScopeError
 
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("image/avif", ".avif")
@@ -61,6 +65,26 @@ MAX_AI_BODY_BYTES = 6 * 1024 * 1024  # 6 MiB (for multimodal screenshot Q&A)
 RATE_LIMIT_WINDOW = 600  # 10 minutes
 RATE_LIMIT_MAX_FAILS = 10
 RATE_LIMIT_LOCKOUT = 900  # 15 minutes
+MAX_MCP_BODY_BYTES = 1024 * 1024  # 1 MiB
+MCP_CORS_PATHS = frozenset(
+    {
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-protected-resource/mcp",
+        "/.well-known/oauth-protected-resource/mcp/",
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/openid-configuration",
+        "/oauth/register",
+        "/oauth/token",
+        "/oauth/revoke",
+        "/mcp",
+        "/mcp/",
+    }
+)
+OAUTH_AUTHORIZE_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; "
+    "form-action 'self' https: http://localhost:* http://127.0.0.1:* http://[::1]:*; "
+    "frame-ancestors 'none'"
+)
 
 
 def now_ms() -> int:
@@ -815,6 +839,8 @@ class GuideApp:
         initial_passcode: str | None = None,
         http_req=None,
         start_library_scheduler: bool = False,
+        cimd_fetcher=None,
+        allow_insecure_cimd_for_test: bool = False,
     ) -> None:
         self.root_dir = root_dir.resolve()
         self.web_dir = self.root_dir / "web"
@@ -836,9 +862,22 @@ class GuideApp:
             db_path=self.db.db_path,
             client=GeminiClient(http_req=shared_http),
         )
+        self.mcp_oauth = MCPOAuthManager(
+            db_path=self.db.db_path,
+            secrets_store=self.secrets,
+            cimd_fetcher=cimd_fetcher,
+            allow_insecure_cimd_for_test=allow_insecure_cimd_for_test,
+        )
+        self.mcp = GuideMCPServer(self)
         self.limiter = RateLimiter()
+        self.dcr_limiter = SlidingWindowLimiter(
+            per_ip_limit=15,
+            global_limit=60,
+            window_seconds=3600,
+        )
         self.secure_cookie = secure_cookie
         self.cookie_name = "__Host-guide_session" if secure_cookie else "guide_session"
+        self.oauth_csrf_cookie_name = "__Host-guide_oauth_csrf" if secure_cookie else "guide_oauth_csrf"
 
     def get_ai_config(self) -> dict[str, Any]:
         return (self.library.config_store.load().get("ai_match") or {})
@@ -896,9 +935,14 @@ def make_handler(app: GuideApp):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "same-origin")
+            has_conn_hdr = False
             if extra_headers:
                 for k, v in extra_headers:
+                    if k.lower() == "connection":
+                        has_conn_hdr = True
                     self.send_header(k, v)
+            if self.close_connection and not has_conn_hdr:
+                self.send_header("Connection", "close")
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
@@ -927,13 +971,9 @@ def make_handler(app: GuideApp):
             self.end_headers()
 
         def _read_json_body(self, max_bytes: int = MAX_BODY_BYTES) -> dict[str, Any] | None:
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
+            raw = self._read_raw_body(max_bytes=max_bytes)
+            if not raw:
                 return None
-            if length <= 0 or length > max_bytes:
-                return None
-            raw = self.rfile.read(length)
             try:
                 parsed = json.loads(raw.decode("utf-8"))
                 return parsed if isinstance(parsed, dict) else None
@@ -1087,6 +1127,418 @@ def make_handler(app: GuideApp):
                 parts.append("Secure")
             return ("Set-Cookie", "; ".join(parts))
 
+        def _oauth_csrf_cookie_header(self, nonce: str, max_age: int) -> tuple[str, str]:
+            parts = [
+                f"{app.oauth_csrf_cookie_name}={nonce}",
+                "Path=/",
+                f"Max-Age={max_age}",
+                "HttpOnly",
+                "SameSite=Lax",
+            ]
+            if app.secure_cookie:
+                parts.append("Secure")
+            return ("Set-Cookie", "; ".join(parts))
+
+        def _public_origin(self) -> str:
+            return resolve_public_origin(self.headers, app.secure_cookie)
+
+        @staticmethod
+        def _mcp_cors_headers() -> list[tuple[str, str]]:
+            return [
+                ("Access-Control-Allow-Origin", "*"),
+                ("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS"),
+                (
+                    "Access-Control-Allow-Headers",
+                    "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id",
+                ),
+                ("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate"),
+                ("Access-Control-Max-Age", "600"),
+            ]
+
+        def _send_empty(
+            self,
+            status: int,
+            extra_headers: list[tuple[str, str]] | None = None,
+        ) -> None:
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "same-origin")
+            if extra_headers:
+                for k, v in extra_headers:
+                    self.send_header(k, v)
+            self.end_headers()
+
+        def _send_oauth_redirect(
+            self,
+            location: str,
+            extra_headers: list[tuple[str, str]] | None = None,
+        ) -> None:
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if extra_headers:
+                for k, v in extra_headers:
+                    self.send_header(k, v)
+            self.end_headers()
+
+        def _read_chunked_body(self, max_bytes: int) -> bytes | None:
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                size_line = self.rfile.readline(1024)
+                if not size_line or not size_line.endswith(b"\n"):
+                    self.close_connection = True
+                    return None
+                size_str = size_line.strip().split(b";", 1)[0].strip()
+                try:
+                    chunk_size = int(size_str, 16)
+                except ValueError:
+                    self.close_connection = True
+                    return None
+                if chunk_size < 0 or total + chunk_size > max_bytes:
+                    self.close_connection = True
+                    return None
+                if chunk_size == 0:
+                    while True:
+                        trailer = self.rfile.readline(4096)
+                        if not trailer:
+                            self.close_connection = True
+                            return None
+                        if trailer in (b"\r\n", b"\n"):
+                            break
+                    return b"".join(chunks)
+                data = self.rfile.read(chunk_size)
+                if len(data) != chunk_size:
+                    self.close_connection = True
+                    return None
+                crlf = self.rfile.read(2)
+                if crlf != b"\r\n":
+                    self.close_connection = True
+                    return None
+                chunks.append(data)
+                total += chunk_size
+
+        def _read_raw_body(self, max_bytes: int = MAX_BODY_BYTES) -> bytes | None:
+            te = (self.headers.get("Transfer-Encoding") or "").lower()
+            if "chunked" in te:
+                return self._read_chunked_body(max_bytes)
+            cl_raw = self.headers.get("Content-Length")
+            if cl_raw is None:
+                return b""
+            try:
+                length = int(cl_raw)
+            except ValueError:
+                self.close_connection = True
+                return None
+            if length < 0 or length > max_bytes:
+                self.close_connection = True
+                return None
+            if length == 0:
+                return b""
+            data = self.rfile.read(length)
+            if len(data) != length:
+                self.close_connection = True
+                return None
+            return data
+
+        def _read_form_or_json_params(self, max_bytes: int = 64 * 1024) -> dict[str, str] | None:
+            raw = self._read_raw_body(max_bytes=max_bytes)
+            if raw is None:
+                return None
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            text = raw.decode("utf-8", errors="replace")
+            if ctype == "application/json":
+                try:
+                    parsed = json.loads(text) if text.strip() else {}
+                except Exception:
+                    return None
+                if not isinstance(parsed, dict):
+                    return None
+                return {str(k): "" if v is None else str(v) for k, v in parsed.items()}
+            # Default: application/x-www-form-urlencoded (OAuth 2.1 standard)
+            if not text.strip():
+                return {}
+            return {k: v for k, v in parse_qsl(text, keep_blank_values=True)}
+
+        def _send_mcp_unauthorized(self, origin: str, error: str | None = None) -> None:
+            if self.headers.get("Content-Length") or self.headers.get("Transfer-Encoding"):
+                self.close_connection = True
+            hdrs = list(self._mcp_cors_headers())
+            hdrs.append(
+                (
+                    "WWW-Authenticate",
+                    app.mcp_oauth.www_authenticate_header(origin, error=error),
+                )
+            )
+            self._send_json(401, {"error": error or "unauthorized"}, extra_headers=hdrs)
+
+        def _handle_mcp_get(self, origin: str) -> None:
+            auth = app.mcp_oauth.authenticate_bearer(
+                self.headers.get("Authorization"), f"{origin}/mcp"
+            )
+            if not auth:
+                self._send_mcp_unauthorized(
+                    origin,
+                    error="invalid_token" if self.headers.get("Authorization") else None,
+                )
+                return
+            hdrs = list(self._mcp_cors_headers())
+            hdrs.append(("Allow", "POST, DELETE, OPTIONS"))
+            self._send_json(
+                405,
+                {
+                    "error": "method_not_allowed",
+                    "message": "This MCP server runs in stateless Streamable HTTP mode; send JSON-RPC requests via POST /mcp.",
+                },
+                extra_headers=hdrs,
+            )
+
+        def _handle_mcp_post(self, origin: str) -> None:
+            auth = app.mcp_oauth.authenticate_bearer(
+                self.headers.get("Authorization"), f"{origin}/mcp"
+            )
+            if not auth:
+                self._send_mcp_unauthorized(
+                    origin,
+                    error="invalid_token" if self.headers.get("Authorization") else None,
+                )
+                return
+            raw = self._read_raw_body(max_bytes=MAX_MCP_BODY_BYTES)
+            cors = self._mcp_cors_headers()
+            if raw is None or not raw.strip():
+                self._send_json(
+                    400,
+                    {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error: empty or oversized body"}},
+                    extra_headers=cors,
+                )
+                return
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except Exception:
+                self._send_json(
+                    400,
+                    {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error: invalid JSON"}},
+                    extra_headers=cors,
+                )
+                return
+            try:
+                status, result_obj = app.mcp.handle_jsonrpc(payload, auth, origin)
+            except InsufficientScopeError as e:
+                hdrs = list(cors)
+                hdrs.append(
+                    (
+                        "WWW-Authenticate",
+                        app.mcp_oauth.www_authenticate_header(
+                            origin,
+                            error="insufficient_scope",
+                            error_description=str(e),
+                            scope="guides:read guides:write offline_access",
+                        ),
+                    )
+                )
+                self._send_json(
+                    403,
+                    {"error": "insufficient_scope", "error_description": str(e)},
+                    extra_headers=hdrs,
+                )
+                return
+            if result_obj is None:
+                self._send_empty(status, extra_headers=cors)
+                return
+            accept = (self.headers.get("Accept") or "").lower()
+            if "text/event-stream" in accept and "application/json" not in accept and "*/*" not in accept:
+                sse_body = f"event: message\ndata: {json.dumps(result_obj, ensure_ascii=False)}\n\n".encode("utf-8")
+                self._send_bytes(
+                    status,
+                    sse_body,
+                    "text/event-stream; charset=utf-8",
+                    extra_headers=cors,
+                    cache_control="no-store",
+                )
+                return
+            self._send_json(status, result_obj, extra_headers=cors)
+
+        def _handle_oauth_authorize_get(self, qs: dict[str, list[str]], origin: str) -> None:
+            flat = {k: vals[0] for k, vals in qs.items() if vals}
+            auth_req, redirect_err, fatal_err = app.mcp_oauth.validate_authorize_params(
+                flat, origin, client_ip=self._client_ip()
+            )
+            if fatal_err:
+                html_out = app.mcp_oauth.render_error_html(fatal_err).encode("utf-8")
+                self._send_bytes(
+                    400,
+                    html_out,
+                    "text/html; charset=utf-8",
+                    extra_headers=[("Content-Security-Policy", OAUTH_AUTHORIZE_CSP)],
+                    cache_control="no-store",
+                )
+                return
+            if redirect_err:
+                self._send_oauth_redirect(redirect_err)
+                return
+            assert auth_req is not None
+            nonce, csrf_token = app.mcp_oauth.sign_csrf_bundle(auth_req)
+            html_out = app.mcp_oauth.render_authorize_html(
+                auth_req,
+                csrf_token,
+                is_logged_in=self._is_authenticated(),
+            ).encode("utf-8")
+            self._send_bytes(
+                200,
+                html_out,
+                "text/html; charset=utf-8",
+                extra_headers=[
+                    ("Content-Security-Policy", OAUTH_AUTHORIZE_CSP),
+                    self._oauth_csrf_cookie_header(nonce, OAUTH_CSRF_TTL_SECONDS),
+                ],
+                cache_control="no-store",
+            )
+
+        def _handle_oauth_authorize_post(self, origin: str) -> None:
+            params = self._read_form_or_json_params()
+            if not params:
+                html_out = app.mcp_oauth.render_error_html("无效的授权表单提交。").encode("utf-8")
+                self._send_bytes(
+                    400,
+                    html_out,
+                    "text/html; charset=utf-8",
+                    extra_headers=[("Content-Security-Policy", OAUTH_AUTHORIZE_CSP)],
+                    cache_control="no-store",
+                )
+                return
+            cookie_nonce = self._get_cookie(app.oauth_csrf_cookie_name)
+            bundle = app.mcp_oauth.verify_csrf_bundle(cookie_nonce, params.get("csrf_token"))
+            if not bundle:
+                html_out = app.mcp_oauth.render_error_html(
+                    "授权会话已过期或安全校验失败，请返回 ChatGPT 重新发起连接。"
+                ).encode("utf-8")
+                self._send_bytes(
+                    400,
+                    html_out,
+                    "text/html; charset=utf-8",
+                    extra_headers=[
+                        ("Content-Security-Policy", OAUTH_AUTHORIZE_CSP),
+                        self._oauth_csrf_cookie_header("", 0),
+                    ],
+                    cache_control="no-store",
+                )
+                return
+
+            client = app.mcp_oauth.get_or_resolve_client(str(bundle["cid"]))
+            redirect_uri = str(bundle["ru"])
+            if not client or redirect_uri not in client["redirect_uris"]:
+                html_out = app.mcp_oauth.render_error_html("客户端信息已失效，请重新发起授权。").encode("utf-8")
+                self._send_bytes(
+                    400,
+                    html_out,
+                    "text/html; charset=utf-8",
+                    extra_headers=[
+                        ("Content-Security-Policy", OAUTH_AUTHORIZE_CSP),
+                        self._oauth_csrf_cookie_header("", 0),
+                    ],
+                    cache_control="no-store",
+                )
+                return
+
+            state = str(bundle.get("st") or "")
+            scope_str = str(bundle.get("sc") or "")
+            auth_req = {
+                "client": client,
+                "client_id": client["client_id"],
+                "redirect_uri": redirect_uri,
+                "state": state,
+                "code_challenge": str(bundle["cc"]),
+                "code_challenge_method": "S256",
+                "scope": scope_str,
+                "scopes": [s for s in scope_str.split() if s],
+                "resource": str(bundle.get("res") or f"{origin}/mcp"),
+            }
+            decision = (params.get("decision") or "").strip().lower()
+            if decision != "approve":
+                cb = app.mcp_oauth.build_callback_url(
+                    redirect_uri,
+                    origin,
+                    error="access_denied",
+                    error_description="The user denied the authorization request.",
+                    state=state,
+                )
+                self._send_oauth_redirect(cb, extra_headers=[self._oauth_csrf_cookie_header("", 0)])
+                return
+
+            if not self._is_authenticated():
+                ip = self._client_ip()
+                blocked_secs = app.limiter.check_blocked(ip)
+                if blocked_secs > 0:
+                    new_nonce, new_csrf = app.mcp_oauth.sign_csrf_bundle(auth_req)
+                    html_out = app.mcp_oauth.render_authorize_html(
+                        auth_req,
+                        new_csrf,
+                        is_logged_in=False,
+                        error_message=f"尝试次数过多，请 {blocked_secs} 秒后再试。",
+                    ).encode("utf-8")
+                    self._send_bytes(
+                        429,
+                        html_out,
+                        "text/html; charset=utf-8",
+                        extra_headers=[
+                            ("Content-Security-Policy", OAUTH_AUTHORIZE_CSP),
+                            self._oauth_csrf_cookie_header(new_nonce, OAUTH_CSRF_TTL_SECONDS),
+                        ],
+                        cache_control="no-store",
+                    )
+                    return
+                passcode = params.get("passcode") or ""
+                if not passcode or not app.secrets.verify_passcode(passcode):
+                    app.limiter.record_failure(ip)
+                    new_nonce, new_csrf = app.mcp_oauth.sign_csrf_bundle(auth_req)
+                    html_out = app.mcp_oauth.render_authorize_html(
+                        auth_req,
+                        new_csrf,
+                        is_logged_in=False,
+                        error_message="专属口令不正确，请重新输入。",
+                    ).encode("utf-8")
+                    self._send_bytes(
+                        401,
+                        html_out,
+                        "text/html; charset=utf-8",
+                        extra_headers=[
+                            ("Content-Security-Policy", OAUTH_AUTHORIZE_CSP),
+                            self._oauth_csrf_cookie_header(new_nonce, OAUTH_CSRF_TTL_SECONDS),
+                        ],
+                        cache_control="no-store",
+                    )
+                    return
+                app.limiter.record_success(ip)
+
+            code = app.mcp_oauth.issue_authorization_code(
+                client_id=auth_req["client_id"],
+                redirect_uri=redirect_uri,
+                scope=scope_str,
+                resource=auth_req["resource"],
+                code_challenge=auth_req["code_challenge"],
+            )
+            cb = app.mcp_oauth.build_callback_url(
+                redirect_uri,
+                origin,
+                code=code,
+                state=state,
+            )
+            self._send_oauth_redirect(cb, extra_headers=[self._oauth_csrf_cookie_header("", 0)])
+
+        def do_OPTIONS(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            if path in MCP_CORS_PATHS:
+                self._send_empty(204, extra_headers=self._mcp_cors_headers())
+                return
+            self._send_empty(405)
+
         def do_HEAD(self) -> None:
             self.do_GET()
 
@@ -1097,6 +1549,37 @@ def make_handler(app: GuideApp):
 
             if path == "/healthz":
                 self._send_bytes(200, b"ok\n", "text/plain; charset=utf-8")
+                return
+
+            # Public OAuth 2.1 Discovery & MCP endpoints (protected via OAuth/Bearer rather than site cookies)
+            if path in (
+                "/.well-known/oauth-protected-resource",
+                "/.well-known/oauth-protected-resource/mcp",
+                "/.well-known/oauth-protected-resource/mcp/",
+            ):
+                origin = self._public_origin()
+                self._send_json(
+                    200,
+                    app.mcp_oauth.protected_resource_metadata(origin),
+                    extra_headers=self._mcp_cors_headers(),
+                )
+                return
+
+            if path in ("/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"):
+                origin = self._public_origin()
+                self._send_json(
+                    200,
+                    app.mcp_oauth.authorization_server_metadata(origin),
+                    extra_headers=self._mcp_cors_headers(),
+                )
+                return
+
+            if path == "/oauth/authorize":
+                self._handle_oauth_authorize_get(qs, self._public_origin())
+                return
+
+            if path in ("/mcp", "/mcp/"):
+                self._handle_mcp_get(self._public_origin())
                 return
 
             if path == "/login":
@@ -1491,6 +1974,67 @@ def make_handler(app: GuideApp):
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
+
+            if path == "/oauth/register":
+                ip = self._client_ip()
+                allowed, retry_after = app.dcr_limiter.allow(ip)
+                if not allowed:
+                    self.close_connection = True
+                    hdrs = list(self._mcp_cors_headers())
+                    hdrs.append(("Retry-After", str(retry_after)))
+                    self._send_json(
+                        429,
+                        {"error": "too_many_requests", "error_description": f"Retry after {retry_after}s"},
+                        extra_headers=hdrs,
+                    )
+                    return
+                body = self._read_json_body(max_bytes=64 * 1024)
+                if not isinstance(body, dict):
+                    self._send_json(
+                        400,
+                        {"error": "invalid_client_metadata", "error_description": "Expected JSON object."},
+                        extra_headers=self._mcp_cors_headers(),
+                    )
+                    return
+                status, resp = app.mcp_oauth.register_client(body)
+                self._send_json(status, resp, extra_headers=self._mcp_cors_headers())
+                return
+
+            if path == "/oauth/authorize":
+                self._handle_oauth_authorize_post(self._public_origin())
+                return
+
+            if path == "/oauth/token":
+                params = self._read_form_or_json_params()
+                cors = list(self._mcp_cors_headers())
+                cors.append(("Pragma", "no-cache"))
+                if params is None:
+                    self._send_json(
+                        400,
+                        {"error": "invalid_request", "error_description": "Malformed token request body."},
+                        extra_headers=cors,
+                    )
+                    return
+                status, resp = app.mcp_oauth.handle_token_request(
+                    params,
+                    self.headers.get("Authorization"),
+                    self._public_origin(),
+                    client_ip=self._client_ip(),
+                )
+                if status == 401:
+                    cors.append(("WWW-Authenticate", 'Basic realm="game-guides-hub"'))
+                self._send_json(status, resp, extra_headers=cors)
+                return
+
+            if path == "/oauth/revoke":
+                params = self._read_form_or_json_params() or {}
+                app.mcp_oauth.revoke_token(params.get("token") or "")
+                self._send_json(200, {"ok": True}, extra_headers=self._mcp_cors_headers())
+                return
+
+            if path in ("/mcp", "/mcp/"):
+                self._handle_mcp_post(self._public_origin())
+                return
 
             if path == "/api/login":
                 ip = self._client_ip()
@@ -2008,11 +2552,24 @@ def make_handler(app: GuideApp):
             self._send_json(404, {"error": "not_found"})
 
         def do_DELETE(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            if path in ("/mcp", "/mcp/"):
+                origin = self._public_origin()
+                auth = app.mcp_oauth.authenticate_bearer(
+                    self.headers.get("Authorization"), f"{origin}/mcp"
+                )
+                if not auth:
+                    self._send_mcp_unauthorized(
+                        origin,
+                        error="invalid_token" if self.headers.get("Authorization") else None,
+                    )
+                    return
+                self._send_empty(204, extra_headers=self._mcp_cors_headers())
+                return
             if not self._is_authenticated():
                 self._send_unauthorized()
                 return
-            parsed = urlparse(self.path)
-            path = unquote(parsed.path)
             qs = parse_qs(parsed.query)
             m_lib_game = re.match(r"^/api/library/games/([^/]+)$", path)
             if m_lib_game:
@@ -2047,6 +2604,35 @@ def main() -> None:
         help="Disable Secure flag on cookies (local HTTP development only)",
     )
     parser.add_argument("--set-passcode", default=None, help="Set or update passcode and exit")
+    parser.add_argument(
+        "--create-mcp-token",
+        default=None,
+        metavar="NAME",
+        help="Create a static MCP Bearer token (printed once) and exit",
+    )
+    parser.add_argument(
+        "--mcp-token-scope",
+        choices=("read", "readwrite"),
+        default="readwrite",
+        help="Scope for --create-mcp-token (default: readwrite)",
+    )
+    parser.add_argument(
+        "--mcp-token-days",
+        type=int,
+        default=0,
+        help="Expiry in days for --create-mcp-token (0 = never expires)",
+    )
+    parser.add_argument(
+        "--list-mcp-tokens",
+        action="store_true",
+        help="List static MCP Bearer tokens and exit",
+    )
+    parser.add_argument(
+        "--revoke-mcp-token",
+        default=None,
+        metavar="ID_OR_NAME",
+        help="Revoke a static MCP Bearer token by ID or name and exit",
+    )
     args = parser.parse_args()
 
     data_dir = Path(args.data_dir)
@@ -2054,6 +2640,41 @@ def main() -> None:
         store = SecretStore(data_dir / "secrets.json")
         store.set_passcode(args.set_passcode)
         print(f"Passcode updated in {store.path}")
+        return
+
+    if args.create_mcp_token is not None:
+        mgr = MCPOAuthManager(data_dir / "progress.db", secrets_store=None)
+        rec = mgr.create_static_token(
+            args.create_mcp_token,
+            scope_mode=args.mcp_token_scope,
+            days=args.mcp_token_days,
+        )
+        print(f"Created static MCP token (save it now; plaintext will not be shown again):")
+        print(f"  ID:      {rec['id']}")
+        print(f"  Name:    {rec['name']}")
+        print(f"  Scope:   {rec['scope']}")
+        print(f"  Expires: {rec['expires_at'] or 'never'}")
+        print(f"  Token:   {rec['token']}")
+        return
+
+    if args.list_mcp_tokens:
+        mgr = MCPOAuthManager(data_dir / "progress.db", secrets_store=None)
+        tokens = mgr.list_static_tokens()
+        if not tokens:
+            print("No static MCP tokens.")
+            return
+        for t in tokens:
+            status = "revoked" if t["revoked"] else "active"
+            print(
+                f"{t['id']}  name={t['name']}  scope={t['scope']}  status={status}  "
+                f"expires={t['expires_at'] or 'never'}  last_used={t['last_used_at'] or 0}"
+            )
+        return
+
+    if args.revoke_mcp_token is not None:
+        mgr = MCPOAuthManager(data_dir / "progress.db", secrets_store=None)
+        cnt = mgr.revoke_static_token(args.revoke_mcp_token)
+        print(f"Revoked {cnt} static MCP token(s).")
         return
 
     app = GuideApp(

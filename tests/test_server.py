@@ -4570,5 +4570,851 @@ class TestAIProviderProfileIsolation(unittest.TestCase):
         self.assertFalse(is_safe_public_url("http://169.254.169.254/latest/meta-data"))
 
 
+class TestMCPAndOAuth(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.tmpdir.name)
+        self.cimd_docs: dict[str, tuple[int, bytes]] = {}
+
+        def fake_cimd(url: str) -> tuple[int, bytes]:
+            if url in self.cimd_docs:
+                return self.cimd_docs[url]
+            return 404, b""
+
+        self.app = GuideApp(
+            root_dir=ROOT,
+            data_dir=self.data_dir,
+            secure_cookie=False,
+            initial_passcode="mcp-secret-2027",
+            cimd_fetcher=fake_cimd,
+            allow_insecure_cimd_for_test=True,
+        )
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.app.close()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmpdir.cleanup()
+
+    def raw_request(
+        self,
+        method: str,
+        path: str,
+        body: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, dict[str, str], bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        req_headers = dict(headers or {})
+        conn.request(method, path, body=body, headers=req_headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+        conn.close()
+        return resp.status, resp_headers, raw
+
+    def json_request(
+        self,
+        method: str,
+        path: str,
+        body: object | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, dict[str, str], bytes]:
+        hdrs = dict(headers or {})
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            hdrs.setdefault("Content-Type", "application/json")
+        return self.raw_request(method, path, body=payload, headers=hdrs)
+
+    def _pkce_pair(self) -> tuple[str, str]:
+        import base64
+        import hashlib
+        verifier = "test_pkce_verifier_0123456789abcdefghijklmnopqrstuvwxyz"
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
+        return verifier, challenge
+
+    def _extract_csrf(self, html_bytes: bytes, resp_headers: dict[str, str]) -> tuple[str, str]:
+        import re as _re
+        text = html_bytes.decode("utf-8")
+        m = _re.search(r'name="csrf_token"\s+value="([^"]+)"', text)
+        self.assertIsNotNone(m, "Missing csrf_token hidden input")
+        sc = resp_headers.get("set-cookie", "")
+        cookie_pair = sc.split(";", 1)[0]
+        self.assertTrue(cookie_pair.startswith("guide_oauth_csrf="))
+        return cookie_pair, m.group(1)
+
+    def _mcp_rpc(
+        self,
+        token: str,
+        method: str,
+        params: dict | None = None,
+        req_id: int | str | None = 1,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[int, dict[str, str], bytes]:
+        msg: dict = {"jsonrpc": "2.0", "method": method}
+        if req_id is not None:
+            msg["id"] = req_id
+        if params is not None:
+            msg["params"] = params
+        hdrs = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"}
+        if extra_headers:
+            hdrs.update(extra_headers)
+        return self.json_request("POST", "/mcp", msg, headers=hdrs)
+
+    def test_oauth_discovery_dcr_pkce_refresh_and_replay_protection(self) -> None:
+        from urllib.parse import parse_qs, urlencode, urlparse
+
+        fwd = {"X-Forwarded-Proto": "https", "Host": "guides.example.com"}
+
+        # 1. RFC 9728 & RFC 8414 discovery endpoints are publicly accessible without site cookie
+        for p in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
+            st, hdrs, raw = self.raw_request("GET", p, headers=fwd)
+            self.assertEqual(st, 200)
+            self.assertEqual(hdrs.get("access-control-allow-origin"), "*")
+            meta = json.loads(raw)
+            self.assertEqual(meta["resource"], "https://guides.example.com/mcp")
+            self.assertEqual(meta["authorization_servers"], ["https://guides.example.com"])
+
+        st, _, raw = self.raw_request("GET", "/.well-known/oauth-authorization-server", headers=fwd)
+        self.assertEqual(st, 200)
+        as_meta = json.loads(raw)
+        self.assertEqual(as_meta["issuer"], "https://guides.example.com")
+        self.assertEqual(as_meta["authorization_endpoint"], "https://guides.example.com/oauth/authorize")
+        self.assertEqual(as_meta["token_endpoint"], "https://guides.example.com/oauth/token")
+        self.assertEqual(as_meta["registration_endpoint"], "https://guides.example.com/oauth/register")
+        self.assertTrue(as_meta["authorization_response_iss_parameter_supported"])
+        self.assertTrue(as_meta["client_id_metadata_document_supported"])
+        self.assertEqual(as_meta["code_challenge_methods_supported"], ["S256"])
+
+        # 2. Unauthenticated /mcp returns 401 with WWW-Authenticate resource_metadata; OPTIONS returns 204
+        st, hdrs, _ = self.raw_request("OPTIONS", "/mcp")
+        self.assertEqual(st, 204)
+        self.assertIn("Mcp-Protocol-Version", hdrs.get("access-control-allow-headers", ""))
+
+        st, hdrs, _ = self.json_request("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=fwd)
+        self.assertEqual(st, 401)
+        self.assertIn(
+            'resource_metadata="https://guides.example.com/.well-known/oauth-protected-resource/mcp"',
+            hdrs.get("www-authenticate", ""),
+        )
+
+        # 3. DCR rejects unsafe redirect URIs and accepts ChatGPT connector callback
+        st, _, _ = self.json_request("POST", "/oauth/register", {"redirect_uris": ["javascript:alert(1)"]})
+        self.assertEqual(st, 400)
+        st, _, _ = self.json_request("POST", "/oauth/register", {"redirect_uris": ["https://chatgpt.com/cb#frag"]})
+        self.assertEqual(st, 400)
+
+        redirect_uri = "https://chatgpt.com/connector_platform_oauth_redirect"
+        st, _, raw = self.json_request(
+            "POST",
+            "/oauth/register",
+            {
+                "client_name": "ChatGPT",
+                "redirect_uris": [redirect_uri],
+                "token_endpoint_auth_method": "none",
+            },
+        )
+        self.assertEqual(st, 201)
+        client = json.loads(raw)
+        cid = client["client_id"]
+        self.assertTrue(cid.startswith("ggh_cli_"))
+
+        # 4. /oauth/authorize blocks open redirect on unknown client or mismatched redirect_uri
+        st, _, _ = self.raw_request("GET", "/oauth/authorize?client_id=unknown&redirect_uri=https://evil.test/cb")
+        self.assertEqual(st, 400)
+        st, _, _ = self.raw_request(
+            "GET",
+            "/oauth/authorize?" + urlencode({"client_id": cid, "redirect_uri": "https://evil.test/cb"}),
+        )
+        self.assertEqual(st, 400)
+
+        # Missing PKCE redirects with error + RFC 9207 iss
+        st, hdrs, _ = self.raw_request(
+            "GET",
+            "/oauth/authorize?" + urlencode({"client_id": cid, "redirect_uri": redirect_uri, "response_type": "code", "state": "s0"}),
+            headers=fwd,
+        )
+        self.assertEqual(st, 302)
+        err_q = parse_qs(urlparse(hdrs["location"]).query)
+        self.assertEqual(err_q["error"][0], "invalid_request")
+        self.assertEqual(err_q["iss"][0], "https://guides.example.com")
+        self.assertEqual(err_q["state"][0], "s0")
+
+        # 5. Full interactive PKCE authorization (wrong passcode -> 401; missing CSRF -> 400; correct passcode -> 302 with code & iss)
+        verifier, challenge = self._pkce_pair()
+        auth_qs = urlencode(
+            {
+                "response_type": "code",
+                "client_id": cid,
+                "redirect_uri": redirect_uri,
+                "scope": "guides:read guides:write offline_access",
+                "state": "chatgpt-state-42",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "resource": "https://guides.example.com/mcp",
+            }
+        )
+        st, hdrs, raw = self.raw_request("GET", f"/oauth/authorize?{auth_qs}", headers=fwd)
+        self.assertEqual(st, 200)
+        self.assertIn("default-src 'none'", hdrs.get("content-security-policy", ""))
+        csrf_cookie, csrf_token = self._extract_csrf(raw, hdrs)
+
+        # CSRF cookie missing -> rejected
+        st, _, _ = self.raw_request(
+            "POST",
+            "/oauth/authorize",
+            body=urlencode({"csrf_token": csrf_token, "decision": "approve", "passcode": "mcp-secret-2027"}).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **fwd},
+        )
+        self.assertEqual(st, 400)
+
+        # Wrong passcode -> 401 + fresh CSRF
+        st, hdrs, raw = self.raw_request(
+            "POST",
+            "/oauth/authorize",
+            body=urlencode({"csrf_token": csrf_token, "decision": "approve", "passcode": "wrong-pass"}).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Cookie": csrf_cookie, **fwd},
+        )
+        self.assertEqual(st, 401)
+        csrf_cookie, csrf_token = self._extract_csrf(raw, hdrs)
+
+        # Correct passcode -> 302 redirect with code + iss + state
+        st, hdrs, _ = self.raw_request(
+            "POST",
+            "/oauth/authorize",
+            body=urlencode({"csrf_token": csrf_token, "decision": "approve", "passcode": "mcp-secret-2027"}).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Cookie": csrf_cookie, **fwd},
+        )
+        self.assertEqual(st, 302)
+        cb_parsed = urlparse(hdrs["location"])
+        self.assertEqual(f"{cb_parsed.scheme}://{cb_parsed.netloc}{cb_parsed.path}", redirect_uri)
+        cb_q = parse_qs(cb_parsed.query)
+        self.assertEqual(cb_q["state"][0], "chatgpt-state-42")
+        self.assertEqual(cb_q["iss"][0], "https://guides.example.com")
+        code = cb_q["code"][0]
+
+        # 6. Token exchange: wrong PKCE verifier fails; valid form-encoded exchange succeeds
+        st, _, raw = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "client_id": cid,
+                    "code_verifier": "wrong_verifier_0123456789abcdefghijklmnopqrstuvwxyz",
+                }
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **fwd},
+        )
+        self.assertEqual(st, 400)
+        self.assertEqual(json.loads(raw)["error"], "invalid_grant")
+
+        st, hdrs, raw = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "client_id": cid,
+                    "code_verifier": verifier,
+                    "resource": "https://guides.example.com/mcp",
+                }
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **fwd},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("pragma"), "no-cache")
+        tok = json.loads(raw)
+        access_1 = tok["access_token"]
+        refresh_1 = tok["refresh_token"]
+        self.assertEqual(tok["token_type"], "Bearer")
+
+        # 7. Access token works on /mcp; replaying authorization code revokes token
+        st, _, _ = self._mcp_rpc(access_1, "ping", extra_headers=fwd)
+        self.assertEqual(st, 200)
+
+        st, _, _ = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "client_id": cid,
+                    "code_verifier": verifier,
+                }
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **fwd},
+        )
+        self.assertEqual(st, 400)
+        st, _, _ = self._mcp_rpc(access_1, "ping", extra_headers=fwd)
+        self.assertEqual(st, 401)
+
+        # 8. Logged-in browser session skips passcode on /oauth/authorize; test refresh rotation & replay revocation
+        st, hdrs, _ = self.json_request("POST", "/api/login", {"passcode": "mcp-secret-2027"})
+        self.assertEqual(st, 200)
+        site_cookie = hdrs["set-cookie"].split(";", 1)[0]
+
+        st, hdrs, raw = self.raw_request("GET", f"/oauth/authorize?{auth_qs}", headers={"Cookie": site_cookie, **fwd})
+        self.assertEqual(st, 200)
+        csrf_cookie, csrf_token = self._extract_csrf(raw, hdrs)
+        st, hdrs, _ = self.raw_request(
+            "POST",
+            "/oauth/authorize",
+            body=urlencode({"csrf_token": csrf_token, "decision": "approve"}).encode(),
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cookie": f"{site_cookie}; {csrf_cookie}",
+                **fwd,
+            },
+        )
+        self.assertEqual(st, 302)
+        code2 = parse_qs(urlparse(hdrs["location"]).query)["code"][0]
+
+        st, _, raw = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {
+                    "grant_type": "authorization_code",
+                    "code": code2,
+                    "redirect_uri": redirect_uri,
+                    "client_id": cid,
+                    "code_verifier": verifier,
+                }
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **fwd},
+        )
+        self.assertEqual(st, 200)
+        tok2 = json.loads(raw)
+        rt_old = tok2["refresh_token"]
+
+        # Refresh token rotation
+        st, _, raw = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {
+                    "grant_type": "refresh_token",
+                    "refresh_token": rt_old,
+                    "client_id": cid,
+                }
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **fwd},
+        )
+        self.assertEqual(st, 200)
+        tok3 = json.loads(raw)
+        self.assertNotEqual(tok3["refresh_token"], rt_old)
+        st, _, _ = self._mcp_rpc(tok3["access_token"], "ping", extra_headers=fwd)
+        self.assertEqual(st, 200)
+
+        # Replaying rotated refresh token revokes the entire token family
+        st, _, _ = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {
+                    "grant_type": "refresh_token",
+                    "refresh_token": rt_old,
+                    "client_id": cid,
+                }
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **fwd},
+        )
+        self.assertEqual(st, 400)
+        st, _, _ = self._mcp_rpc(tok3["access_token"], "ping", extra_headers=fwd)
+        self.assertEqual(st, 401)
+
+        # Deny flow returns error=access_denied
+        st, hdrs, raw = self.raw_request("GET", f"/oauth/authorize?{auth_qs}", headers={"Cookie": site_cookie, **fwd})
+        csrf_cookie, csrf_token = self._extract_csrf(raw, hdrs)
+        st, hdrs, _ = self.raw_request(
+            "POST",
+            "/oauth/authorize",
+            body=urlencode({"csrf_token": csrf_token, "decision": "deny"}).encode(),
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cookie": f"{site_cookie}; {csrf_cookie}",
+                **fwd,
+            },
+        )
+        self.assertEqual(st, 302)
+        self.assertEqual(parse_qs(urlparse(hdrs["location"]).query)["error"][0], "access_denied")
+
+    def test_oauth_cimd_discovery_and_ssrf_guard(self) -> None:
+        from urllib.parse import parse_qs, urlencode, urlparse
+        from mcp_oauth import is_public_https_url
+
+        # Production CIMD SSRF guard rejects non-HTTPS, loopback, link-local, RFC1918 and bare roots
+        self.assertFalse(is_public_https_url("http://chatgpt.com/oauth/client.json"))
+        self.assertFalse(is_public_https_url("https://127.0.0.1/oauth/client.json"))
+        self.assertFalse(is_public_https_url("https://169.254.169.254/latest/meta-data"))
+        self.assertFalse(is_public_https_url("https://10.0.0.1/client.json"))
+        self.assertFalse(is_public_https_url("https://chatgpt.com/"))
+
+        cimd_id = "https://chatgpt.com/oauth/client.json"
+        cb_uri = "https://chatgpt.com/connector_platform_oauth_redirect"
+        self.cimd_docs[cimd_id] = (
+            200,
+            json.dumps(
+                {
+                    "client_id": cimd_id,
+                    "client_name": "ChatGPT Official",
+                    "redirect_uris": [cb_uri],
+                    "token_endpoint_auth_method": "none",
+                }
+            ).encode("utf-8"),
+        )
+        verifier, challenge = self._pkce_pair()
+        qs = urlencode(
+            {
+                "response_type": "code",
+                "client_id": cimd_id,
+                "redirect_uri": cb_uri,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+            }
+        )
+        st, hdrs, raw = self.raw_request("GET", f"/oauth/authorize?{qs}")
+        self.assertEqual(st, 200)
+        self.assertIn("ChatGPT Official", raw.decode("utf-8"))
+        csrf_cookie, csrf_token = self._extract_csrf(raw, hdrs)
+        st, hdrs, _ = self.raw_request(
+            "POST",
+            "/oauth/authorize",
+            body=urlencode({"csrf_token": csrf_token, "decision": "approve", "passcode": "mcp-secret-2027"}).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Cookie": csrf_cookie},
+        )
+        self.assertEqual(st, 302)
+        code = parse_qs(urlparse(hdrs["location"]).query)["code"][0]
+
+        st, _, raw = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": cb_uri,
+                    "client_id": cimd_id,
+                    "code_verifier": verifier,
+                }
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        self.assertEqual(st, 200)
+        access_tok = json.loads(raw)["access_token"]
+        st, _, raw = self._mcp_rpc(access_tok, "tools/list")
+        self.assertEqual(st, 200)
+        tool_names = [t["name"] for t in json.loads(raw)["result"]["tools"]]
+        self.assertIn("search", tool_names)
+        self.assertIn("fetch", tool_names)
+        self.assertIn("update_checklist", tool_names)
+
+        # Revoke token via /oauth/revoke
+        st, _, _ = self.raw_request(
+            "POST",
+            "/oauth/revoke",
+            body=urlencode({"token": access_tok}).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        self.assertEqual(st, 200)
+        st, _, _ = self._mcp_rpc(access_tok, "ping")
+        self.assertEqual(st, 401)
+
+    def test_mcp_protocol_static_tokens_and_all_tools(self) -> None:
+        import subprocess
+
+        # 1. Seed a library game + cached awards for library tool tests
+        lib_game = self.app.library.db.create_manual_game(
+            {
+                "platform": "ps5",
+                "title": "女神异闻录5 皇家版",
+                "status": "playing",
+                "ownership": "digital",
+                "playtimeHours": 25.5,
+                "guideId": "p5r",
+                "notes": "刚打完鸭志田殿堂",
+            }
+        )
+        self.app.library.db.save_cached_awards(
+            lib_game["id"],
+            "trophy",
+            {
+                "supported": True,
+                "kind": "trophy",
+                "summary": {"earned": 1, "total": 2, "progress": 50},
+                "items": [
+                    {"id": "t1", "name": "色欲之城，陷落", "description": "攻陷鸭志田殿堂", "type": "bronze", "earned": True},
+                    {"id": "t2", "name": "传说中的怪盗", "description": "获得全部奖杯", "type": "platinum", "earned": False},
+                ],
+            },
+        )
+
+        # 2. Issue read-write and read-only static tokens (plus CLI smoke test)
+        rw_tok_rec = self.app.mcp_oauth.create_static_token("ci-rw", scope_mode="readwrite")
+        ro_tok_rec = self.app.mcp_oauth.create_static_token("ci-ro", scope_mode="read")
+        rw_token = rw_tok_rec["token"]
+        ro_token = ro_tok_rec["token"]
+
+        cli_out = subprocess.check_output(
+            [sys.executable, str(ROOT / "server" / "app.py"), "--data-dir", str(self.data_dir), "--list-mcp-tokens"],
+            text=True,
+        )
+        self.assertIn("ci-rw", cli_out)
+        self.assertNotIn(rw_token, cli_out)
+
+        # 3. Protocol checks: GET /mcp -> 405, DELETE /mcp -> 204, initialize, notification -> 202, SSE Accept
+        st, hdrs, _ = self.raw_request("GET", "/mcp", headers={"Authorization": f"Bearer {rw_token}"})
+        self.assertEqual(st, 405)
+        self.assertIn("POST", hdrs.get("allow", ""))
+
+        st, _, _ = self.raw_request("DELETE", "/mcp", headers={"Authorization": f"Bearer {rw_token}"})
+        self.assertEqual(st, 204)
+
+        st, _, raw = self._mcp_rpc(
+            rw_token,
+            "initialize",
+            {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "chatgpt", "version": "1.0"}},
+        )
+        self.assertEqual(st, 200)
+        init_res = json.loads(raw)["result"]
+        self.assertEqual(init_res["protocolVersion"], "2025-11-25")
+        self.assertEqual(init_res["serverInfo"]["name"], "game-guides-hub")
+
+        st, _, raw = self._mcp_rpc(rw_token, "notifications/initialized", req_id=None)
+        self.assertEqual(st, 202)
+        self.assertEqual(raw, b"")
+
+        # SSE-only Accept header receives valid event-stream frame
+        st, hdrs, raw = self._mcp_rpc(rw_token, "ping", extra_headers={"Accept": "text/event-stream"})
+        self.assertEqual(st, 200)
+        self.assertIn("text/event-stream", hdrs.get("content-type", ""))
+        self.assertTrue(raw.decode("utf-8").startswith("event: message\ndata: "))
+
+        # tools/list exposes all 12 tools with proper annotations
+        st, _, raw = self._mcp_rpc(rw_token, "tools/list")
+        tools = {t["name"]: t for t in json.loads(raw)["result"]["tools"]}
+        self.assertEqual(len(tools), 12)
+        self.assertTrue(tools["list_guides"]["annotations"]["readOnlyHint"])
+        self.assertFalse(tools["update_checklist"]["annotations"]["readOnlyHint"])
+        self.assertFalse(tools["update_library_game"]["annotations"]["readOnlyHint"])
+
+        def call_tool(token: str, name: str, arguments: dict) -> tuple[int, dict, dict]:
+            status, rh, body = self._mcp_rpc(token, "tools/call", {"name": name, "arguments": arguments})
+            parsed = json.loads(body) if body else {}
+            return status, rh, parsed
+
+        def tool_json(token: str, name: str, arguments: dict) -> dict:
+            status, _, parsed = call_tool(token, name, arguments)
+            self.assertEqual(status, 200, f"{name} failed: {parsed}")
+            res = parsed["result"]
+            self.assertFalse(res.get("isError"), f"{name} returned tool error: {res}")
+            return json.loads(res["content"][0]["text"])
+
+        # 4. Read tools: list_guides, get_guide_overview (alias resolution), get_stage_guide, search_guides, search_dossier, get_progress
+        guides_data = tool_json(rw_token, "list_guides", {})
+        self.assertGreaterEqual(guides_data["total"], 8)
+
+        overview = tool_json(rw_token, "get_guide_overview", {"game_id": "女神异闻录5 皇家版"})
+        self.assertEqual(overview["game_id"], "p5r")
+        self.assertIn("socialLinks", overview["dossier_sections"])
+        self.assertGreaterEqual(len(overview["stages"]), 12)
+
+        stage_data = tool_json(
+            rw_token,
+            "get_stage_guide",
+            {"game_id": "p5r", "stage_id": "1", "section_query": "鸭志田殿堂", "max_chars": 2000},
+        )
+        self.assertEqual(stage_data["stage_id"], "01")
+        self.assertIn("鸭志田", stage_data["markdown"])
+        self.assertTrue(stage_data["pagination"]["has_more"])
+        self.assertTrue(any(it["id"] == "p5r_s1_red" for it in stage_data["checklist"]))
+
+        search_res = tool_json(rw_token, "search_guides", {"query": "红欲石", "game_id": "p5r"})
+        self.assertGreater(search_res["returned"], 0)
+
+        dos_toc = tool_json(rw_token, "search_dossier", {"game_id": "p5r"})
+        self.assertIn("socialLinks", dos_toc["sections"])
+
+        dos_hit = tool_json(rw_token, "search_dossier", {"game_id": "p5r", "section": "socialLinks", "query": "伊格尔"})
+        self.assertGreaterEqual(dos_hit["returned"], 1)
+        self.assertFalse(dos_hit["items"][0]["data"]["unlockChecked"])
+
+        # 5. Write tool: update_checklist rejects hallucinated IDs atomically, commits valid IDs & syncs to web API
+        st, _, err_rpc = call_tool(
+            rw_token,
+            "update_checklist",
+            {
+                "game_id": "p5r",
+                "items": [
+                    {"id": "p5r_s1_red", "checked": True},
+                    {"id": "p5r_nonexistent_id", "checked": True},
+                ],
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(err_rpc["result"]["isError"])
+        checked_after_err, _ = self.app.db.get_game_progress("p5r")
+        self.assertFalse(checked_after_err.get("p5r_s1_red", False))
+
+        upd = tool_json(
+            rw_token,
+            "update_checklist",
+            {
+                "game_id": "p5r",
+                "items": [{"id": "p5r_s1_red", "checked": True}, {"id": "p5r_s1_coop_auto", "checked": True}],
+                "last_stage": "02",
+            },
+        )
+        self.assertTrue(upd["ok"])
+        self.assertEqual(upd["updated_count"], 2)
+        self.assertEqual(upd["last_stage"], "02")
+
+        # Verify web API and dossier immediately see the MCP write
+        prog = tool_json(rw_token, "get_progress", {"game_id": "p5r", "stage_id": "01", "status": "checked"})
+        checked_ids = {it["id"] for it in prog["items"]}
+        self.assertIn("p5r_s1_red", checked_ids)
+        dos_hit2 = tool_json(rw_token, "search_dossier", {"game_id": "p5r", "section": "socialLinks", "query": "伊格尔"})
+        self.assertTrue(dos_hit2["items"][0]["data"]["unlockChecked"])
+
+        # 6. Library tools: list_library_games, get_library_game_detail, update_library_game
+        lib_list = tool_json(rw_token, "list_library_games", {"platform": "ps5", "has_guide": True})
+        self.assertEqual(lib_list["returned"], 1)
+        self.assertEqual(lib_list["games"][0]["id"], lib_game["id"])
+
+        lib_detail = tool_json(rw_token, "get_library_game_detail", {"library_game_id": lib_game["id"], "award_filter": "unearned"})
+        self.assertEqual(lib_detail["awards"]["returned"], 1)
+        self.assertEqual(lib_detail["awards"]["items"][0]["id"], "t2")
+
+        lib_upd = tool_json(
+            rw_token,
+            "update_library_game",
+            {"library_game_id": lib_game["id"], "status": "completed", "notes": "已通关第三学期"},
+        )
+        self.assertEqual(lib_upd["game"]["status"], "completed")
+        self.assertEqual(lib_upd["game"]["notes"], "已通关第三学期")
+
+        # 7. ChatGPT Deep Research search & fetch
+        dr_search = tool_json(rw_token, "search", {"query": "鸭志田"})
+        dr_ids = [r["id"] for r in dr_search["results"]]
+        self.assertIn("stage:p5r:01", dr_ids)
+
+        dr_stage = tool_json(rw_token, "fetch", {"id": "stage:p5r:01"})
+        self.assertEqual(dr_stage["id"], "stage:p5r:01")
+        self.assertIn("鸭志田", dr_stage["text"])
+
+        dr_lib = tool_json(rw_token, "fetch", {"id": f"library:{lib_game['id']}"})
+        self.assertEqual(dr_lib["metadata"]["type"], "library")
+        self.assertIn("已通关第三学期", dr_lib["text"])
+
+        # 8. MCP Resources read
+        st, _, raw = self._mcp_rpc(rw_token, "resources/read", {"uri": "guide://games/p5r/stages/01"})
+        self.assertEqual(st, 200)
+        self.assertIn("鸭志田", json.loads(raw)["result"]["contents"][0]["text"])
+
+        # 9. Read-only static token allows reads, blocks writes with HTTP 403 insufficient_scope, and stops working once revoked
+        _ = tool_json(ro_token, "list_guides", {})
+        st, hdrs, _ = call_tool(ro_token, "update_checklist", {"game_id": "p5r", "items": [{"id": "p5r_s1_red", "checked": False}]})
+        self.assertEqual(st, 403)
+        self.assertIn('error="insufficient_scope"', hdrs.get("www-authenticate", ""))
+
+        st, _, _ = call_tool(ro_token, "update_library_game", {"library_game_id": lib_game["id"], "status": "dropped"})
+        self.assertEqual(st, 403)
+
+        self.assertEqual(self.app.mcp_oauth.revoke_static_token(ro_tok_rec["id"]), 1)
+        st, _, _ = self._mcp_rpc(ro_token, "ping")
+        self.assertEqual(st, 401)
+
+    def test_security_hardening_review_regressions(self) -> None:
+        import base64
+        import time as _time
+        from urllib.parse import parse_qs, urlencode, urlparse
+        from mcp_oauth import SlidingWindowLimiter, is_public_https_url, is_valid_redirect_uri, normalize_resource
+
+        fwd = {"X-Forwarded-Proto": "https", "Host": "GUIDES.EXAMPLE.COM:443"}
+
+        # 1. Discovery metadata & WWW-Authenticate include offline_access and revocation auth methods
+        st, _, raw = self.raw_request("GET", "/.well-known/oauth-authorization-server", headers=fwd)
+        self.assertEqual(st, 200)
+        as_meta = json.loads(raw)
+        self.assertEqual(as_meta["issuer"], "https://guides.example.com")
+        self.assertIn("none", as_meta["revocation_endpoint_auth_methods_supported"])
+
+        st, hdrs, _ = self.raw_request("POST", "/mcp", body=b"{}", headers={"Content-Type": "application/json", **fwd})
+        self.assertEqual(st, 401)
+        self.assertIn("offline_access", hdrs.get("www-authenticate", ""))
+        self.assertEqual(hdrs.get("connection", "").lower(), "close")
+
+        # 2. URI, SSRF & default-port normalization hardening
+        self.assertFalse(is_valid_redirect_uri("https://chatgpt.com@evil.com/cb"))
+        self.assertFalse(is_valid_redirect_uri("https://chatgpt.com/cb#"))
+        self.assertFalse(is_valid_redirect_uri("https://chatgpt.com/cb\r\nX-Injected: 1"))
+        self.assertFalse(is_public_https_url("https://chatgpt.com:8443/client.json"))
+        self.assertFalse(is_public_https_url("https://100.64.0.1/client.json"))
+        self.assertFalse(is_public_https_url("https://[::ffff:127.0.0.1]/client.json"))
+        self.assertEqual(normalize_resource("HTTPS://Guides.Example.Com:443/mcp/"), "https://guides.example.com/mcp")
+
+        # 3. Confidential client (client_secret_basic) + CSP allows HTTPS form redirect + malformed Basic -> 401 WWW-Authenticate
+        cb_uri = "https://chatgpt.com/connector_platform_oauth_redirect"
+        st, _, raw = self.json_request(
+            "POST",
+            "/oauth/register",
+            {"client_name": "BasicClient", "redirect_uris": [cb_uri], "token_endpoint_auth_method": "client_secret_basic"},
+        )
+        self.assertEqual(st, 201)
+        c_basic = json.loads(raw)
+        cid_b, sec_b = c_basic["client_id"], c_basic["client_secret"]
+
+        verifier, challenge = self._pkce_pair()
+        qs_b = urlencode(
+            {
+                "response_type": "code",
+                "client_id": cid_b,
+                "redirect_uri": cb_uri,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "scope": "offline_access",
+                "resource": "https://guides.example.com:443/mcp",
+            }
+        )
+        st, hdrs, raw = self.raw_request("GET", f"/oauth/authorize?{qs_b}", headers=fwd)
+        self.assertEqual(st, 200)
+        self.assertIn("form-action 'self' https:", hdrs.get("content-security-policy", ""))
+        csrf_c, csrf_t = self._extract_csrf(raw, hdrs)
+        st, hdrs, _ = self.raw_request(
+            "POST",
+            "/oauth/authorize",
+            body=urlencode({"csrf_token": csrf_t, "decision": "approve", "passcode": "mcp-secret-2027"}).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Cookie": csrf_c, **fwd},
+        )
+        self.assertEqual(st, 302)
+        code_b = parse_qs(urlparse(hdrs["location"]).query)["code"][0]
+
+        # Malformed Basic header (no colon) -> 401 + WWW-Authenticate: Basic
+        bad_basic = base64.b64encode(b"nocolon").decode("ascii")
+        st, hdrs, _ = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {"grant_type": "authorization_code", "code": code_b, "redirect_uri": cb_uri, "code_verifier": verifier}
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Basic {bad_basic}", **fwd},
+        )
+        self.assertEqual(st, 401)
+        self.assertIn("Basic", hdrs.get("www-authenticate", ""))
+
+        # Valid Basic auth exchanges code (note scope is offline_access only)
+        good_basic = base64.b64encode(f"{cid_b}:{sec_b}".encode("utf-8")).decode("ascii")
+        st, _, raw = self.raw_request(
+            "POST",
+            "/oauth/token",
+            body=urlencode(
+                {"grant_type": "authorization_code", "code": code_b, "redirect_uri": cb_uri, "code_verifier": verifier}
+            ).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Basic {good_basic}", **fwd},
+        )
+        self.assertEqual(st, 200)
+        tok_b = json.loads(raw)["access_token"]
+
+        # offline_access-only token is blocked from resources/list (403) and wrong resource host (401)
+        st, _, _ = self._mcp_rpc(tok_b, "resources/list", extra_headers=fwd)
+        self.assertEqual(st, 403)
+        st, _, _ = self._mcp_rpc(tok_b, "ping", extra_headers={"X-Forwarded-Proto": "https", "Host": "other.example.com"})
+        self.assertEqual(st, 401)
+
+        # 4. Active clients with live tokens survive DCR pruning; DCR limiter throttles 201 bursts
+        with self.app.mcp_oauth._lock, self.app.mcp_oauth._connect() as conn:
+            self.app.mcp_oauth._prune_inactive_clients(conn, "dcr", 0, int(_time.time()))
+        self.assertIsNotNone(self.app.mcp_oauth.get_or_resolve_client(cid_b))
+
+        self.app.dcr_limiter = SlidingWindowLimiter(per_ip_limit=2, global_limit=10, window_seconds=60)
+        for _ in range(2):
+            st, _, _ = self.json_request("POST", "/oauth/register", {"redirect_uris": [cb_uri]})
+            self.assertEqual(st, 201)
+        st, hdrs, _ = self.json_request("POST", "/oauth/register", {"redirect_uris": [cb_uri]})
+        self.assertEqual(st, 429)
+        self.assertTrue(int(hdrs.get("retry-after", "0")) >= 1)
+
+        # 5. Transfer-Encoding: chunked POST /mcp succeeds cleanly
+        rw_tok = self.app.mcp_oauth.create_static_token("chunk-test", scope_mode="readwrite")["token"]
+        rpc_bytes = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"}).encode("utf-8")
+        chunked_payload = (
+            f"{len(rpc_bytes[:10]):x}\r\n".encode()
+            + rpc_bytes[:10]
+            + b"\r\n"
+            + f"{len(rpc_bytes[10:]):x}\r\n".encode()
+            + rpc_bytes[10:]
+            + b"\r\n0\r\n\r\n"
+        )
+        st, _, raw = self.raw_request(
+            "POST",
+            "/mcp",
+            body=chunked_payload,
+            headers={
+                "Authorization": f"Bearer {rw_tok}",
+                "Content-Type": "application/json",
+                "Transfer-Encoding": "chunked",
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["id"], 9)
+
+        # 6. Batch limit > 20 rejected
+        oversized_batch = [{"jsonrpc": "2.0", "id": i, "method": "ping"} for i in range(21)]
+        st, _, raw = self.json_request(
+            "POST", "/mcp", oversized_batch, headers={"Authorization": f"Bearer {rw_tok}"}
+        )
+        self.assertEqual(st, 400)
+        self.assertEqual(json.loads(raw)["error"]["code"], -32600)
+
+        # 7. Tool quality checks: oot-switch2 maxHearts, dossier systems dict, level-2 section_query includes ###, Deep Research hash URLs, strict arg types
+        def call_raw(name: str, arguments: dict) -> dict:
+            status, _, body = self._mcp_rpc(rw_tok, "tools/call", {"name": name, "arguments": arguments}, extra_headers=fwd)
+            self.assertEqual(status, 200)
+            return json.loads(body)["result"]
+
+        # oot-switch2 maxHearts & null total on seedBag
+        oot_ov = json.loads(call_raw("get_guide_overview", {"game_id": "oot-switch2"})["content"][0]["text"])
+        oot_metrics = {m["key"]: m for m in oot_ov["metrics"]}
+        self.assertEqual(oot_metrics["maxHearts"]["current"], 3)
+        self.assertIsNone(oot_metrics["seedBag"]["total"])
+
+        # dossier systems dictionary is searchable
+        sys_res = json.loads(
+            call_raw("search_dossier", {"game_id": "p5r", "section": "systems", "query": "twins"})["content"][0]["text"]
+        )
+        self.assertGreaterEqual(sys_res["returned"], 1)
+
+        # section_query matching level-2 heading (## 1.2 ...) includes its child ### 4/18 subsections
+        st_sec = json.loads(
+            call_raw("get_stage_guide", {"game_id": "p5r", "stage_id": "01", "section_query": "1.2 自由行动解禁"})["content"][0]["text"]
+        )
+        self.assertIn("4/18", st_sec["markdown"])
+        self.assertIn("4/20", st_sec["markdown"])
+
+        # Deep Research URLs align with web/app.js hash router and library fetch rejects fuzzy match
+        dr = json.loads(call_raw("search", {"query": "鸭志田"})["content"][0]["text"])
+        stage_hit = next(r for r in dr["results"] if r["id"] == "stage:p5r:01")
+        self.assertEqual(stage_hit["url"], "https://guides.example.com/#/p5r/01")
+
+        self.app.library.db.create_manual_game({"platform": "ps5", "title": "Unique Fuzzy Guard Title"})
+        self.assertTrue(call_raw("fetch", {"id": "library:Unique Fuzzy"})["isError"])
+
+        # Strict parameter type guards (reject string "false", bool playtime_hours)
+        self.assertTrue(call_raw("get_stage_guide", {"game_id": "p5r", "stage_id": "01", "include_checklist": "false"})["isError"])
+        lib_g = self.app.library.db.list_games()[0]
+        self.assertTrue(call_raw("update_library_game", {"library_game_id": lib_g["id"], "playtime_hours": True})["isError"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

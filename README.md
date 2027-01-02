@@ -26,3 +26,24 @@ powershell -ExecutionPolicy Bypass -File .\deploy\publish.ps1 -RestartService
 sudo -u guideweb /usr/bin/python3 /data/guide/app/server/app.py --data-dir /data/guide/data --set-passcode "你的新口令"
 sudo systemctl restart guide-web.service
 ```
+
+## ChatGPT MCP 接入（Streamable HTTP + OAuth 2.1）
+服务端内置零依赖 MCP Streamable HTTP 端点（`/mcp`）与标准 OAuth 2.1 授权服务（PKCE S256 / DCR / CIMD / Refresh Token），兼容 ChatGPT Connectors / Developer Mode 与 Deep Research（`search` / `fetch`）：
+
+1. 在 ChatGPT 设置中开启 **Developer Mode（开发者模式）**，进入 **Connectors / Apps → 新建自定义 MCP 连接**。
+2. 填入服务端地址：`https://<你的攻略站域名>/mcp`，鉴权方式选择 **OAuth**。
+3. 弹窗跳转至本站 `/oauth/authorize` 授权页后，输入攻略站专属口令（或复用已登录会话）点击「同意并授权」即可完成连接。
+4. （可选）若经过多层反向代理，可在 systemd 服务中配置环境变量 `GUIDE_PUBLIC_ORIGIN=https://<你的攻略站域名>` 固定 OAuth 签发源。
+
+### 可选：通过 CLI 签发静态 Bearer Token（供 API / 脚本直连）
+默认不启用任何静态令牌，仅在需要给 OpenAI Responses API 或外部脚本直连时按需签发（库内仅存 SHA-256 哈希）：
+```bash
+# 签发读写令牌（加 --mcp-token-scope read 可仅限只读，--mcp-token-days 90 可设过期天数）
+sudo -u guideweb /usr/bin/python3 /data/guide/app/server/app.py --data-dir /data/guide/data --create-mcp-token "openai-api"
+
+# 查看全部静态令牌
+sudo -u guideweb /usr/bin/python3 /data/guide/app/server/app.py --data-dir /data/guide/data --list-mcp-tokens
+
+# 吊销指定令牌（按 ID 或名称）
+sudo -u guideweb /usr/bin/python3 /data/guide/app/server/app.py --data-dir /data/guide/data --revoke-mcp-token "openai-api"
+```
